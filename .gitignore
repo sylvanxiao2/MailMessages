@@ -1,0 +1,5 @@
+node_modules/
+.shot-tmp/
+Thumbs.db
+.DS_Store
+*.log

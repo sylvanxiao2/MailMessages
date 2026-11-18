@@ -1,0 +1,42 @@
+{
+  "skill": "flow-mobile",
+  "generated_at": "2026-11-17T17:35:14+08:00",
+  "project_name": "MailMessage 邮信",
+  "carrier": "React 18 + Ant Design Mobile 5 + Vite 7（mailmessage-h5/，完全离线）",
+  "viewport": "移动 439x844 手机框；>=1060px 桌面居中手机框 + 左侧品牌说明",
+  "themes": [
+    { "key": "paper", "zh": "纸感浅色", "note": "暖纸三级 elevation、邮政绿 #07824F + 邮票琥珀 #FFB020、邮票齿孔/邮戳 motifs" },
+    { "key": "night", "zh": "深色玻璃", "note": "深绿黑底、rgba + backdrop-blur 玻璃层、亮绿 #2BD98A 强调、深字on亮绿气泡" },
+    { "key": "candy", "zh": "清新渐变", "note": "暖粉渐变页面底、16-20px 大圆角、玫红 #D6336C 强调" }
+  ],
+  "screens": [
+    { "id": "login", "zh": "登录", "flow": "进入演示 → main；重新开始 → 清存储重置种子" },
+    { "id": "main", "zh": "四 Tab 主壳", "tabs": ["chats 邮件", "contacts 通讯录", "discover 发现", "me 我"], "flow": "标题下拉 = 全局邮箱范围开关（邮件/通讯录/发现同步；我 无开关）；右上 + → ActionSheet → 写信" },
+    { "id": "chat", "zh": "聊天/邮件线程", "flow": "气泡=单封邮件（主题+正文+附件 chips）；附件 → 邮件详情 Popup；陌生发件人横幅 → 存入通讯录；回复栏自动 Re: + 签名；发送 → 2.6-4.6s 模拟回信含 typing" },
+    { "id": "compose", "zh": "写邮件", "flow": "发件人 read-only 单一 chip 严格跟随当前邮箱范围（全部范围=主账号，不可手动改）+ 范围说明文案 → 收件人 chips/裸输入 → >=2 收件人自动建群聊；抄送选择器；模拟附件；主题 maxLength 60；发送 → 回到线程" },
+    { "id": "picker", "zh": "联系人选择器", "flow": "多选 → 确定(N) 回填收件人/抄送" },
+    { "id": "chatinfo", "zh": "会话信息", "flow": "置顶/免打扰/清空/删除（确认+撤销）" },
+    { "id": "contacts", "zh": "通讯录", "flow": "字母索引侧轨；陌生发件人/群聊/标签三入口；详情 → 备注/星标/发邮件/建群" },
+    { "id": "discover", "zh": "发现", "flow": "RSS 订阅/广告/游戏/小程序 四入口，按邮箱范围过滤" },
+    { "id": "rss", "zh": "RSS 订阅", "flow": "订阅归入当前邮箱；文章阅读标记" },
+    { "id": "ads", "zh": "广告", "flow": "详情 Popup；不感兴趣 + 撤销" },
+    { "id": "games", "zh": "游戏", "flow": "邮票翻翻乐 8 对 / 眼疾手快；最佳成绩按邮箱范围保存" },
+    { "id": "minis", "zh": "小程序", "flow": "邮件待办（按邮箱增删改+撤销）/ 汇率换算 / 今日天气" },
+    { "id": "me", "zh": "我", "flow": "资料编辑 / 绑定邮箱（设主/解绑+撤销转移孤儿会话/绑定新邮箱）/ 设置 / 关于；标题无邮箱开关" },
+    { "id": "settings", "zh": "设置", "flow": "通知/声音开关；三主题 theme-card 即点即切并持久化；聊天字号 5 档实时预览；签名；导出 JSON；退出登录清存储" }
+  ],
+  "global_patterns": [
+    "视图栈 push/pop 200ms 滑入淡出，尊重 prefers-reduced-motion",
+    "toast + 每动作独立撤销（删除/清空/忽略/不感兴趣/解绑）",
+    "antd-mobile Dialog/ActionSheet/Popup 经 getContainer 限制在手机框内；Toast 自研 ToastHost",
+    "原型说明折叠为一行提示 + ? 弹窗（hit area 外扩 10px）",
+    "深链 #/?entered=1&theme=&tab=&view=&id=&fid=&aid=&scope= 供截图与调试"
+  ],
+  "quality_gates": {
+    "contrast": "三主题全部文本配对 >= 4.5:1（实测最低 4.61）",
+    "touch": "主控件 >= 44px；小图标 hit area 外扩 10px 并经 elementFromPoint 验证",
+    "motion": "180-220ms 转场",
+    "network": "运行时零网络请求（dist 离线托管验证）"
+  },
+  "summary": "14 屏移动流程 + 三主题切换 + 全局撤销/范围开关模式，落地于 mailmessage-h5 并经浏览器实测"
+}

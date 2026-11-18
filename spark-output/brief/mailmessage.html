@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>设计简报 · MailMessage 邮信 v2</title>
+<style>
+:root{--g:#0A8F5B;--a:#FFB020;--ink:#17281F;--ink2:#4A5A50;--ink3:#7C8B81;--bg:#F6F4EE;--card:#FFFFFF;--line:#E4E0D5}
+*{box-sizing:border-box;margin:0}
+body{font:14px/1.75 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink);padding:32px 16px}
+.page{max-width:860px;margin:0 auto}
+header{display:flex;align-items:center;gap:14px;margin-bottom:8px}
+.logo{width:46px;height:46px;border-radius:13px;background:linear-gradient(135deg,var(--g),#067A4E);color:#fff;display:grid;place-items:center;font-size:22px}
+h1{font-size:24px;letter-spacing:.5px}
+h1 small{display:block;font-size:11px;font-weight:400;color:var(--ink3);letter-spacing:2.5px}
+.meta{font-size:12px;color:var(--ink3);margin-bottom:20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:14px;box-shadow:0 2px 10px rgba(23,40,31,.05)}
+h2{font-size:13px;color:var(--g);letter-spacing:1px;margin-bottom:10px;text-transform:uppercase}
+ul{list-style:none}
+li{padding:3px 0 3px 18px;position:relative;color:var(--ink2)}
+li::before{content:"";position:absolute;left:2px;top:12px;width:6px;height:6px;border-radius:2px;background:var(--a)}
+li b{color:var(--ink)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.dim{border-left:3px solid var(--g);padding-left:12px;margin-bottom:12px}
+.dim h3{font-size:14px;margin-bottom:2px}
+.dim p{font-size:12.5px;color:var(--ink2)}
+.tag{display:inline-block;font-size:11px;font-weight:700;color:var(--g);background:rgba(10,143,91,.1);border-radius:5px;padding:1px 7px;margin-right:6px}
+.themes{display:flex;gap:10px;flex-wrap:wrap}
+.th{flex:1;min-width:150px;border-radius:12px;padding:12px;font-size:12px;color:#fff}
+.th.paper{background:linear-gradient(135deg,#0A8F5B,#067A4E)}
+.th.night{background:linear-gradient(135deg,#12241C,#1E3A2C);border:1px solid #2E5540}
+.th.candy{background:linear-gradient(135deg,#FF8A3D,#FA5151)}
+.th b{display:block;font-size:13px;margin-bottom:3px}
+footer{font-size:11.5px;color:var(--ink3);margin-top:6px}
+@media print{body{padding:0;background:#fff}.card{box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="page">
+<header><div class="logo">📮</div><h1>MailMessage 邮信 · v2 设计简报<small>DESIGN BRIEF · AUDIT → BRIEF → FLOW-MOBILE</small></h1></header>
+<div class="meta">2026-11-17 · 移动端 App（H5 交互原型）· 社交通讯 IM · 上游：spark-output/context/audit.json · 用户已确认方向与载体</div>
+
+<div class="card"><h2>背景与目标</h2><ul>
+<li>v1 单文件原型已验证「每封邮件=一条消息、群发=群聊、邮箱范围全局上下文」与全部交互闭环。</li>
+<li><b>目标 1</b>：以更高颜值与现代感验证邮件即消息的差异化体验。</li>
+<li><b>目标 2</b>：三主题可切换覆盖不同审美偏好。</li>
+<li><b>目标 3</b>：React + Ant Design Mobile + Vite 离线构建的工程化 H5 载体。</li>
+</ul></div>
+
+<div class="card"><h2>用户</h2><ul>
+<li>多邮箱重度用户：163/QQ/Gmail 并行，需来源清晰区分。</li>
+<li>微信迁移用户：气泡/群聊/未读/长按心智零学习成本。</li>
+<li>评审与设计师：可探索、可截图、可对比的高保真原型。</li>
+</ul></div>
+
+<div class="card"><h2>设计策略（来自 audit 机会点）</h2>
+<div class="dim"><h3><span class="tag">O1</span>统一视觉语言</h3><p>一套线性/双tone SVG 图标 + display 字阶 + 邮票/邮戳 motif，取代 Tab/功能格/头像三套混用图标。</p></div>
+<div class="dim"><h3><span class="tag">O2</span>层叠表面与深度</h3><p>page/card/overlay 三级 elevation + 柔和阴影 + 180-220ms 导航过渡；登录页品牌化构图。</p></div>
+<div class="dim"><h3><span class="tag">O3</span>信息层级清理</h3><p>来源标签 10px 浅底深字移 meta 行；原型说明收敛为一行 hint/? 气泡；范围胶囊并入触发器整块可点。</p></div>
+<div class="dim"><h3><span class="tag">O4</span>触达与可发现性</h3><p>44px 触区；会话行可见「⋯」开动作面板，长按保留为快捷方式。</p></div>
+</div>
+
+<div class="card"><h2>三主题（用户要求全部实现、可切换）</h2>
+<div class="themes">
+<div class="th paper"><b>paper · 纸感浅色</b>暖纸白层叠 + 邮政绿/琥珀 + 邮票齿孔 motif（默认）</div>
+<div class="th night"><b>night · 深色玻璃</b>绿黑底 + 半透明玻璃层 + 荧光绿/琥珀点缀</div>
+<div class="th candy"><b>candy · 清新渐变</b>明亮渐变 + 大圆角卡片 + 社交活力</div>
+</div></div>
+
+<div class="grid">
+<div class="card"><h2>设计标准</h2><ul>
+<li>三主题正文对比度 ≥4.5:1；触区 ≥44px。</li>
+<li>过渡 180-220ms，尊重 reduced-motion。</li>
+<li>运行时零外部请求；v1 26 视图态 100% 覆盖。</li>
+<li>图标单一语言；撤销链路全保留。</li>
+</ul></div>
+<div class="card"><h2>约束（不得再犯 / 不得破坏）</h2><ul>
+<li>audit F1-F10 全部清零。</li>
+<li>范围单一全局开关；我页无切换入口。</li>
+<li>群发=群聊；无好友门槛；成绩/待办按邮箱隔离。</li>
+<li>种子内容与品牌 slogan 逐字保留；v1 留作对照基线。</li>
+</ul></div>
+</div>
+
+<div class="card"><h2>范围外</h2><ul>
+<li>真实邮箱/IMAP/后端/账号服务；真实广告与支付；RN 原生路径；v1 重写或删除。</li>
+</ul></div>
+
+<footer>链路：audit ✅ → brief ✅ → flow-mobile（实施中）→ check/qa · 机器可读上下文：spark-output/context/brief.json · 本页可打印/导出分享</footer>
+</div>
+</body>
+</html>

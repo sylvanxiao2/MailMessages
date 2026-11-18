@@ -1,0 +1,120 @@
+# DESIGN.md · 邮信 MailMessage H5（v2 重设计）
+
+载体：React 18 + Ant Design Mobile 5 + Vite 7（`mailmessage-h5/`）。v1 单文件原型 `prototype/` 冻结为基线；
+本文件描述 v2 的三主题设计系统。实测证据见 `verification.json`，截图见 `preview/`。
+
+## 1. 主题与色彩角色
+
+根节点 `data-theme="paper|night|candy"`，设置 → 外观风格即点即切，持久化于 localStorage。
+每主题覆写 antd-mobile 变量（`--adm-color-primary/background/text/border/…`），组件与自研样式共用同一套令牌。
+
+| 令牌 | paper 纸感浅色 | night 深色玻璃 | candy 清新渐变 |
+| --- | --- | --- | --- |
+| primary / 2 / deep | #07824F / #12B76A / #06724A | #2BD98A / #3AE598 / #17B877 | #D6336C / #FF7FA5 / #B02458 |
+| primary-soft | #E3F4EA | rgba(43,217,138,.14) | #FFE9F0 |
+| amber / deep / soft | #FFB020 / #965900 / #FFF3DC | #FFC24D / #FFC24D / rgba(255,194,77,.14) | #FFB020 / #965900 / #FFF3DC |
+| red / soft | #C22B31 / #FDEBEC | #FF6B6B / rgba(255,107,107,.16) | #C22B31 / #FFE8EA |
+| blue / purple / teal | #4C7DFF / #8B5CF6 / #0EA5A5 | #6E97FF / #A78BFA / #2DD4BF | #6C8CFF / #9B6CFF / #22C3B3 |
+| bg | #F3F1EA | #0A100D | #FBF3EE |
+| surface / 2 | #FFFFFF / #F8F6EF | rgba(23,33,27,.72) / rgba(255,255,255,.055) | #FFFFFF / #FFF7F0 |
+| overlay / chat-bg | #FFFEFA / #ECEAE0 | rgba(17,26,21,.94) / #0D1410 | #FFFDFB / #FBEFF2 |
+| ink / 2 / 3 | #202B24 / #56665D / #5C6C62 | #E9F2EC / #A9BCB1 / #8A9B90 | #332A3E / #665A73 / #6E627C |
+| line | #E7E4D9 | rgba(255,255,255,.08) | #F2E6E0 |
+| on-primary / on-red | #FFFFFF / #FFFFFF | #06251A / #33080A | #FFFFFF / #FFFFFF |
+| radius / lg | 14 / 18px | 14 / 18px | 18 / 22px |
+| glass | none | saturate(1.3) blur(16px) | none |
+| hero-grad | 165deg #0E2A1D→#12452E→#0B3524 | 165deg #060D09→#0C2016→#07130D | 160deg #C2255C→#B02458→#965900 |
+
+色彩语义：primary=邮政/品牌主色（按钮、我方气泡、选中态、Tab 激活）；amber=邮票/提示/天气；
+red=未读徽标/危险；blue/purple/teal=来源标签与功能入口图标（163/QQ/Gmail 账号色 #D9534F/#4C7DFF/#0EA5A5 另固定）。
+**on-primary / on-red** 保证「亮底深字、深底白字」：night 的亮绿气泡用 #06251A 深字，paper/candy 用白字。
+账号色文字一律 `color-mix(in srgb, <账号色> 60%, var(--ink))`，随明暗主题自动适配（QA 轮由 70% 收紧到 60%，三主题实测 ≥4.78:1）。
+
+## 2. 字阶与字体
+
+系统字栈（-apple-system / PingFang SC / Microsoft YaHei / Segoe UI）。
+标题 17–20px/600；列表主行 15px/500；次行 12.5–13px ink-2/ink-3；徽标 10–11px；Tab 标题 11px。
+主题卡「使用中」徽标 11px/700 `var(--primary-deep)`（三主题实测 6.03/6.6/6.5:1）。
+聊天正文 `--msg-font` 五档：13.5 / 15 / 16.5 / 18 / 19.5px（设置 → 聊天字号，实时作用于气泡）。
+登录/桌面侧栏品牌标题加 letter-spacing 展示感；邮戳/齿孔 motif 仅 paper 登录页。
+
+## 3. 布局与层级
+
+- 移动 439×844 手机框居中；≥1060px 桌面左侧品牌说明栏 + 居中手机框（深绿环境底）。
+- 三级 elevation：bg → surface（卡片）→ surface-2（嵌套/输入底）；overlay 用于弹层，scrim 遮罩。
+- night 玻璃层：surface 为 rgba + `backdrop-filter: var(--glass)`；其余主题 none。
+- 视图栈 push/pop：200ms translateX+fade；`prefers-reduced-motion: reduce` 时归零。
+- 弹层（Dialog/ActionSheet/Popup）经 `getContainer` 限制在手机框内；Toast 自研 ToastHost（每动作独立撤销）。
+
+## 4. 组件规范
+
+- 触控：所有主控件 min-height/min-width 44px（navbtn、more-btn、swatch、cell、dd-item、mm-btn 含 small/ad-acts、
+  搜索栏/回复主题/待办输入/表单与写信输入/收件人裸输入、sendbtn、chip.add、Selector 项 flex 均分实测 54/46px）。
+  小图标（hint-q、todo-check、tdel、chip .rm、attach-chip .rm）以 `::after{inset:-10px}` 外扩热区，elementFromPoint 实测命中。
+  Switch 视觉 46×27，以 `::after{inset:-9px -4px}` 外扩到 45×54；所在 form-row 整行可点（`closest('.adm-switch')` 防双触发），
+  通知/提示音/置顶/免打扰/星标五处实测单击单次翻转。
+  通讯录字母索引轨 24×24（WCAG 2.5.8 最小 24px 达标；辅助导航、间距充足，列表卡片 padding-right 30px 防遮挡）。
+- 键盘：`button/a/input/textarea/[role=button]:focus-visible` 与 `.adm-switch:focus-within` 统一 2px solid primary、offset 2px。
+- 气泡：我方 `linear-gradient(135deg, primary, primary-deep)` + on-primary 字，右上角 4px；对方 surface 卡 + ink 字，左上角 4px。
+- 徽标：`--red` 底 + `--on-red` 字（antd-mobile Badge 经 `--adm-color-text-light-solid` 覆写）。
+- 来源标签 SrcTags：账号色 10% 底 + color-mix 60% 文字。
+- 开关/选择器：antd-mobile Switch `--checked-color: var(--primary)` + 热区外扩与整行可点；字号 SelectorLike 五档均分 ≥44px。
+- 主题卡：44px 高 swatch（三段斜切渐变预览）+ 名称 + 描述，选中描边 primary + ✓。
+- 滚动条：手机框内滚动区按主题着色（thumb=primary 30%、track 透明），非浏览器默认灰；
+  横向滚动区同语言：`.wx-days` 天气日卡行 `::-webkit-scrollbar{height:5px}` + thumb=primary 40%（check 轮补齐，320px 下实测为绿色细条而非系统灰条）。
+
+## 5. 对比度实测（WCAG 2.1，正常文本 ≥4.5:1）
+
+三主题全配对通过，最低 4.61（paper ink-3 on chat-bg）。抽样：
+paper srcTag 5.10 / senderChip 5.10 / 头像字 6.34·5.96·5.03；
+night 我方气泡字 8.85·6.34 / 对方气泡 15.24 / Tab 激活 9.45 / 撤销 4.93；
+candy Tab 激活 4.62 / 气泡 4.62·6.48；amber 系 5.13·7.98·5.13。
+QA 轮（2026-11-17）对全部视图 × 三主题复扫 fails=[]；修正配对实测：
+账号色 mix60 ≥4.78；candy 登录 hero 白字 5.64–6.48、hero 次字 4.70·5.39·4.68；
+附件大小字去 opacity 后满 ink；「使用中」6.03·6.6·6.5；chip .rm 图形 3.61·4.02·6.93（≥3:1）。
+图形对象（图标/边框/开关）≥3:1。计算口径：rgba 先按有效底 alpha 混合；color-mix 的 `color(srgb …)` ×255；
+渐变底上的文字（登录 hero/头像）探针跳过、按渐变端色在 node 逐对复核。
+
+## 6. 深链（截图/调试）
+
+`#/?entered=1&tab=chats|contacts|discover|me&theme=paper|night|candy&view=chat|compose|settings|games|…&id=&fid=&aid=&scope=`
+boot 时解析一次：theme 覆写、entered 进主壳、view 压栈、scope 设范围；chat 深链清未读、article 深链标已读。
+check 轮起 view/tab/scope 均按白名单校验（`VIEW_NAMES`/`TAB_NAMES`/账号 id）：非法值忽略而非压入不存在视图或坏范围，深链错误不再落登录页/空列表。
+
+## 7. 与 v1 的关系
+
+功能与种子数据逐字移植（会话 t1–t6、账号 3、联系人/订阅/广告/游戏/待办种子不变）；
+视觉全量重设计：三主题令牌、antd-mobile 组件化、44px 触控、对比度达标、200ms 转场、热区外扩。
+2026-11-17 QA 轮修正：账号色/徽标/hero 对比度、输入与按钮 44px 链、Switch 热区与整行可点、focus-visible 环（verification C13–C16）。
+v1 的 `prototype/index.html`、`prototype/verification.json`、根 `DESIGN.md` 保持冻结。
+
+## 8. 异常态（edge 轮 2026-11-18）
+
+六态矩阵（空/加载/错误/边界/权限/离线）覆盖 14 屏 47 态，沉淀于 `spark-output/edge/mailmessage.md` + `spark-output/context/edge.json`。
+本轮补全并浏览器复验的关键缺失（verification C17–C21）：
+
+- **not-found 出口（blocker）**：chat/chatInfo/contactDetail/feed/article 五视图 id 不存在时原先白屏或无出口；统一 `NotFound`（NavBar「邮信」+ 邮戳 EmptyBox + 「返回上一页」CTA）。同时修复 `lastMsg` 空安全（`t?.messages[…]`）——此前 chat 深链不存在 id 会在 useEffect 抛 TypeError 致启动白屏。
+- **搜索空态 ≠ 集合空态**：邮件/通讯录搜索无结果用独立文案「没有匹配的会话/联系人」+「清空搜索」CTA（一键恢复列表），不再误用「暂无会话/联系人」。
+- **发件人 read-only 跟随范围**：写信页发件人为单一不可点 chip，严格等于当前邮箱范围（全部范围=主账号），下方 11px 说明文案解释规则；移除手动账号 chips。
+- **空态细分**：待办首次「还没有待办 / {scope}还没有待办」+ 添加引导；广告区分「广告都被你划走了 / 世界清净了」与「{scope}暂无广告 / 该邮箱暂时没有赞助商邮件」。
+- **边界**：主题/回复 maxLength 60、群名 20、备注 40、待办 60；主题 break-all、正文 break-word、待办 anywhere；汇率负数/非法钳制 ≥0（¥0.00）；未读/陌生/发现/通讯录 tab 徽标 99+ 上限。
+- **N/A-by-design**：loading-initial/refresh/fetch-more、error-network/server/rate-limit、offline 三态、权限分级——因零网络离线本地同步原型而不适用；接入真实 IMAP/后端/同步后转 must（矩阵已注明条件）。
+
+新增元素三主题对比度实测：compose-note 5.56/5.93/5.67、sender-chip 5.52/6.27/5.33、e-title 5.38/9.62/5.66、e-desc 4.92/6.56/5.01（candy 按渐变最不利端色）、e-act 13.56/14.94/12.85，均 ≥4.5:1；e-act 与 sender-chip ≥44px。
+
+## 9. 设计走查 check 轮（2026-11-18）
+
+10 类自查 13 项发现（1 blocker / 7 major / 5 minor），本轮全部修复并浏览器复验（verification C22–C27）：
+
+- **草稿无损闭环（blocker）**：写信返回不再只存摘要字符串——`pop()` 提交裸输入地址后按 to∪cc 找/建会话，存完整 `draftData`（to/cc/subject/body/attachments）+ 摘要 + 时间戳并写 localStorage；会话页**固定于导航栏与滚动区之间**的 draft-bar（不随消息滚走）提供「继续编辑」→ `resumeDraft` 全量回填；改收件人后旧来源会话草稿自动清除；`clearChat` 撤销链备份/恢复 draftData。
+- **抄送语义（major）**：发送按 to∪cc 建/复用会话（抄送地址成为群成员），消息存 `m.cc`，邮件详情增「抄送」行，写信抄送行下增说明「抄送地址将一并加入会话成员」——与种子叙事「抄送全组」一致。
+- **深链白名单（major）**：view/tab/scope 非法值忽略（见 §6），不再落登录页/坏范围胶囊/空列表。
+- **反馈与边界（major×3）**：发现 tab 徽标补 99+ 上限（122 未读实测「99+」）；眼疾手快退出视图 `reactCancel()` 清定时器（待触发态退出后重入为 idle，不再残留 go/假成绩）；写信裸输入地址改存 `ui.rawTo`（选择器往返不丢半截地址）。
+- **文案与可达（major+minor×2）**：标签空态承诺的「设置标签」落地为联系人详情标签行可点 + 更多菜单项（`setContactTag`，清空归未分组）；待办勾选 aria-label 随 done 切换「完成/标记未完成」；邮箱下拉支持 Escape 关闭并回焦触发器。
+- **撤销完整性（minor）**：解绑邮箱撤销同时恢复此前的邮箱范围 `state.filter`。
+- **签名去重（major）**：邮件详情对我方新发邮件不再二次追加签名（`body.endsWith(signature)` 判定），空签名不再留悬空分隔线。
+- **横向滚动条（minor）**：`.wx-days` 补主题化细滚动条（见 §4）。
+- **装饰色白名单（minor，文档化不改视觉）**：以下固定 hex 为 sanctioned 装饰/设备/游戏语义色，不随主题切换——桌面舞台渐变 #0C1D15/#10281C/#0B1A13 与侧栏文字 #DCEAE1/#8FB4A2/#A9C4B6/#6E9480、手机边框 #101915/#2A3A31、candy 页面渐变端 #FFF6EC/#F6EEFA、品牌章 candy #FF7FA5/#E8447A、登录琥珀钮 #FFC24D+#3A2600、反应区 idle #2F6FE0/#6247D6·wait #B4432F·early #7A3B2E、天气 hero #2F6FE0/#6247D6/#8A4A9E、胜利横幅 #FF8A3D+#4A2E00、night 撤销字 #8F5400；其上文字均经 C13 全视图×三主题对比度复扫（fails=[]）。
+
+draft-bar 三主题对比度（固定位复测）：文字 5.24 / 9.16 / 5.61，「继续编辑」钮白字对渐变端 4.87–5.98 / 8.85–6.34 / 4.62–6.48，钮高 44px。
+320×568（iPhone SE 档）九屏目视无溢出：main/contacts/chat/compose/chatInfo/weather/settings/contactDetail/chat+draft-bar；天气日卡为有意横向滚动（滚动条已主题化）。

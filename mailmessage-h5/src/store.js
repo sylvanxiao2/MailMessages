@@ -1,0 +1,651 @@
+import { useSyncExternalStore } from 'react'
+
+/* ================= 工具 ================= */
+export const uid = () => Math.random().toString(36).slice(2, 10)
+export const now = () => Date.now()
+export const MIN = 6e4, HOUR = 36e5, DAY = 864e5
+export const AV_COLORS = ['#0A8F5B', '#4C7DFF', '#E08900', '#8B5CF6', '#0EA5A5', '#D9534F', '#2C7BE5', '#C2571B', '#5B8C2A', '#B04A98']
+export const THEMES = [
+  { key: 'paper', name: '纸感浅色', desc: '邮政绿 × 邮票琥珀 · 温暖纸面' },
+  { key: 'night', name: '深色玻璃', desc: '夜邮 · 墨绿玻璃与霓虹点缀' },
+  { key: 'candy', name: '清新渐变', desc: '社交感 · 明亮渐变与大圆角' },
+]
+export function fmtClock(ts) { const d = new Date(ts); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}` }
+export function fmtList(ts) {
+  const d = new Date(ts), t = new Date(), diff = t - d
+  if (d.toDateString() === t.toDateString()) return fmtClock(ts)
+  const y = new Date(t - DAY); if (d.toDateString() === y.toDateString()) return '昨天'
+  if (diff < 7 * DAY) return '周' + '日一二三四五六'[d.getDay()]
+  return `${d.getMonth() + 1}/${d.getDate()}`
+}
+export function fmtFull(ts) { const d = new Date(ts); return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${fmtClock(ts)}` }
+export function fmtDiv(ts) { const d = new Date(ts); return d.toDateString() === new Date().toDateString() ? fmtClock(ts) : fmtList(ts) + ' ' + fmtClock(ts) }
+export function pinyinGroup(name) {
+  const map = { '周': 'Z', '苏': 'S', '陈': 'C', '林': 'L', '何': 'H', '顾': 'G', '老': 'L', '秦': 'Q', '阿': 'A', '方': 'F', '唐': 'T', '韩': 'H', '邮': 'Y' }
+  return map[name[0]] || '#'
+}
+export const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
+
+/* ================= 种子数据（与 legacy 原型一致） ================= */
+function seed() {
+  const T = now()
+  const contacts = [
+    { id: 'c1', name: '周砚', email: 'zhouyan@163.com', color: AV_COLORS[0], tag: '同事', star: false, note: '产品组 · 版本负责人' },
+    { id: 'c2', name: '苏晚', email: 'suwan@qq.com', color: AV_COLORS[3], tag: '朋友', star: true, note: '大学室友' },
+    { id: 'c3', name: '陈默', email: 'chenmo@gmail.com', color: AV_COLORS[1], tag: '同事', star: false, note: '后端工程师' },
+    { id: 'c4', name: '林之夏', email: 'linzhixia@outlook.com', color: AV_COLORS[4], tag: '朋友', star: false, note: '' },
+    { id: 'c5', name: '何远', email: 'heyuan@126.com', color: AV_COLORS[6], tag: '同事', star: false, note: '测试组' },
+    { id: 'c6', name: '顾青', email: 'guqing@qq.com', color: AV_COLORS[9], tag: '朋友', star: false, note: '徒步群群主' },
+    { id: 'c7', name: '老白', email: 'laobai@163.com', color: AV_COLORS[7], tag: '朋友', star: true, note: '摄影搭子' },
+    { id: 'c8', name: '秦悦', email: 'qinyue@gmail.com', color: AV_COLORS[2], tag: '同事', star: false, note: 'UI 设计' },
+    { id: 'c9', name: '阿岚', email: 'alan@foxmail.com', color: AV_COLORS[8], tag: '朋友', star: false, note: '' },
+    { id: 'c10', name: '方知远', email: 'fangzy@139.com', color: AV_COLORS[5], tag: '同事', star: false, note: '财务对接' },
+  ]
+  contacts.forEach(c => c.saved = true)
+  contacts.push(
+    { id: 'c11', name: '唐小棠', email: 'tangxt@qq.com', color: AV_COLORS[2], tag: '', star: false, note: '', saved: false },
+    { id: 'c12', name: '韩江雪', email: 'hanjx@163.com', color: AV_COLORS[1], tag: '', star: false, note: '', saved: false },
+  )
+  const M = (from, subject, body, ago, att) => ({ id: uid(), from, subject, body, ts: T - ago, attachments: att || [] })
+  const threads = [
+    { id: 't2', type: 'group', name: '产品冲刺小组', members: ['c1', 'c3', 'c5', 'c8'], pinned: true, muted: false, unread: 5, draft: '', messages: [
+      M('c1', '上线前检查清单（最终版）', '各位，这是上线前的最后检查清单：\n1. 邮件推送延迟压测报告\n2. 群发会话的成员上限验证\n3. 附件预览兼容性\n请今天 18:00 前回复确认各自负责项。', 5 * HOUR, [{ name: '上线检查清单v3.xlsx', size: '86 KB' }]),
+      M('me', 'Re: 上线前检查清单（最终版）', '收到。推送压测我这边已完成，P99 延迟 1.2s，报告稍后同步到附件。', 4.6 * HOUR),
+      M('c3', 'Re: 上线前检查清单（最终版）', '接口侧全部通过。群发上限建议先按 200 人灰度，超出的走分批投递。', 3.8 * HOUR),
+      M('c8', 'Re: 上线前检查清单（最终版）', '设计走查完成，深色模式下气泡对比度已修复，截图见附件。', 2.5 * HOUR, [{ name: '深色模式走查截图.zip', size: '2.4 MB' }]),
+      M('c5', 'Re: 上线前检查清单（最终版）', '测试组回归完毕，剩余 2 个低优先级缺陷不阻塞上线。明早可以发版。', 40 * MIN),
+    ] },
+    { id: 't1', type: 'single', peer: 'c1', pinned: false, muted: false, unread: 2, draft: '', messages: [
+      M('c1', 'Q4 版本排期确认', '小邮，Q4 的排期表我更新了一版：邮件会话化改造放在 10 月，群发群聊化放在 11 月。你看下有没有冲突。', 26 * HOUR, [{ name: 'Q4排期表.pdf', size: '312 KB' }]),
+      M('me', 'Re: Q4 版本排期确认', '看过了，10 月没问题。11 月建议避开大促封网期，往后挪一周更稳。', 25 * HOUR),
+      M('c1', 'Re: Q4 版本排期确认', '有道理，那就定在 11 月第三周。我稍后把里程碑邮件发出来。', 3 * HOUR),
+      M('c1', '里程碑邮件（已定稿）', '排期已按讨论调整，里程碑如下：\n· 10/24 会话化改造提测\n· 11/20 群聊化灰度\n· 12/05 全量发布\n无异议的话我就抄送全组了。', 2 * HOUR),
+    ] },
+    { id: 't3', type: 'single', peer: 'c2', pinned: false, muted: false, unread: 0, draft: '', messages: [
+      M('c2', '周末去爬山吗？', '周六天气预报是大晴天！想去西径山看红叶，早上 8 点出发，中午山顶野餐。你来不来？', 2 * DAY),
+      M('me', 'Re: 周末去爬山吗？', '来！我带相机和手冲壶，山顶喝咖啡看红叶，想想就舒服。', 2 * DAY - 2 * HOUR),
+      M('c2', 'Re: 周末去爬山吗？', '完美～那我负责三明治和水果。对了，把老白也叫上？他上次说想拍延时。', 1.8 * DAY),
+      M('me', 'Re: 周末去爬山吗？', '叫上了，他秒回。周六见！', 1.7 * DAY),
+    ] },
+    { id: 't4', type: 'group', name: '周末徒步群', members: ['c2', 'c4', 'c6', 'c9'], pinned: false, muted: true, unread: 3, draft: '', messages: [
+      M('c6', '西径山徒步 · 集合通知', '本周六西径山徒步：8:00 地铁 3 号线西径山站 B 口集合，全程约 12km，爬升 600m，请穿防滑鞋。', 3 * DAY),
+      M('c4', 'Re: 西径山徒步 · 集合通知', '收到！我带急救包和驱蚊液。', 3 * DAY - 3 * HOUR),
+      M('c9', '装备清单最终版', '最终装备清单：登山杖、2L 水、能量胶、雨衣（山区天气多变）、头灯。缺的赶紧补。', 9 * HOUR, [{ name: '徒步装备清单.pdf', size: '158 KB' }]),
+      M('c6', 'Re: 装备清单最终版', '补充：山顶风大，带件抓绒。周六见各位！', 7 * HOUR),
+    ] },
+    { id: 't6', type: 'single', peer: 'c7', pinned: false, muted: false, unread: 1, draft: '', messages: [
+      M('me', '上次说的相机镜头', '老白，你上次推荐的那颗 35mm 定焦，双十一值得入吗？主要想拍红叶和人像。', 4 * DAY),
+      M('c7', 'Re: 上次说的相机镜头', '值得。这颗头锐度够、色彩油润，拍红叶一绝。我找到一家店预售便宜 400，链接发你邮箱了。', 5 * HOUR),
+    ] },
+    { id: 't5', type: 'single', peer: 'c3', pinned: false, muted: false, unread: 0, draft: '', messages: [
+      M('c3', '接口文档 v2.3 已更新', '群发邮件转群聊的接口文档更新到 v2.3：新增成员同步回调、投递状态回执两个章节，麻烦前端同学过目。', 6 * DAY, [{ name: 'API文档v2.3.pdf', size: '1.1 MB' }]),
+      M('me', 'Re: 接口文档 v2.3 已更新', '看完了，回执字段够用。有一个小问题：分批投递的批次号在哪返回？', 5.8 * DAY),
+      M('c3', 'Re: 接口文档 v2.3 已更新', '在响应头 X-Batch-Id 里，文档 4.2 节有写，我加个示例。', 5.5 * DAY),
+    ] },
+    { id: 't7', type: 'single', peer: 'c10', pinned: false, muted: false, unread: 0, draft: '', messages: [
+      M('c10', '发票已寄出', '上月团建发票已开好转寄给你，顺丰单号 SF1398202611，预计明天到。', 8 * DAY),
+      M('me', 'Re: 发票已寄出', '收到，谢谢方老师！', 7.9 * DAY),
+    ] },
+    { id: 't8', type: 'single', peer: 'c4', pinned: false, muted: false, unread: 0, draft: '', messages: [
+      M('c4', '生日快乐！🎂', '小邮生日快乐！礼物已经寄出去了，是你念叨好久的那套邮票册，注意查收～', 12 * DAY),
+      M('me', 'Re: 生日快乐！🎂', '啊啊啊太懂我了！等不及要拆，爱你！', 12 * DAY - 1 * HOUR),
+    ] },
+    { id: 't9', type: 'single', peer: 'c11', pinned: false, muted: false, unread: 1, draft: '', messages: [
+      M('c11', '图标源文件已发你', '小邮你好，我是设计组的唐小棠。你要的会话气泡图标源文件在附件里，Sketch 和 Figma 双格式，有问题随时邮件我。', 4 * HOUR, [{ name: '邮信图标源文件.zip', size: '5.8 MB' }]),
+    ] },
+    { id: 't10', type: 'single', peer: 'c12', pinned: false, muted: false, unread: 1, draft: '', messages: [
+      M('c12', '想请教西径山路线', '你好，我是徒步群里的韩江雪。看你在群里分享过西径山的轨迹，想请教下北坡线路的难度，方便的话回我一下～', 1 * DAY),
+    ] },
+  ]
+  const acctMap = { t1: 'a1', t2: 'a1', t3: 'a2', t4: 'a2', t5: 'a3', t6: 'a2', t7: 'a1', t8: 'a3', t9: 'a2', t10: 'a1' }
+  threads.forEach(t => { t.account = acctMap[t.id] || 'a1'; t.messages.forEach(m => m.account = t.account) })
+  return {
+    v: 1,
+    me: { name: '林小邮', mailId: 'youxin_2026', signature: '把每封邮件，都当作一次见面。', avatarColor: AV_COLORS[0], avatarEmoji: '📮' },
+    accounts: [
+      { id: 'a1', email: 'linxiaoyou@163.com', provider: '网易邮箱', color: '#D9534F', primary: true },
+      { id: 'a2', email: 'linxiaoyou@qq.com', provider: 'QQ邮箱', color: '#4C7DFF', primary: false },
+      { id: 'a3', email: 'xiaoyou.lin@gmail.com', provider: 'Gmail', color: '#0EA5A5', primary: false },
+    ],
+    contacts, threads,
+    ignored: [],
+    filter: 'all',
+    feeds: [
+      { id: 'f1', account: 'a1', name: '少数派', icon: '少', color: '#D71920', desc: '高效工作，品质生活', articles: [
+        { id: 'fa1', title: '把邮箱当聊天软件用，是一种怎样的体验？', summary: '邮件的仪式感与即时通讯的轻快，能否兼得？本文介绍一种「邮件即消息」的新范式。', time: 2 * HOUR, read: false, body: ['邮件诞生于 1971 年，比即时通讯早了二十多年。它庄重、完整、可追溯，却也因为「写信—等待—回信」的节奏，被很多人贴上了「慢」的标签。', '但如果把每封邮件渲染成一条聊天气泡，把群发自动折叠成一个群聊会话，邮件的「慢」就被重新定义了：你依然拥有完整的主题、正文与附件结构，却获得了微信式的浏览与回复体验。', '这正是「邮信」想做的事——不改变邮件协议本身，只改变它被阅读和回复的方式。主题成为气泡的标题，抄送成为群成员，Re: 成为引用回复。熟悉的一切都在，只是换了一副更轻盈的面孔。'] },
+        { id: 'fa2', title: '本周看什么：5 部关于「书信」的电影', summary: '从《查令十字街 84 号》到《情书》，书信始终是电影里最动人的道具。', time: 1 * DAY, read: false, body: ['书信是电影里最古老的「即时通讯」。一封信的抵达，往往意味着一段关系的转折。', '《查令十字街 84 号》里，纽约女作家与伦敦书店老板通信二十年，纸页间的克制与深情，比任何见面都动人。', '《情书》则用一封寄往天国的信，串起两段被时间掩埋的青春。本周片单，适合配一杯热茶慢慢看。'] },
+        { id: 'fa3', title: '派评 | 近期值得关注的 6 款 App', summary: '本周新品速递：一款邮件客户端、两款笔记工具，以及三个有趣的小玩具。', time: 3 * DAY, read: true, body: ['本周最值得关注的是一款主打「会话化邮箱」的客户端，它把邮件列表改造成了聊天界面，群发邮件自动聚合为群组。', '笔记工具方面，两款新品分别主打双向链接与手写识别，各有拥趸。', '小玩具部分则有一个把 RSS 订阅变成「朋友圈」的阅读器，思路清奇，值得一试。'] },
+      ] },
+      { id: 'f2', account: 'a2', name: '阮一峰的网络日志', icon: '阮', color: '#4C7DFF', desc: '科技爱好者周刊', articles: [
+        { id: 'fb1', title: '科技爱好者周刊（第 322 期）：邮件的复兴', summary: '为什么越来越多年轻人重新开始写邮件？本期聊聊邮件文化的回潮。', time: 6 * HOUR, read: false, body: ['本期周刊的封面话题是「邮件的复兴」。一个有趣的现象：在即时通讯高度发达的今天， newsletters（邮件通讯）的订阅量反而连年上涨。', '原因并不复杂：邮件是一种「不被算法打扰」的订阅方式。没有推荐流，没有热搜，只有你主动选择的内容，安静地躺在收件箱里。', '工具部分推荐了一个开源的 RSS 转邮件服务，可以把任意订阅源变成每周一封的摘要邮件——这恰好也是「邮信」发现页 RSS 功能的灵感来源之一。'] },
+        { id: 'fb2', title: '科技爱好者周刊（第 321 期）：群聊的边界', summary: '一个群到底应该有多少人？ Dunbar 数字在即时通讯时代还成立吗？', time: 7 * DAY, read: true, body: ['人类学家邓巴提出，人类稳定社交关系的上限约 150 人。群聊时代，这个数字正在被反复挑战。', '本期讨论了几种「大群治理」实践：话题分群、只读公告群、以及把群发降级为「广播会话」的产品设计。', '结论是：群的价值不在人数，而在信噪比。一个 500 人的沉默群，不如 5 个人的活跃群。'] },
+        { id: 'fb3', title: '科技爱好者周刊（第 320 期）：附件的一生', summary: '从 uuencode 到云附件，邮件附件的进化史就是一部互联网带宽史。', time: 14 * DAY, read: true, body: ['1992 年，MIME 标准让邮件第一次可以携带图片。此后三十年，附件大小的上限从 2MB 一路涨到 2GB。', '本期回顾了附件技术的几次关键跃迁：Base64 编码、分卷压缩、云附件链接化。', '一个冷知识：今天你发出的每个「超大附件」，本质上都只是一封带着下载链接的普通邮件。'] },
+      ] },
+      { id: 'f3', account: 'a3', name: '36氪', icon: '36', color: '#12B76A', desc: '让一部分人先看到未来', articles: [
+        { id: 'fc1', title: '「会话式邮箱」赛道升温，邮件正在被重新发明', summary: '多家厂商押注邮件体验改造，投资人：这是被低估的存量市场。', time: 10 * HOUR, read: false, body: ['据 36氪了解，近期至少有三家创业公司完成了「会话式邮箱」方向的天使轮融资。它们的共同点是把邮件列表改造为聊天界面，并打通群发与群聊。', '一位受访投资人表示，邮件是被低估的存量市场：全球活跃邮箱账号超过 40 亿，但体验二十年没有本质变化。', '不过也有观点认为，邮件的「正式感」恰恰是其护城河，过度聊天化可能削弱其在商务场景的价值。如何在轻快与庄重之间取得平衡，是这条赛道的核心命题。'] },
+        { id: 'fc2', title: 'RSS 阅读器迎来第二春：订阅制内容回流', summary: '算法疲劳之下，主动订阅重新成为信息获取的主流方式之一。', time: 2 * DAY, read: false, body: ['多家 RSS 阅读器厂商向 36氪透露，过去一年新增用户同比翻倍，付费转化率显著提升。', '「用户开始厌倦被投喂，」一位产品经理说，「他们想自己决定看什么。」', '值得注意的是，新一代阅读器普遍加入了摘要生成与稍后读功能，试图在「主动订阅」与「阅读效率」之间找到新的平衡点。'] },
+        { id: 'fc3', title: '小程序生态报告：工具类占比首次过半', summary: '最新报告显示，工具类小程序数量占比达 52%，轻应用成为主流形态。', time: 5 * DAY, read: true, body: ['最新发布的生态报告显示，工具类小程序数量占比首次超过一半，达到 52%。', '报告分析，「用完即走」的心智已经成熟，用户不再期待在超级 App 里完成所有事，而是按需唤起轻量工具。', '对开发者而言，这意味着更短的开发周期与更明确的场景切入——一个待办清单、一个汇率换算，都足以构成一个完整的产品。'] },
+      ] },
+    ],
+    ads: [
+      { id: 'ad1', account: 'a1', brand: '云岭咖啡', title: '云南高山手冲豆 · 双十一预售', desc: '海拔 1600m 水洗豆，柑橘与红糖风味。前 500 名下单送邮信定制挂耳包，顺丰冷链直达。', cta: '立即预订', grad: 'linear-gradient(135deg,#C2571B,#FFB020)', detail: '云岭咖啡 2026 产季预售：保山潞江坝水洗卡蒂姆，海拔 1600m，中浅烘焙。风味描述：柑橘、红糖、乌龙茶尾韵。250g 装预售价 ¥68（日常 ¥88），前 500 名赠邮信联名挂耳包 5 片。预计 11 月 25 日起按订单顺序烘焙发货。' },
+      { id: 'ad2', account: 'a2', brand: 'AURORA 极光', title: 'K87 机械键盘 · 邮票限定配色', desc: 'Gasket 结构 / 三模连接 / 邮政绿×琥珀键帽，附赠一枚真实可用的纪念邮票。', cta: '了解详情', grad: 'linear-gradient(135deg,#4C7DFF,#8B5CF6)', detail: 'AURORA K87 邮票限定版：87 键 Gasket 结构，支持有线/2.4G/蓝牙三模，全键热插拔。键帽采用邮政绿与琥珀双色 PBT 热升华，随盒附赠「邮信首航」纪念邮票一枚（可实际寄递）。首发价 ¥499，限量 2000 把。' },
+      { id: 'ad3', account: 'a3', brand: '山海旅行', title: '西径山红叶季 · 周末徒步团', desc: '专业领队 + 山顶野餐 + 延时摄影教学，2 天 1 晚，新手友好。', cta: '查看行程', grad: 'linear-gradient(135deg,#0A8F5B,#0EA5A5)', detail: '山海旅行「西径山红叶季」周末团：Day1 早 8:00 集合出发，徒步 12km 至山顶营地，野餐 + 摄影教学；Day2 清晨拍云海后下撤。费用 ¥398/人（含领队、保险、营地装备），新手友好，提供登山杖租赁。11 月每周六发团。' },
+    ],
+    todos: [
+      { id: 'td1', account: 'a1', text: '回复周砚的里程碑邮件', done: false },
+      { id: 'td2', account: 'a2', text: '给老白转账镜头定金', done: false },
+      { id: 'td3', account: 'a3', text: '整理周六徒步装备', done: true },
+    ],
+    settings: { notify: true, sound: true, theme: 'paper', font: 1 },
+    dismissedAds: [],
+    bestReact: {},
+    bestMem: {},
+    entered: false,
+  }
+}
+
+/* ================= 状态与订阅 ================= */
+const KEY = 'mailmessage-h5-v1'
+let state
+try { const raw = localStorage.getItem(KEY); state = raw ? JSON.parse(raw) : seed(); if (state.v !== 1) state = seed() } catch (e) { state = seed() }
+if (!state.settings.theme) state.settings.theme = 'paper'
+
+/* 补齐联系人归属与订阅/广告/待办的来源字段（与 legacy normalizeScope 一致） */
+;(function normalizeScope() {
+  const prim = state.accounts.find(a => a.primary) || state.accounts[0]
+  const home = id => state.accounts.some(a => a.id === id) ? id : prim.id
+  state.contacts.forEach(c => {
+    if (!c.account) {
+      const t = state.threads.find(x => x.type === 'single' ? x.peer === c.id : x.members.includes(c.id))
+      c.account = t ? home(t.account) : prim.id
+    } else if (!state.accounts.some(a => a.id === c.account)) c.account = prim.id
+  })
+  const fa = { f1: 'a1', f2: 'a2', f3: 'a3' }, aa = { ad1: 'a1', ad2: 'a2', ad3: 'a3' }
+  state.feeds.forEach((f, i) => { if (!f.account) f.account = home(fa[f.id] || state.accounts[i % state.accounts.length].id) })
+  state.ads.forEach((a, i) => { if (!a.account) a.account = home(aa[a.id] || state.accounts[i % state.accounts.length].id) })
+  state.todos.forEach((t, i) => { if (!t.account) t.account = home(state.accounts[i % state.accounts.length].id) })
+  if (!state.bestReact) state.bestReact = {}
+  if (!state.bestMem) state.bestMem = {}
+  if (state.filter !== 'all' && !state.accounts.some(a => a.id === state.filter)) state.filter = 'all'
+})()
+
+let version = 0
+const listeners = new Set()
+export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) }
+export function useStore() { return useSyncExternalStore(subscribe, () => version) }
+export function emit() { version++; listeners.forEach(fn => fn()) }
+export function save() { try { localStorage.setItem(KEY, JSON.stringify(state)) } catch (e) {} emit() }
+export function getState() { return state }
+
+/* 运行时 UI 状态（不持久化） */
+export const ui = {
+  stack: [{ name: state.entered ? 'main' : 'login', params: { tab: 'chats' } }],
+  navDir: 'none',
+  typingThread: null,
+  draft: { to: [], cc: [], subject: '', body: '', attachments: [], from: null },
+  rawTo: '',
+  picker: { mode: 'to', sel: [], query: '', threadId: null },
+  mem: null,
+  react: { phase: 'idle', ms: 0 },
+  toasts: [],
+  scopeDD: false,
+  search: '',
+  overlayRoot: null,
+}
+export const topView = () => ui.stack[ui.stack.length - 1]
+export const getOverlayRoot = () => ui.overlayRoot || document.body
+
+/* ================= 派生查询 ================= */
+export const contact = id => state.contacts.find(c => c.id === id)
+export const thread = id => state.threads.find(t => t.id === id)
+export const lastMsg = t => t?.messages[t.messages.length - 1]
+export const threadName = t => t.type === 'single' ? contact(t.peer)?.name || '未知' : t.name || t.members.map(id => contact(id)?.name || '?').join('、')
+export const threadMembers = t => t.type === 'single' ? [t.peer] : t.members
+export const savedContacts = () => state.contacts.filter(c => c.saved)
+export const strangers = () => state.contacts.filter(c => !c.saved && !state.ignored.includes(c.id))
+export const acctOf = t => state.accounts.find(a => a.id === t.account) || state.accounts[0]
+export const primaryAcct = () => state.accounts.find(a => a.primary) || state.accounts[0]
+export const scopeAcct = () => state.accounts.find(a => a.id === state.filter) || null
+export const scopeLabel = () => state.filter === 'all' ? '全部邮箱' : acctLabel(scopeAcct()) + ' 邮箱'
+export const inScope = id => state.filter === 'all' || id === state.filter
+export const scopedThreads = () => state.threads.filter(t => inScope(t.account))
+export const scopedFeeds = () => state.feeds.filter(f => inScope(f.account))
+export const scopedAds = () => state.ads.filter(a => inScope(a.account))
+export const scopedTodos = () => state.todos.filter(t => inScope(t.account))
+export const totalUnread = () => scopedThreads().reduce((s, t) => s + (t.muted ? 0 : t.unread), 0)
+export const rssUnread = () => scopedFeeds().reduce((s, f) => s + f.articles.filter(a => !a.read).length, 0)
+export const sortThreads = list => [...list].sort((a, b) => (b.pinned - a.pinned) || ((lastMsg(b)?.ts ?? b.draftTs ?? 0) - (lastMsg(a)?.ts ?? a.draftTs ?? 0)))
+export function accountsOf(c) {
+  const ids = new Set([c.account])
+  state.threads.forEach(t => { if (t.type === 'single' ? t.peer === c.id : t.members.includes(c.id)) ids.add(t.account) })
+  return [...ids].filter(id => state.accounts.some(a => a.id === id))
+}
+export const scopedContacts = () => savedContacts().filter(c => accountsOf(c).some(inScope))
+export const scopedStrangers = () => strangers().filter(c => accountsOf(c).some(inScope))
+export const composeAcct = () => scopeAcct() || primaryAcct()
+export function acctLabel(a) {
+  if (!a) return ''
+  const d = (a.email.split('@')[1] || '').toLowerCase()
+  const m = { '163.com': '163', '126.com': '126', 'qq.com': 'QQ', 'foxmail.com': 'Foxmail', 'gmail.com': 'Gmail', 'outlook.com': 'Outlook', 'hotmail.com': 'Hotmail', '139.com': '139', 'yeah.net': 'Yeah', 'aliyun.com': '阿里' }
+  return m[d] || d.split('.')[0]
+}
+export function detectProvider(email) {
+  const d = email.split('@')[1]?.toLowerCase() || ''
+  if (d.includes('qq') || d.includes('foxmail')) return ['QQ邮箱', '#4C7DFF']
+  if (d.includes('163') || d.includes('126') || d.includes('yeah')) return ['网易邮箱', '#D9534F']
+  if (d.includes('gmail')) return ['Gmail', '#0EA5A5']
+  if (d.includes('outlook') || d.includes('hotmail') || d.includes('live')) return ['Outlook', '#2C7BE5']
+  if (d.includes('139')) return ['139邮箱', '#5B8C2A']
+  return ['企业邮箱', '#8B5CF6']
+}
+
+/* ================= 声音 ================= */
+let actx = null
+export function beep(kind) {
+  if (!state.settings.sound) return
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)()
+    const t = actx.currentTime
+    const seq = kind === 'send' ? [[660, 0], [880, .09]] : kind === 'recv' ? [[520, 0], [392, .1]] : kind === 'match' ? [[784, 0], [1046, .08]] : [[440, 0]]
+    seq.forEach(([f, dt]) => {
+      const o = actx.createOscillator(), g = actx.createGain()
+      o.type = 'sine'; o.frequency.value = f
+      g.gain.setValueAtTime(.0001, t + dt); g.gain.exponentialRampToValueAtTime(.12, t + dt + .02); g.gain.exponentialRampToValueAtTime(.0001, t + dt + .16)
+      o.connect(g); g.connect(actx.destination); o.start(t + dt); o.stop(t + dt + .2)
+    })
+  } catch (e) {}
+}
+
+/* ================= 路由 ================= */
+export function push(name, params = {}) { ui.stack.push({ name, params }); ui.navDir = 'push'; emit() }
+export function pop() {
+  if (ui.stack.length <= 1) return
+  const top = topView()
+  if (top.name === 'compose') {
+    const raw = ui.rawTo.trim()
+    if (raw && isEmail(raw)) { const id = commitRcpt(raw, composeAcct().id); if (id && !ui.draft.to.includes(id)) ui.draft.to.push(id) }
+    ui.rawTo = ''
+    if ((ui.draft.body.trim() || ui.draft.subject.trim()) && ui.draft.to.length) {
+      const t = findOrCreateThread([...new Set([...ui.draft.to, ...ui.draft.cc])], composeAcct().id)
+      const src = ui.draft.from ? thread(ui.draft.from) : null
+      if (src && src !== t) { src.draft = ''; src.draftData = null }
+      t.draft = (ui.draft.subject.trim() ? ui.draft.subject.trim() + ' · ' : '') + ui.draft.body.trim().split('\n')[0]
+      t.draftData = { to: [...ui.draft.to], cc: [...ui.draft.cc], subject: ui.draft.subject, body: ui.draft.body, attachments: [...ui.draft.attachments] }
+      t.draftTs = now()
+      try { localStorage.setItem(KEY, JSON.stringify(state)) } catch (e) {}
+    }
+  }
+  ui.stack.pop(); ui.navDir = 'pop'; emit()
+}
+export function resumeDraft(id) {
+  const t = thread(id); if (!t?.draftData) return
+  const d = t.draftData
+  ui.draft = { to: [...d.to], cc: [...(d.cc || [])], subject: d.subject || '', body: d.body || '', attachments: [...(d.attachments || [])], from: t.id }
+  ui.rawTo = ''
+  push('compose')
+}
+export function goMain(tab) { ui.stack = [{ name: 'main', params: { tab } }]; ui.navDir = 'pop'; ui.search = ''; emit() }
+export function setTab(tab) { const top = topView(); if (top.name === 'main') { top.params = { tab }; ui.search = ''; emit() } }
+
+/* ================= Toast（每个动作独立，可撤销） ================= */
+export function toast(msg, undoFn) {
+  const id = uid()
+  ui.toasts.push({ id, msg, undo: undoFn || null })
+  emit()
+  setTimeout(() => { ui.toasts = ui.toasts.filter(t => t.id !== id); emit() }, undoFn ? 5000 : 2400)
+}
+export function undoToast(id) {
+  const t = ui.toasts.find(x => x.id === id)
+  ui.toasts = ui.toasts.filter(x => x.id !== id)
+  if (t?.undo) t.undo()
+  emit()
+}
+
+/* ================= 业务动作 ================= */
+export function commitRcpt(raw, account) {
+  const v = (raw || '').trim().replace(/[,;，；]+$/, '')
+  if (!v) return null
+  if (!isEmail(v)) { toast('邮箱地址格式不正确：' + v); return null }
+  let c = state.contacts.find(x => x.email.toLowerCase() === v.toLowerCase())
+  if (!c) {
+    c = { id: uid(), name: v.split('@')[0], email: v, color: AV_COLORS[state.contacts.length % AV_COLORS.length], tag: '', star: false, note: '', saved: false, account: account || composeAcct().id }
+    state.contacts.push(c); save()
+  }
+  return c.id
+}
+export function findOrCreateThread(ids, account) {
+  const sorted = [...ids].sort()
+  if (sorted.length === 1) {
+    let t = state.threads.find(x => x.type === 'single' && x.peer === sorted[0])
+    if (!t) { t = { id: uid(), type: 'single', peer: sorted[0], pinned: false, muted: false, unread: 0, draft: '', account: account || primaryAcct().id, messages: [] }; state.threads.unshift(t) }
+    return t
+  }
+  let t = state.threads.find(x => x.type === 'group' && x.members.length === sorted.length && [...x.members].sort().join() === sorted.join())
+  if (!t) {
+    t = { id: uid(), type: 'group', name: '', members: sorted, pinned: false, muted: false, unread: 0, draft: '', account: account || primaryAcct().id, messages: [] }
+    state.threads.unshift(t)
+  }
+  return t
+}
+const REPLIES = [
+  '收到！我看完正文了，细节稍后回你一封长信。',
+  '好嘞，就按你说的办。附件我存下来了。',
+  '哈哈哈这封邮件我读了三遍，太有意思了。',
+  '明白，我这边没问题，随时可以推进。',
+  '稍等，我确认一下日程再回复你，今天内给准信。',
+  '收到收到～另外下次群发记得把我也拉上！',
+]
+let replyTimer = null, typingTimer = null
+export function simulateReply(t, delay) {
+  clearTimeout(replyTimer); clearTimeout(typingTimer)
+  const pool = threadMembers(t).filter(id => contact(id))
+  if (!pool.length) return
+  const who = pool[Math.floor(Math.random() * pool.length)]
+  typingTimer = setTimeout(() => { ui.typingThread = t.id; emit() }, Math.max(0, delay - 1400))
+  replyTimer = setTimeout(() => {
+    ui.typingThread = null
+    const last = lastMsg(t)
+    const subj = last ? last.subject.replace(/^(Re:\s*)+/i, '') : '(无主题)'
+    t.messages.push({ id: uid(), from: who, subject: 'Re: ' + subj, body: REPLIES[Math.floor(Math.random() * REPLIES.length)], ts: now(), attachments: [], account: t.account })
+    const inChat = topView().name === 'chat' && topView().params.id === t.id
+    if (!inChat) { t.unread++; if (state.settings.notify) toast(`📬 ${contact(who).name} 回信了（${acctLabel(acctOf(t))} 邮箱）：Re: ${subj}`) }
+    beep('recv'); save()
+  }, delay)
+}
+export function openChat(id) {
+  const t = thread(id); if (!t) return
+  t.unread = 0; save()
+  push('chat', { id })
+}
+export function sendMail() {
+  const sendAcct = composeAcct()
+  if (!ui.draft.to.length) { toast('请先填写收件邮箱地址'); return false }
+  const subject = ui.draft.subject.trim() || '(无主题)'
+  const body = (ui.draft.body.trim() || '（空正文）') + '\n\n——\n' + state.me.signature
+  const t = findOrCreateThread([...new Set([...ui.draft.to, ...ui.draft.cc])], sendAcct.id)
+  const src = ui.draft.from ? thread(ui.draft.from) : null
+  if (src && src !== t) { src.draft = ''; src.draftData = null }
+  const isNewGroup = t.type === 'group' && !t.name && !t.messages.length
+  t.messages.push({ id: uid(), from: 'me', subject, body, ts: now(), attachments: [...ui.draft.attachments], cc: [...ui.draft.cc], account: sendAcct.id })
+  t.draft = ''; t.draftData = null; t.unread = 0
+  const wasGroup = t.type === 'group'
+  const strangerN = threadMembers(t).map(contact).filter(c => c && !c.saved).length
+  ui.draft = { to: [], cc: [], subject: '', body: '', attachments: [], from: null }
+  ui.rawTo = ''
+  save(); beep('send')
+  ui.stack = [{ name: 'main', params: { tab: 'chats' } }, { name: 'chat', params: { id: t.id } }]
+  ui.navDir = 'push'; emit()
+  toast(wasGroup ? (isNewGroup ? `已创建群发会话（${t.members.length} 人群聊）` : '已发送到群聊') : `邮件已发送 ✉️（${acctLabel(sendAcct)} 邮箱）`)
+  if (strangerN) setTimeout(() => toast(`📭 ${strangerN} 个地址未存通讯录，可在会话顶部一键存入`), 1200)
+  simulateReply(t, 2600 + Math.random() * 1800)
+  return true
+}
+export function sendReply(id, subject, body) {
+  const t = thread(id); if (!t) return false
+  if (!body.trim()) { toast('写点什么再发送吧'); return false }
+  t.messages.push({ id: uid(), from: 'me', subject: subject.trim() || 'Re: (无主题)', body: body.trim() + '\n\n——\n' + state.me.signature, ts: now(), attachments: [], account: t.account })
+  t.draft = ''
+  save(); beep('send')
+  simulateReply(t, 2600 + Math.random() * 2000)
+  return true
+}
+export function toggleThread(id, key) {
+  const t = thread(id); t[key] = !t[key]; save()
+  toast(key === 'pinned' ? (t.pinned ? '已置顶' : '已取消置顶') : (t.muted ? '已开启免打扰' : '已关闭免打扰'))
+}
+export function markReadToggle(id) { const t = thread(id); t.unread = t.unread ? 0 : 1; save() }
+export function clearChat(id) {
+  const t = thread(id)
+  const backup = [...t.messages], bd = t.draft, bdd = t.draftData || null
+  t.messages = []; t.draft = ''; t.draftData = null; save()
+  toast('聊天记录已清空', () => { t.messages = backup; t.draft = bd; t.draftData = bdd; save() })
+}
+export function delThread(id) {
+  const t = thread(id); const idx = state.threads.indexOf(t)
+  state.threads.splice(idx, 1); save()
+  goMain('chats')
+  toast('会话已删除', () => { state.threads.splice(Math.min(idx, state.threads.length), 0, t); save() })
+}
+export function saveGroupName(id, v) {
+  const t = thread(id); t.name = v.trim(); save()
+  toast(t.name ? '群聊名称已保存' : '已清除群名，将显示成员姓名')
+}
+export function saveSender(id, name) {
+  const c = contact(id); if (!c) return
+  c.name = (name || '').trim() || c.name; c.saved = true; save(); beep('match')
+  toast(`已存入通讯录：${c.name}`)
+}
+export function ignoreSender(id) {
+  state.ignored.push(id); save()
+  toast('已忽略，邮件仍保留在列表', () => { state.ignored = state.ignored.filter(x => x !== id); save() })
+}
+export function addByEmail(v) {
+  v = v.trim()
+  if (!isEmail(v)) { toast('请输入有效的邮箱地址'); return false }
+  const ex = state.contacts.find(c => c.email.toLowerCase() === v.toLowerCase())
+  if (ex) {
+    if (ex.saved) { toast('该邮箱已在通讯录中'); return false }
+    ex.saved = true; save(); toast(`已存入通讯录：${ex.name}`); return true
+  }
+  const name = v.split('@')[0]
+  state.contacts.push({ id: uid(), name, email: v, color: AV_COLORS[state.contacts.length % AV_COLORS.length], tag: '', star: false, note: '', saved: true, account: (scopeAcct() || primaryAcct()).id })
+  save(); toast(`已存入通讯录：${name}`); return true
+}
+export function setScope(id) {
+  state.filter = id; save()
+  ui.scopeDD = false; ui.search = ''
+  if (topView().name !== 'main') goMain('chats'); else emit()
+}
+export function openPicker(mode, threadId = null) {
+  ui.picker = { mode, threadId, query: '', sel: mode === 'to' ? [...ui.draft.to] : mode === 'cc' ? [...ui.draft.cc] : [] }
+  push('picker')
+}
+export function pickerDone() {
+  const { mode, sel, threadId } = ui.picker
+  if (mode === 'to' || mode === 'cc') { ui.draft[mode] = [...sel]; pop(); return true }
+  if (mode === 'newGroup') {
+    if (sel.length < 2) { toast('群发至少选择 2 位收件人'); return false }
+    ui.draft = { to: [...sel], cc: [], subject: '', body: '', attachments: [], from: null }
+    ui.rawTo = ''
+    ui.stack[ui.stack.length - 1] = { name: 'compose', params: {} }; ui.navDir = 'push'; emit(); return true
+  }
+  if (mode === 'addMember') {
+    const t = thread(threadId)
+    const add = sel.filter(id => !t.members.includes(id))
+    if (!add.length) { toast('没有新成员可添加'); return false }
+    t.members.push(...add); save(); pop(); toast(`已添加 ${add.length} 位成员到群聊`); return true
+  }
+  return true
+}
+export function addAttach() {
+  const pool = [{ name: '会议纪要.pdf', size: '236 KB' }, { name: '现场照片.zip', size: '3.8 MB' }, { name: '报价单.xlsx', size: '54 KB' }, { name: '语音留言.mp3', size: '1.2 MB' }]
+  ui.draft.attachments.push(pool[ui.draft.attachments.length % pool.length]); emit(); toast('已添加演示附件')
+}
+export function rssAdd(v) {
+  if (!/^https?:\/\/.+\..+/.test(v || '')) { toast('请输入有效的订阅地址'); return false }
+  const host = v.replace(/^https?:\/\//, '').split('/')[0]
+  state.feeds.push({ id: uid(), account: (scopeAcct() || primaryAcct()).id, name: host, icon: host[0].toUpperCase(), color: AV_COLORS[state.feeds.length % AV_COLORS.length], desc: '自定义订阅源', articles: [
+    { id: uid(), title: `欢迎订阅 ${host}`, summary: '这是该订阅源投递的第一封摘要邮件。', time: 0, read: false, body: [`你已成功订阅 ${host}。`, '此后该源的更新将以摘要邮件的形式投递到这里，阅读即标记已读。', '（演示原型：不会真实抓取网络内容。）'] },
+  ] })
+  save(); toast(`已订阅 ${host}（${scopeLabel()}）`); return true
+}
+export function openArticle(fid, aid) {
+  const f = state.feeds.find(x => x.id === fid), a = f?.articles.find(x => x.id === aid)
+  if (!a) return
+  a.read = true; save(); push('article', { fid, aid })
+}
+export function adDismiss(id) {
+  state.dismissedAds.push(id); save()
+  toast('已减少此类广告', () => { state.dismissedAds = state.dismissedAds.filter(x => x !== id); save() })
+}
+/* ---- 游戏 ---- */
+export function initMemory() {
+  const emojis = ['📮', '✉️', '📯', '🏤', '📦', '🕊️', '📬', '🖋️']
+  const deck = [...emojis, ...emojis].map(e => ({ emoji: e, flipped: false, matched: false }))
+  for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1));[deck[i], deck[j]] = [deck[j], deck[i]] }
+  ui.mem = { cards: deck, first: null, lock: false, moves: 0, matched: 0, start: now(), won: false, finalTime: '' }
+}
+export function startMemory() { initMemory(); if (topView().name === 'memory') emit(); else push('memory') }
+export function flipCard(i) {
+  const mem = ui.mem, c = mem.cards[i]
+  if (mem.lock || c.flipped || c.matched || mem.won) return
+  c.flipped = true; beep('tap')
+  if (mem.first == null) { mem.first = i; emit(); return }
+  mem.moves++
+  const a = mem.cards[mem.first], b = c
+  if (a.emoji === b.emoji) {
+    a.matched = b.matched = true; mem.matched++; mem.first = null; beep('match')
+    if (mem.matched === 8) {
+      mem.won = true; mem.finalTime = Math.floor((now() - mem.start) / 1000) + 's'
+      const k = state.filter, prev = state.bestMem[k]
+      if (!prev || mem.moves < prev.moves || (mem.moves === prev.moves && parseInt(mem.finalTime) < parseInt(prev.time))) state.bestMem[k] = { moves: mem.moves, time: mem.finalTime }
+      save()
+    }
+    emit()
+  } else {
+    mem.lock = true; emit()
+    setTimeout(() => { a.flipped = b.flipped = false; mem.first = null; mem.lock = false; emit() }, 750)
+  }
+}
+let reactTimeout = null, reactStart = 0
+export function reactTap() {
+  const r = ui.react
+  clearTimeout(reactTimeout)
+  if (r.phase === 'idle' || r.phase === 'result' || r.phase === 'early') {
+    r.phase = 'wait'; emit()
+    reactTimeout = setTimeout(() => { r.phase = 'go'; reactStart = now(); beep('tap'); emit() }, 1200 + Math.random() * 2300)
+  } else if (r.phase === 'wait') { r.phase = 'early'; emit() }
+  else if (r.phase === 'go') {
+    r.ms = now() - reactStart
+    const k = state.filter, prev = state.bestReact[k]
+    state.bestReact[k] = prev == null ? r.ms : Math.min(prev, r.ms)
+    save(); r.phase = 'result'; beep('match')
+  }
+}
+export const reactComment = ms => ms < 180 ? '职业级手速！' : ms < 250 ? '相当敏捷！' : ms < 350 ? '正常发挥～' : '刚才是不是走神了？'
+export function reactCancel() { clearTimeout(reactTimeout); ui.react = { phase: 'idle', ms: 0 } }
+export function setContactTag(id, v) {
+  const c = contact(id); if (!c) return
+  c.tag = (v || '').trim(); save()
+  toast(c.tag ? `标签已保存：${c.tag}` : '已清除标签，归入未分组')
+}
+/* ---- 待办 ---- */
+export function todoAdd(v) {
+  v = v.trim(); if (!v) { toast('先写点内容'); return false }
+  state.todos.unshift({ id: uid(), account: (scopeAcct() || primaryAcct()).id, text: v, done: false }); save(); toast('已添加待办'); return true
+}
+export function todoToggle(id) { const t = state.todos.find(x => x.id === id); t.done = !t.done; save() }
+export function todoDel(id) {
+  const idx = state.todos.findIndex(x => x.id === id); const [t] = state.todos.splice(idx, 1); save()
+  toast('待办已删除', () => { state.todos.splice(Math.min(idx, state.todos.length), 0, t); save() })
+}
+/* ---- 账号 ---- */
+export function setPrimary(id) { state.accounts.forEach(a => a.primary = a.id === id); save(); toast('主账号已切换') }
+export function delAccount(id) {
+  const a = state.accounts.find(x => x.id === id)
+  if (state.accounts.length === 1) { toast('至少保留一个绑定邮箱'); return }
+  const idx = state.accounts.indexOf(a); state.accounts.splice(idx, 1)
+  if (a.primary && state.accounts.length) state.accounts[0].primary = true
+  const prim = state.accounts.find(x => x.primary) || state.accounts[0]
+  const prevFilter = state.filter
+  if (state.filter === a.id) state.filter = 'all'
+  const moved = []
+  const fix = o => { if (o.account === a.id) { moved.push([o, o.account]); o.account = prim.id } }
+  state.threads.forEach(t => { fix(t); t.messages.forEach(fix) })
+  state.contacts.forEach(fix); state.feeds.forEach(fix); state.ads.forEach(fix); state.todos.forEach(fix)
+  save()
+  toast('已解绑', () => {
+    state.accounts.splice(Math.min(idx, state.accounts.length), 0, a)
+    if (a.primary) { state.accounts.forEach(x => x.primary = false); a.primary = true }
+    if (prevFilter === a.id) state.filter = a.id
+    moved.forEach(([o, p]) => o.account = p); save()
+  })
+}
+export function bindAccount(email, code) {
+  email = email.trim()
+  if (!isEmail(email)) { toast('请输入有效的邮箱地址'); return false }
+  if (code.length < 4) { toast('授权码至少 4 位（演示任意字符）'); return false }
+  if (state.accounts.some(a => a.email === email)) { toast('该邮箱已绑定'); return false }
+  const [provider, color] = detectProvider(email)
+  state.accounts.push({ id: uid(), email, provider, color, primary: false })
+  save(); pop(); toast(`已绑定 ${provider}：${email}`); return true
+}
+/* ---- 设置 / 资料 ---- */
+export function setTheme(theme) {
+  state.settings.theme = theme
+  document.documentElement.dataset.theme = theme
+  save(); toast(`外观已切换：${THEMES.find(t => t.key === theme)?.name || theme}`)
+}
+export function toggleSetting(key) {
+  state.settings[key] = !state.settings[key]; save()
+  if (key === 'sound' && state.settings.sound) beep('match')
+}
+export function setFont(v) { state.settings.font = v; save() }
+export function saveProfile(name, sig) {
+  if (!name.trim()) { toast('昵称不能为空'); return false }
+  state.me.name = name.trim(); state.me.signature = sig.trim(); save(); pop(); toast('资料已保存'); return true
+}
+export function exportData() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' })
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'mailmessage-data.json'; a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast('已导出 JSON 快照')
+}
+export function enterDemo(reset) {
+  if (reset) { state = seed(); toast('已重置为初始演示数据') }
+  state.entered = true; save()
+  ui.stack = [{ name: 'main', params: { tab: 'chats' } }]; ui.navDir = 'push'; emit()
+  scheduleIncoming(true)
+}
+export function logout() {
+  localStorage.removeItem(KEY); state = seed()
+  document.documentElement.dataset.theme = state.settings.theme
+  ui.stack = [{ name: 'login', params: {} }]; ui.navDir = 'pop'; ui.typingThread = null; emit()
+}
+/* ---- 模拟来信（进入后 ~18s） ---- */
+let incomingScheduled = false
+export function scheduleIncoming(force) {
+  if (incomingScheduled && !force) return
+  incomingScheduled = true
+  setTimeout(() => {
+    if (!state.entered) return
+    const c = contact('c6'); if (!c) return
+    let t = state.threads.find(x => x.type === 'single' && x.peer === 'c6')
+    if (!t) { t = { id: uid(), type: 'single', peer: 'c6', pinned: false, muted: false, unread: 0, draft: '', account: 'a2', messages: [] }; state.threads.unshift(t) }
+    t.messages.push({ id: uid(), from: 'c6', subject: '给你寄了张明信片 📮', body: '路过邮局看到一张西径山红叶的明信片，顺手给你寄了，预计三天到。周六徒步记得带上相机！', ts: now(), attachments: [], account: t.account || 'a2' })
+    const inChat = topView().name === 'chat' && topView().params.id === t.id
+    if (!inChat) t.unread++
+    save(); beep('recv')
+    if (state.settings.notify && !inChat) toast(`📬 顾青 发来新邮件（${acctLabel(acctOf(t))} 邮箱）：给你寄了张明信片 📮`)
+  }, 18000)
+}
+
+/* ================= 启动：主题 + URL hash 深链（用于预览截图） ================= */
+document.documentElement.dataset.theme = state.settings.theme
+const VIEW_NAMES = ['chat', 'compose', 'picker', 'chatInfo', 'contactDetail', 'newFriends', 'groups', 'tags', 'rss', 'feed', 'article', 'ads', 'games', 'memory', 'reaction', 'minis', 'todo', 'fx', 'weather', 'profile', 'editProfile', 'accounts', 'addAccount', 'settings', 'signature', 'about']
+const TAB_NAMES = ['chats', 'contacts', 'discover', 'me']
+;(function bootFromHash() {
+  try {
+    const h = location.hash.replace(/^#\/?/, '')
+    if (!h) { if (state.entered) scheduleIncoming(); return }
+    const p = new URLSearchParams(h)
+    if (p.get('theme') && THEMES.some(t => t.key === p.get('theme'))) {
+      state.settings.theme = p.get('theme')
+      document.documentElement.dataset.theme = state.settings.theme
+    }
+    if (p.get('entered') === '1') { state.entered = true; ui.stack = [{ name: 'main', params: { tab: TAB_NAMES.includes(p.get('tab')) ? p.get('tab') : 'chats' } }] }
+    const view = p.get('view')
+    if (view && VIEW_NAMES.includes(view)) {
+      const params = {}
+      if (p.get('id')) params.id = p.get('id')
+      if (p.get('fid')) params.fid = p.get('fid')
+      if (p.get('aid')) params.aid = p.get('aid')
+      if (view === 'article') { const f = state.feeds.find(x => x.id === params.fid); const a = f?.articles.find(x => x.id === params.aid); if (a) a.read = true }
+      if (view === 'chat') { const t = thread(params.id); if (t) t.unread = 0 }
+      ui.stack.push({ name: view, params })
+    }
+    const sc = p.get('scope')
+    if (sc && (sc === 'all' || state.accounts.some(a => a.id === sc))) state.filter = sc
+    if (state.entered) scheduleIncoming()
+  } catch (e) {}
+})()

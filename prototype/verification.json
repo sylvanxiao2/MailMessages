@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "checked_at": "2026-11-17T15:23:22+08:00",
+  "source_hashes": {
+    "index.html": "8784404d5f84c6a5ada6b210b98253cf4e456ec225f566c11e17b6222991a05c"
+  },
+  "pages": [
+    {"page_id": "p-login", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-login.png", "notes": "目视：品牌 logo/slogan/双按钮/页脚完整，绿夜渐变背景正常。"},
+    {"page_id": "p-chats", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-main.png", "notes": "目视（本轮重拍）：顶部「邮件 ⌄」+「全部邮箱」胶囊取代旧芯片行；10 会话来源标签、群拼格头像、未读徽标、免打扰、置顶底色、四 Tab 徽标 [10,2,5] 齐全。"},
+    {"page_id": "p-scope-dd", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-dd.png", "notes": "目视（本轮新增，锚点修正后重拍）：面板锚定标题行正下方，触发器与胶囊保持可见、caret 旋转；4 选项色点/地址/未读计数 [10,8,2,0]/选中勾；脚注同步说明；scrim 压暗列表。"},
+    {"page_id": "p-chats-qq", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-main-qq.png", "notes": "目视（本轮新增）：胶囊「QQ 邮箱」；仅 t9/t6/t4/t3 四会话；Tab 徽标 [2,1,1]。"},
+    {"page_id": "p-chat", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-chat.png", "notes": "目视：群聊导航副标题「4 位成员 · 163 邮箱 · linxiaoyou@163.com」、发/收气泡、附件芯片、时间分隔、输入栏完整。"},
+    {"page_id": "p-compose", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-compose.png", "notes": "目视（本轮重拍）：发件芯片 QQ 选中描边 +「以 linxiaoyou@qq.com 发送」（默认跟随范围）、收件芯片+内联地址输入+「＋ 通讯录」、群发提示、抄送/主题/附件/正文齐全。"},
+    {"page_id": "p-contacts", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-contacts.png", "notes": "目视（本轮重拍）：标题下拉+胶囊；陌生发件人徽标 2；10 位联系人每行来源标签（陈默=163+Gmail 双标签）、字母分组与索引轨。"},
+    {"page_id": "p-contacts-qq", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-contacts-qq.png", "notes": "目视（本轮新增）：QQ 范围仅 5 位联系人（阿岚/顾青/老白/林之夏/苏晚），索引轨随范围收缩为 A/G/L/S；陌生发件人徽标 1；计数行「5 位联系人 · QQ 邮箱」。"},
+    {"page_id": "p-discover", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-discover.png", "notes": "目视（本轮重拍）：四 cell 文案更新（按邮箱投递/成绩按邮箱/待办按邮箱），说明卡含当前邮箱与同步规则。"},
+    {"page_id": "p-discover-qq", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-discover-qq.png", "notes": "目视（本轮新增）：胶囊「QQ 邮箱」；RSS 徽标 1（=f2 未读）；说明卡「当前邮箱：QQ 邮箱」。"},
+    {"page_id": "p-games-qq", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-games-qq.png", "notes": "目视（本轮新增）：副标题「QQ 邮箱 · 附件里的小世界」；两卡片「本邮箱最佳 10 次 · 31s / 229 ms」；脚注成绩按邮箱隔离。"},
+    {"page_id": "p-todo-qq", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-todo-qq.png", "notes": "目视（本轮新增）：副标题「1 项未完成 · QQ 邮箱」；仅 td2 一条；添加栏在位。"},
+    {"page_id": "p-me", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-me.png", "notes": "目视（本轮重拍）：标题为普通「我」、无下拉 caret 与范围胶囊；资料卡与绑定邮箱/设置/关于三入口完整。"},
+    {"page_id": "p-dark", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-dark.png", "notes": "目视（本轮重拍）：深色+下拉展开：面板深底、选中行深绿底浅字（计算色 bg color(srgb .07 .2 .149/.7)、字 rgb(232,239,234)）、胶囊 surface-2 底可读；列表来源标签保持账号色。"},
+    {"page_id": "p-stranger", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-stranger.png", "notes": "目视：琥珀横幅+「存入通讯录」、QQ 副标题、附件气泡与回复栏完整。"},
+    {"page_id": "p-accounts", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-accounts.png", "notes": "目视（本轮重拍）：三账号统计 163=4 会话 8 未读 / QQ=4 会话 2 未读 / Gmail=2 会话；「查看/解绑」；说明文案改为顶部下拉同步口径。"},
+    {"page_id": "p-newfriends", "viewport": {"width": 500, "height": 844}, "result": "passed", "screenshot": "preview/m-newfriends.png", "notes": "目视（本轮重拍）：副标题含当前范围；唐小棠(QQ)/韩江雪(163) 带来源标签与存入/忽略；按地址存入表单；无好友申请说明卡。"},
+    {"page_id": "p-desktop", "viewport": {"width": 1280, "height": 900}, "result": "passed", "screenshot": "preview/d-main.png", "notes": "目视（本轮重拍）：手机框+左侧品牌栏（英文标识 MAILMESSAGE PROTOTYPE）+环境渐变；列表/徽标/下拉触发器正常。"},
+    {"page_id": "p-desktop-dd", "viewport": {"width": 1280, "height": 900}, "result": "passed", "screenshot": "preview/d-dd.png", "notes": "目视（本轮重拍）：侧栏 MAILMESSAGE PROTOTYPE；手机框内下拉面板锚定正确、4 选项计数 [10,8,2,0] 与选中勾正常，无重叠/裁切。"}
+  ],
+  "flows": [
+    {"transition_id": "t-enter", "result": "passed", "notes": "DOM 断言：enter 后 view-main、10 会话、Tab 徽标 [10,2,5]；下拉未读计数 [10,8,2,0] 与 state 逐账号合计一致；18s 模拟来信（顾青·QQ）入列并计未读。"},
+    {"transition_id": "t-scope", "result": "passed", "notes": "DOM 断言（本轮新增）：点 .scope-btn 出 .dd-panel（4 项、选中勾、aria-expanded=true）；点 .dd-scrim 关闭；选项点击后 state.filter 生效且面板关闭；Tab 切换 renderApp 自动清除残留面板。"},
+    {"transition_id": "t-scope-chats", "result": "passed", "notes": "DOM 断言（本轮新增）：选 QQ 后仅 t9/t6/t4/t3；胶囊「QQ 邮箱」；徽标 [2,1,1] 与按范围计算值一致；范围内搜索「徒步」仅余 t4。"},
+    {"transition_id": "t-scope-contacts", "result": "passed", "notes": "DOM 断言（本轮新增）：QQ 范围联系人 = accountsOf 含 a2 的 5 位（c2/c4/c6/c7/c9），行内来源标签 6 枚（c4 双标签）；陌生发件人徽标 1；切 Gmail 后 = c3/c4；空范围提示与计数行文案正确。"},
+    {"transition_id": "t-scope-discover", "result": "passed", "notes": "DOM 断言（本轮新增）：QQ 范围 RSS 仅 f2（带 QQ 标签）、阅读 fb1 自动已读且徽标 -1；广告仅 ad2（带标签）；说明卡含「QQ 邮箱」；Gmail 范围 RSS 仅 f3。"},
+    {"transition_id": "t-scope-games", "result": "passed", "notes": "DOM 断言（本轮新增）：a1 完整翻牌局 8 对 moves=8 → bestMem.a1 记录且胜利横幅含「163 邮箱最佳」；切 a2 游戏页无纪录文案；a2 反应局 wait→go→result（62ms）→ bestReact.a2=62 且 bestReact.a1 仍 undefined；游戏卡片按范围显示「本邮箱最佳」。"},
+    {"transition_id": "t-scope-todo", "result": "passed", "notes": "DOM 断言（本轮新增）：QQ 范围待办仅 td2；新增待办 account=a2；Gmail 范围仅 td3；小程序入口副标题含范围与未完成数。"},
+    {"transition_id": "t-open-chat", "result": "passed", "notes": "DOM 断言：openChat 后 view-chat、unread 清零；副标题显示收件邮箱；会话信息新增「来源邮箱」行（标签+地址）。"},
+    {"transition_id": "t-back-chats", "result": "passed", "notes": "DOM 断言：back 后 view-main，列表恢复。"},
+    {"transition_id": "t-compose", "result": "passed", "notes": "DOM 断言（本轮重测）：范围 a3 时写信默认发件=Gmail（「以 xiaoyou.lin@gmail.com 发送」）；pickSender 手动改 163 后提示同步；＋菜单 sheet 3 项。"},
+    {"transition_id": "t-send", "result": "passed", "notes": "DOM 断言（本轮重测）：范围 a3 下两个全新地址回车成芯片发送 → 群聊 account=a3、消息 account 全 a3、新联系人 account=a3、陌生横幅在位；回复 account 跟随；选择器「按地址添加」picker.raw@example.com 入选择集并随 pickSender=a1 发送（会话与联系人 account=a1）。"},
+    {"transition_id": "t-stranger-save", "result": "passed", "notes": "DOM 断言（本轮回归）：t9 横幅存入（默认名唐小棠）→ saved=true、横幅消失、通讯录徽标 2→1；忽略韩江雪后列表移除、toast 撤销恢复。"},
+    {"transition_id": "t-accounts-view", "result": "passed", "notes": "DOM 断言（本轮重测）：「查看」(a3) → state.filter=a3 且回 main:chats 仅 t5/t8；解绑回归：内容归入主账号、撤销恢复归属（moved 快照）。"},
+    {"transition_id": "t-contacts", "result": "passed", "notes": "DOM 断言（本轮回归）：联系人详情「来源邮箱」多标签（c4=QQ+Gmail）；标签页/群聊页按范围过滤（QQ 群聊仅 t4）。"},
+    {"transition_id": "t-discover", "result": "passed", "notes": "DOM 断言（本轮回归）：rssAdd 新源 account=当前范围(a2) 且出现在该范围源列表；广告不感兴趣+撤销隔离复测通过。"},
+    {"transition_id": "t-me", "result": "passed", "notes": "DOM 断言（本轮回归+重测）：「我」页无 .scope-btn/.scope-pill、标题为普通「我」（切到 QQ 范围后仍无切换入口）；绑定邮箱/设置/关于入口在位；绑定邮箱页「查看」仍可设范围并回邮件列表；置顶/删除+撤销、待办删除+撤销、退出登录、resetEnter 回归通过。"},
+    {"transition_id": "t-dark", "result": "passed", "notes": "DOM 断言（本轮重测）：深色下展开下拉，选中行与胶囊计算色对比可读；切回浅色正常。"},
+    {"transition_id": "t-desktop", "result": "passed", "notes": "无头 Chrome 1280×900 截图目视：侧栏+手机框+下拉面板布局成立，无重叠/裁切。"}
+  ],
+  "dom_assertions": [
+    {"area": "品牌改名 MailMessage", "result": "passed", "notes": "用户定名：英文 MailMessage、中文保留邮信。DOM 断言：document.title=「邮信 MailMessage · 邮件即消息」、侧栏 small=MAILMESSAGE PROTOTYPE、关于页品牌行=「邮信 MailMessage」、整页 innerHTML 不含 MailChat/MAILCHAT；localStorage 键改 mailmessage-proto-v1 且进入演示后正常写入（10 会话种子）；导出文件名 mailmessage-data.json（代码核对）。桌面两张截图重拍目视确认新标识。"},
+    {"area": "单一全局开关与「我」页入口", "result": "passed", "notes": "本轮实测：在通讯录页下拉选 Gmail(a3) → 通讯录仅陈默/林之夏、计数行「2 位联系人 · Gmail 邮箱」；切邮件页仅 t5/t8、胶囊 Gmail、徽标 2；发现页胶囊 Gmail、RSS 徽标 2、说明卡含 Gmail；发现页重开下拉选中勾=Gmail。三页下拉共用 state.filter，无独立分叉。「我」页按用户要求移除下拉与胶囊（mainHead 对 me 分支输出普通 h2），其余三页不受影响。"},
+    {"area": "全局邮箱范围模型", "result": "passed", "notes": "state.filter 作为全局范围：scopedThreads/scopedContacts/scopedStrangers/scopedFeeds/scopedAds/scopedTodos 全部按 inScope 过滤；Tab 徽标、下拉计数、搜索、写信默认发件、新增订阅/待办/直填地址归属均跟随；汇率/天气副标题明示全邮箱通用。"},
+    {"area": "联系人来源归属", "result": "passed", "notes": "contact.account 首页归属 + accountsOf 并集（含往来会话账号）；列表/详情/选择器/陌生发件人/标签页展示来源标签；跨邮箱联系人多枚标签（c4=QQ+Gmail）。"},
+    {"area": "旧数据迁移（范围字段）", "result": "passed", "notes": "构造无 account 的 contacts/feeds/ads/todos、无 bestReact/bestMem、filter=a2 的旧 localStorage 重载：联系人按首往来会话补归属（c1a1/c2a2/c3a1/c4a2/c5a1/c6a2/c7a2/c8a1/c9a2/c10a1/c11a2/c12a1）、feeds f1a1/f2a2/f3a3、ads ad1a1/ad2a2/ad3a3、todos td1a1/td2a2/td3a3、best 映射补空对象、filter 保留 a2。"},
+    {"area": "空会话草稿崩溃修复", "result": "passed", "notes": "本轮发现并修复：草稿存到全新地址生成 messages=[] 的会话导致 sortThreads/lastMsg 崩溃；现 sortThreads 用 lastMsg?.ts??draftTs、列表与聊天页对空历史兜底；实测草稿会话可渲染、可进入、补发后 [草稿] 清除（sendReply 清 draft）。"},
+    {"area": "地址直发（无好友门槛）", "result": "passed", "notes": "回归：任意合法地址回车成芯片（·未存标记）、自动创建未存入联系人（account=发件账号）；选择器按地址添加；非法地址 toast 拒绝；发送无需审批。"},
+    {"area": "来源区分四层", "result": "passed", "notes": "回归：会话行 src-tag 与账号色一致；聊天副标题=收件邮箱；邮件详情发件/收件邮箱行带标签；写信发件芯片切换提示同步。"},
+    {"area": "邮件详情弹层", "result": "passed", "notes": "回归：气泡点击开弹层（4 行邮件头含邮箱来源行）；回复/关闭/遮罩关闭正常。"},
+    {"area": "会话管理", "result": "passed", "notes": "回归：置顶切换、清空+撤销、删除+撤销（隔离复测）通过。"},
+    {"area": "游戏闭环", "result": "passed", "notes": "翻翻乐 8 对完整局+重开；反应 idle→wait→go→result；成绩按邮箱隔离写入 state.bestMem/bestReact 并持久化。"},
+    {"area": "小程序", "result": "passed", "notes": "回归：待办增删+撤销（隔离复测）；汇率 200 USD→¥1424.00 路径未变。"},
+    {"area": "溢出与布局", "result": "passed", "notes": "内置浏览器 439px 容器：main 与 chat 稳定后 scrollWidth==clientWidth==439；下拉面板 max-width 约束在框内；500px 无头截图目视无溢出。"},
+    {"area": "持久化", "result": "passed", "notes": "刷新后 entered/filter=a3/bestMem/bestReact/深色/字号/存入状态保留（localStorage）。"}
+  ],
+  "limitations": [
+    "神火设计师连接器本会话不可用：效果图阶段跳过，无基准图与用户整组确认记录；按技能约定直接交付 HTML 交互原型，DESIGN.md 来源为实现 CSS 实测值。",
+    "内置浏览器面板未展开（viewport hidden）：无法取其截图；交互断言在该浏览器以 DOM 求值完成，视觉证据改用无头 Chrome 截图。",
+    "无头 Chrome 窗口最小宽度 500px：移动截图实际视口 500×844（仍处 ≤520px 移动断点）；390px 真机视口为同一流式布局，另在 439px 容器实测无溢出（scrollWidth==clientWidth）。",
+    "隐藏标签页不跑 rAF：字母索引平滑跳转与入场动画在无头/隐藏环境不推进；截图副本仅关闭入场动画，交付文件动画保留。",
+    "多 toast 共存时自动化取样首枚 undo 会命中更早的 toast：删除/广告/待办撤销均已隔离复测通过，非应用缺陷。",
+    "原型不连接真实邮箱/后端：回信与来信为模拟；天气/汇率为演示数据。"
+  ]
+}

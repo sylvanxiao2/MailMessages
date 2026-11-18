@@ -1,0 +1,126 @@
+import React, { useEffect, useRef, useState } from 'react'
+import { Input, Popup, TextArea } from 'antd-mobile'
+import * as S from '../store.js'
+import { Icon } from '../icons.jsx'
+import { Avatar, MeAvatar, NotFound, PageNav, SrcTags, promptDialog } from '../ui.jsx'
+
+function MailDetail({ t, m, onClose, onReply }) {
+  const state = S.getState()
+  const macct = state.accounts.find(a => a.id === (m.account || t.account)) || S.primaryAcct()
+  const fromName = m.from === 'me' ? state.me.name : (S.contact(m.from)?.name || '?')
+  const fromEmail = m.from === 'me' ? macct.email : S.contact(m.from)?.email || ''
+  const toList = t.type === 'single'
+    ? (m.from === 'me' ? [S.contact(t.peer)] : [{ name: state.me.name, email: macct.email }])
+    : t.members.map(id => S.contact(id)).filter(Boolean)
+  return (
+    <div className="mail-detail">
+      <div className="mdhead">
+        <div className="mdsubject">{m.subject}</div>
+        <div className="mdrow"><span className="k">发件人</span><span className="v">{fromName} &lt;{fromEmail}&gt;</span></div>
+        <div className="mdrow"><span className="k">收件人</span><span className="v">{toList.map(c => c?.name).join('、')}{t.type === 'group' ? `（${toList.length} 人群发）` : ''}</span></div>
+        {m.cc?.length > 0 && <div className="mdrow"><span className="k">抄送</span><span className="v">{m.cc.map(id => S.contact(id)?.name || id).join('、')}</span></div>}
+        <div className="mdrow"><span className="k">{m.from === 'me' ? '发件邮箱' : '收件邮箱'}</span><span className="v"><SrcTags ids={[macct.id]} /> {macct.email}</span></div>
+        <div className="mdrow"><span className="k">时间</span><span className="v">{S.fmtFull(m.ts)}</span></div>
+      </div>
+      <div className="mdbody">{m.body}{m.from === 'me' && !m.body.endsWith(state.me.signature) ? `\n\n——\n${state.me.signature}` : ''}</div>
+      {m.attachments.length > 0 && (
+        <div className="mdattach">
+          {m.attachments.map((a, i) => <div className="mattach" key={i}><Icon name="clip" size={14} /><span className="aname">{a.name}</span><span>{a.size}</span></div>)}
+        </div>
+      )}
+      <div className="mdfoot">
+        <button className="mm-btn ghost" onClick={onClose}>关闭</button>
+        <button className="mm-btn primary" onClick={onReply}>回复</button>
+      </div>
+    </div>
+  )
+}
+
+export default function Chat({ params }) {
+  S.useStore()
+  const t = S.thread(params.id)
+  const scrollRef = useRef(null)
+  const replyRef = useRef(null)
+  const lastSubject = ((t && S.lastMsg(t))?.subject || '').replace(/^(Re:\s*)+/i, '')
+  const [subject, setSubject] = useState('Re: ' + lastSubject)
+  const [body, setBody] = useState('')
+  const [detail, setDetail] = useState(null)
+  const msgCount = t?.messages.length || 0
+  const typing = S.ui.typingThread === params.id
+  useEffect(() => { const s = scrollRef.current; if (s) s.scrollTop = s.scrollHeight }, [msgCount, typing, params.id])
+  useEffect(() => { setSubject('Re: ' + ((S.lastMsg(S.thread(params.id))?.subject || '').replace(/^(Re:\s*)+/i, ''))) }, [params.id])
+  if (!t) return <NotFound what="会话" />
+  const state = S.getState()
+  const name = S.threadName(t)
+  const ac = S.acctOf(t)
+  const sub = typing ? '正在输入…' : `${t.type === 'group' ? t.members.length + ' 位成员 · ' : ''}${ac ? S.acctLabel(ac) + ' 邮箱 · ' + ac.email : ''}`
+  const unsaved = S.threadMembers(t).map(S.contact).filter(c => c && !c.saved)
+  const send = () => { if (S.sendReply(t.id, subject, body)) setBody('') }
+  let lastTs = 0
+  return (
+    <>
+      <PageNav title={name} sub={sub} right={<button className="navbtn" aria-label="会话信息" onClick={() => S.push('chatInfo', { id: t.id })}><Icon name="dots" size={20} /></button>} />
+      {t.draft && t.draftData && (
+        <div className="draft-bar">
+          <span className="dtxt"><Icon name="edit" size={15} /><span className="dtext">[草稿] {t.draft}</span></span>
+          <button className="mm-btn primary small" onClick={() => S.resumeDraft(t.id)}>继续编辑</button>
+        </div>
+      )}
+      <div className="scroll chat-scroll" ref={scrollRef}>
+        {unsaved.length > 0 && (
+          <div className="stranger-bar">
+            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Icon name="inbox" size={15} />
+              {t.type === 'single' ? `发件人 ${unsaved[0].name} 不在通讯录，不影响收发邮件` : `${unsaved.length} 位成员不在通讯录`}
+            </span>
+            {t.type === 'single'
+              ? <button className="mm-btn primary small" onClick={async () => {
+                  const v = await promptDialog({ title: '存入通讯录', defaultValue: unsaved[0].name, okText: '存入' })
+                  if (v != null) S.saveSender(unsaved[0].id, v)
+                }}>存入通讯录</button>
+              : <button className="mm-btn primary small" onClick={() => S.push('chatInfo', { id: t.id })}>查看成员</button>}
+          </div>
+        )}
+        {t.messages.map(m => {
+          const div = m.ts - lastTs > 20 * S.MIN
+          lastTs = m.ts
+          const mine = m.from === 'me'
+          const c = mine ? null : S.contact(m.from)
+          return (
+            <React.Fragment key={m.id}>
+              {div && <div className="time-div"><span>{S.fmtDiv(m.ts)}</span></div>}
+              <div className={'msg' + (mine ? ' me' : '')}>
+                {mine
+                  ? <MeAvatar size={38} onClick={() => S.push('profile')} />
+                  : <Avatar c={c} size={38} onClick={() => S.push('contactDetail', { id: m.from })} />}
+                <button className="mbubble" onClick={() => setDetail(m)}>
+                  {!mine && t.type === 'group' && <div className="mfrom">{c?.name || '?'} · {c?.email || ''}</div>}
+                  <div className="msubject">{m.subject}</div>
+                  <div className="mbody">{m.body}</div>
+                  {m.attachments.map((a, i) => <div className="mattach" key={i}><Icon name="clip" size={14} /><span className="aname">{a.name}</span><span style={{ flex: 'none' }}>{a.size}</span></div>)}
+                </button>
+                <span className="mtime">{S.fmtClock(m.ts)}</span>
+              </div>
+            </React.Fragment>
+          )
+        })}
+        {typing && <div className="typing">对方正在写邮件…</div>}
+      </div>
+      <div className="inputbar">
+        <div className="reply-subject">
+          <span className="rs-label">主题</span>
+          <Input value={subject} onChange={setSubject} maxLength={60} aria-label="回复主题" />
+        </div>
+        <div className="inputrow">
+          <TextArea ref={replyRef} value={body} onChange={setBody} rows={1} autoSize={{ minRows: 1, maxRows: 4 }}
+            placeholder={`写邮件回复 ${name}…`} onEnterPress={send} />
+          <button className="sendbtn" disabled={!body.trim()} onClick={send}>发送</button>
+        </div>
+      </div>
+      <Popup visible={!!detail} onMaskClick={() => setDetail(null)} position="bottom" getContainer={S.getOverlayRoot}
+        bodyStyle={{ height: '82%', borderTopLeftRadius: 18, borderTopRightRadius: 18, overflow: 'hidden' }}>
+        {detail && <MailDetail t={t} m={detail} onClose={() => setDetail(null)} onReply={() => { setDetail(null); setTimeout(() => replyRef.current?.focus(), 220) }} />}
+      </Popup>
+    </>
+  )
+}

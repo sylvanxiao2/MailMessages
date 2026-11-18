@@ -1,0 +1,679 @@
+{
+  "skill": "edge",
+  "generated_at": "2026-11-18T19:36:21+08:00",
+  "project_name": "MailMessage 邮信",
+  "target_flows": [
+    "flow-mobile"
+  ],
+  "states_matrix": [
+    {
+      "screen": "登录",
+      "screen_id": "login",
+      "states": [
+        {
+          "state_type": "permission-anonymous",
+          "required": true,
+          "severity": "must",
+          "design_description": "未进入演示（entered=false）时停留欢迎/登录页，说明「这是本地演示、进入后数据存本机」，主按钮「进入演示」保留意图直达 main",
+          "fallback_behavior": "点击进入后回到主壳邮件 tab；重新开始清空存储重置种子",
+          "visual_hint": "品牌 logo + 一句话价值主张 + 单一 primary 按钮",
+          "copy_hint": "进入演示 · 数据仅存本机",
+          "related_story": ""
+        },
+        {
+          "state_type": "empty-first-time",
+          "required": false,
+          "severity": "nice-to-have",
+          "design_description": "首次进入无历史数据即种子态，登录页本身即 onboarding 延伸",
+          "fallback_behavior": "进入即见种子会话，无空白冷启动",
+          "visual_hint": "—",
+          "copy_hint": "—",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "四 Tab 主壳",
+      "screen_id": "main",
+      "states": [
+        {
+          "state_type": "empty-collection",
+          "required": true,
+          "severity": "must",
+          "design_description": "邮件 tab 无会话：邮戳图标 + 标题区分全部/单邮箱 + 引导右上＋写信",
+          "fallback_behavior": "点右上＋→写邮件创建首封会话",
+          "visual_hint": "EmptyBox 邮戳 92px + e-title 16px bold + e-desc",
+          "copy_hint": "全部邮箱暂无会话 / {scope}暂无会话 · 试试右上角「＋」写一封新邮件",
+          "related_story": ""
+        },
+        {
+          "state_type": "empty-search",
+          "required": true,
+          "severity": "must",
+          "design_description": "邮件搜索无匹配：与「无会话」区分文案 + 「清空搜索」CTA 一键恢复列表",
+          "fallback_behavior": "点清空搜索恢复全部会话并清空输入框",
+          "visual_hint": "EmptyBox + ghost small CTA（≥44px）",
+          "copy_hint": "没有匹配的会话 · 换个关键词试试，或清空搜索看看全部会话",
+          "related_story": ""
+        },
+        {
+          "state_type": "empty-filter",
+          "required": true,
+          "severity": "should",
+          "design_description": "切换邮箱范围后该邮箱无会话：标题带 scope 名，引导写信",
+          "fallback_behavior": "切回全部邮箱或在该邮箱写信",
+          "visual_hint": "scope-pill 同步显示当前邮箱",
+          "copy_hint": "{scope}暂无会话",
+          "related_story": ""
+        },
+        {
+          "state_type": "empty-collection",
+          "required": true,
+          "severity": "must",
+          "design_description": "通讯录无已存联系人：标题带 scope + 引导「陌生发件人存入后出现」",
+          "fallback_behavior": "去陌生发件人列表存入",
+          "visual_hint": "EmptyBox + 三入口卡片仍在",
+          "copy_hint": "{scope}暂无已存入联系人 · 陌生发件人存入后会出现在这里",
+          "related_story": ""
+        },
+        {
+          "state_type": "empty-search",
+          "required": true,
+          "severity": "must",
+          "design_description": "通讯录搜索无匹配：独立文案 + 清空搜索 CTA",
+          "fallback_behavior": "点清空搜索恢复字母分组列表",
+          "visual_hint": "EmptyBox + CTA；索引轨隐藏",
+          "copy_hint": "没有匹配的联系人 · 换个关键词试试，或清空搜索看看全部联系人",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-overflow",
+          "required": true,
+          "severity": "should",
+          "design_description": "未读/陌生发件人/RSS 徽标超 99 显示 99+（thread、TabBar、scopeDD、通讯录入口、发现入口统一）",
+          "fallback_behavior": "徽标截断不撑破布局",
+          "visual_hint": "Badge content 99+",
+          "copy_hint": "99+",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-zero",
+          "required": true,
+          "severity": "should",
+          "design_description": "未读为 0 不渲染徽标；免打扰会话以 dot 代替数字",
+          "fallback_behavior": "无数字噪音",
+          "visual_hint": "Badge dot / 不渲染",
+          "copy_hint": "—",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "聊天/邮件线程",
+      "screen_id": "chat",
+      "states": [
+        {
+          "state_type": "error-not-found",
+          "required": true,
+          "severity": "must",
+          "design_description": "会话 id 不存在/已删除：NotFound 页（NavBar「邮信」+ 邮戳 + 标题 + 返回上一页 CTA），不再白屏",
+          "fallback_behavior": "点返回上一页 pop 回主壳；NavBar 背箭同效",
+          "visual_hint": "NotFound = PageNav + EmptyBox + e-act",
+          "copy_hint": "会话不存在或已被删除 · 它可能刚刚被删除或解绑转移了",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-long-text",
+          "required": true,
+          "severity": "must",
+          "design_description": "气泡主题 word-break:break-all、正文 break-word；列表行 ellipsis 单行",
+          "fallback_behavior": "超长不破坏布局，详情 Popup 看全文",
+          "visual_hint": "mdsubject/mdbody word-break；tmsg ellipsis",
+          "copy_hint": "—",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-null",
+          "required": true,
+          "severity": "should",
+          "design_description": "无主题显示 '(无主题)'、空正文 '（空正文）'，列表行省略主题前缀",
+          "fallback_behavior": "不显示 null/undefined",
+          "visual_hint": "弱化占位文案",
+          "copy_hint": "(无主题) / （空正文）",
+          "related_story": ""
+        },
+        {
+          "state_type": "loading-submit",
+          "required": true,
+          "severity": "must",
+          "design_description": "发送后对方 typing 指示「正在输入…」+ 2.6-4.6s 模拟回信，作为提交反馈",
+          "fallback_behavior": "typing 期间回复栏仍可输入；回信到达自动滚动",
+          "visual_hint": "NavBar sub 正在输入… + 气泡 typing 动效",
+          "copy_hint": "正在输入…",
+          "related_story": ""
+        },
+        {
+          "state_type": "error-validation",
+          "required": true,
+          "severity": "must",
+          "design_description": "回复空正文：发送按钮 disabled + toast 提示",
+          "fallback_behavior": "禁止空回复发送",
+          "visual_hint": "sendbtn disabled 态",
+          "copy_hint": "请先写点内容",
+          "related_story": ""
+        },
+        {
+          "state_type": "empty-collection",
+          "required": true,
+          "severity": "should",
+          "design_description": "清空聊天记录后气泡区为空、回复栏与陌生发件人横幅保留，可继续发信重建",
+          "fallback_behavior": "直接回复即重建消息",
+          "visual_hint": "空 bubble 区 + 回复栏",
+          "copy_hint": "—",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "写邮件",
+      "screen_id": "compose",
+      "states": [
+        {
+          "state_type": "permission-read-only",
+          "required": true,
+          "severity": "should",
+          "design_description": "发件人 read-only 单一 chip 严格跟随当前邮箱范围（不可手动改）；全部范围=主账号；下方说明文案解释规则",
+          "fallback_behavior": "切换顶部邮箱范围即更换发件人",
+          "visual_hint": "sender-chip.on 只读（cursor default）+ compose-note 11px",
+          "copy_hint": "以当前范围 {email} 发送 · 切换邮箱范围即更换发件人 / 全部邮箱范围 · 默认以主账号 {email} 发送",
+          "related_story": ""
+        },
+        {
+          "state_type": "error-validation",
+          "required": true,
+          "severity": "must",
+          "design_description": "无收件人 toast「请先填写收件邮箱地址」；裸输入非法邮箱 toast 拒绝 commit",
+          "fallback_behavior": "保留已填内容不丢",
+          "visual_hint": "toast + 收件 chip 不生成",
+          "copy_hint": "请先填写收件邮箱地址 / 邮箱格式不正确",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-long-text",
+          "required": true,
+          "severity": "must",
+          "design_description": "主题 Input maxLength 60 硬上限",
+          "fallback_behavior": "超长截断不可再输",
+          "visual_hint": "Input maxLength=60",
+          "copy_hint": "—",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-null",
+          "required": true,
+          "severity": "should",
+          "design_description": "主题空→'(无主题)'、正文空→'（空正文）'；签名自动附末尾",
+          "fallback_behavior": "发送不产生空字段",
+          "visual_hint": "占位文案",
+          "copy_hint": "(无主题) / （空正文）",
+          "related_story": ""
+        },
+        {
+          "state_type": "empty-first-time",
+          "required": true,
+          "severity": "must",
+          "design_description": "首次写信空表单：收件/抄送/主题/附件/正文各 placeholder 引导",
+          "fallback_behavior": "按 placeholder 填写即可发送",
+          "visual_hint": "field placeholder 灰字",
+          "copy_hint": "输入邮箱地址，回车添加 / 请输入邮件主题 / 写下正文…",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "联系人选择器",
+      "screen_id": "picker",
+      "states": [
+        {
+          "state_type": "empty-search",
+          "required": true,
+          "severity": "must",
+          "design_description": "选择器内搜索无匹配空态",
+          "fallback_behavior": "换关键词或清空",
+          "visual_hint": "EmptyBox",
+          "copy_hint": "没有匹配的联系人",
+          "related_story": ""
+        },
+        {
+          "state_type": "empty-collection",
+          "required": true,
+          "severity": "should",
+          "design_description": "无可选联系人空态 + 引导存入",
+          "fallback_behavior": "去通讯录存入",
+          "visual_hint": "EmptyBox",
+          "copy_hint": "暂无联系人",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "会话信息",
+      "screen_id": "chatinfo",
+      "states": [
+        {
+          "state_type": "error-not-found",
+          "required": true,
+          "severity": "must",
+          "design_description": "会话不存在 → NotFound「会话」+ 返回上一页",
+          "fallback_behavior": "pop 回主壳",
+          "visual_hint": "NotFound",
+          "copy_hint": "会话不存在或已被删除",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-long-text",
+          "required": true,
+          "severity": "must",
+          "design_description": "群聊名称 Input maxLength 20",
+          "fallback_behavior": "超长截断",
+          "visual_hint": "Input maxLength=20",
+          "copy_hint": "给群发会话起个名字",
+          "related_story": ""
+        },
+        {
+          "state_type": "error-validation",
+          "required": true,
+          "severity": "should",
+          "design_description": "清空/删除需确认 Dialog + 可撤销 toast",
+          "fallback_behavior": "误操作可撤销",
+          "visual_hint": "confirmDialog danger + 撤销",
+          "copy_hint": "清空聊天记录？/ 删除该会话？",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "通讯录",
+      "screen_id": "contacts",
+      "states": [
+        {
+          "state_type": "error-not-found",
+          "required": true,
+          "severity": "must",
+          "design_description": "联系人详情 id 不存在 → NotFound「联系人」+ 返回上一页",
+          "fallback_behavior": "pop 回列表",
+          "visual_hint": "NotFound",
+          "copy_hint": "联系人不存在或已被删除",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-long-text",
+          "required": true,
+          "severity": "must",
+          "design_description": "备注 promptDialog maxLength 40 + 展示 word-break:break-all",
+          "fallback_behavior": "超长备注换行不溢出",
+          "visual_hint": "Input maxLength=40；note break-all",
+          "copy_hint": "—",
+          "related_story": ""
+        },
+        {
+          "state_type": "empty-collection",
+          "required": true,
+          "severity": "must",
+          "design_description": "陌生发件人/群聊/标签三入口各自空态（带 scope）",
+          "fallback_behavior": "引导存入/建群/加标签",
+          "visual_hint": "EmptyBox 分入口",
+          "copy_hint": "暂无陌生发件人 / 暂无群聊 / 暂无标签",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "发现",
+      "screen_id": "discover",
+      "states": [
+        {
+          "state_type": "empty-filter",
+          "required": true,
+          "severity": "should",
+          "design_description": "按邮箱范围过滤后无 RSS/广告：入口徽标 0 + 子页空态带 scope",
+          "fallback_behavior": "切邮箱或添加订阅",
+          "visual_hint": "scope-pill + 子页 EmptyBox",
+          "copy_hint": "当前邮箱：{scope}",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-overflow",
+          "required": true,
+          "severity": "should",
+          "design_description": "RSS 未读徽标 99+ 上限",
+          "fallback_behavior": "截断不撑破",
+          "visual_hint": "Badge 99+",
+          "copy_hint": "99+",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "RSS 订阅",
+      "screen_id": "rss",
+      "states": [
+        {
+          "state_type": "empty-collection",
+          "required": true,
+          "severity": "must",
+          "design_description": "无订阅源空态 + 添加订阅 CTA",
+          "fallback_behavior": "点添加输入 feed URL",
+          "visual_hint": "EmptyBox + CTA",
+          "copy_hint": "还没有订阅源",
+          "related_story": ""
+        },
+        {
+          "state_type": "error-not-found",
+          "required": true,
+          "severity": "must",
+          "design_description": "订阅源 fid 不存在 → NotFound「订阅源」；文章 aid 不存在 → NotFound「文章」",
+          "fallback_behavior": "pop 回上级",
+          "visual_hint": "NotFound",
+          "copy_hint": "订阅源不存在或已被删除 / 文章不存在或已被删除",
+          "related_story": ""
+        },
+        {
+          "state_type": "error-validation",
+          "required": true,
+          "severity": "must",
+          "design_description": "添加订阅 URL 非法 toast 拒绝",
+          "fallback_behavior": "保留输入",
+          "visual_hint": "toast",
+          "copy_hint": "请输入有效的订阅地址",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "广告",
+      "screen_id": "ads",
+      "states": [
+        {
+          "state_type": "empty-collection",
+          "required": true,
+          "severity": "must",
+          "design_description": "该邮箱从未有广告：「{scope}暂无广告 / 该邮箱暂时没有赞助商邮件」",
+          "fallback_behavior": "无需操作，说明性空态",
+          "visual_hint": "EmptyBox 邮戳",
+          "copy_hint": "{scope}暂无广告 · 该邮箱暂时没有赞助商邮件",
+          "related_story": ""
+        },
+        {
+          "state_type": "empty-filter",
+          "required": true,
+          "severity": "should",
+          "design_description": "广告全部被划走：「广告都被你划走了 / 世界清净了」，与「从未有」区分",
+          "fallback_behavior": "可撤销恢复单条",
+          "visual_hint": "EmptyBox + 撤销 toast",
+          "copy_hint": "广告都被你划走了 · 世界清净了",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "游戏",
+      "screen_id": "games",
+      "states": [
+        {
+          "state_type": "empty-first-time",
+          "required": true,
+          "severity": "must",
+          "design_description": "首次进入游戏说明卡 + 开始按钮",
+          "fallback_behavior": "点开始开局",
+          "visual_hint": "说明卡 + primary",
+          "copy_hint": "翻邮票 / 拼手速",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-zero",
+          "required": true,
+          "severity": "should",
+          "design_description": "最佳成绩未玩显示 '—' 或 0，按邮箱范围分别记录",
+          "fallback_behavior": "不显示 undefined",
+          "visual_hint": "best 成绩占位",
+          "copy_hint": "—",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "小程序",
+      "screen_id": "minis",
+      "states": [
+        {
+          "state_type": "empty-first-time",
+          "required": true,
+          "severity": "must",
+          "design_description": "邮件待办无数据：「还没有待办 / {scope}还没有待办」+ 上方添加引导",
+          "fallback_behavior": "输入回车添加首条",
+          "visual_hint": "EmptyBox + 添加输入栏",
+          "copy_hint": "还没有待办 · 在上方添加一条，把邮件变成任务",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-long-text",
+          "required": true,
+          "severity": "must",
+          "design_description": "待办文本 Input maxLength 60 + 展示 overflow-wrap:anywhere",
+          "fallback_behavior": "超长换行不溢出",
+          "visual_hint": "Input maxLength=60；ttext anywhere",
+          "copy_hint": "—",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-zero",
+          "required": true,
+          "severity": "must",
+          "design_description": "汇率金额负数/非法输入钳制 ≥0 → ¥0.00",
+          "fallback_behavior": "不产生负金额",
+          "visual_hint": "Input min=0 + Math.max(0,…)",
+          "copy_hint": "¥ 0.00",
+          "related_story": ""
+        },
+        {
+          "state_type": "error-validation",
+          "required": true,
+          "severity": "should",
+          "design_description": "待办空文本回车不创建 + toast",
+          "fallback_behavior": "禁止空待办",
+          "visual_hint": "toast",
+          "copy_hint": "先写点内容",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "我",
+      "screen_id": "me",
+      "states": [
+        {
+          "state_type": "error-validation",
+          "required": true,
+          "severity": "must",
+          "design_description": "绑定邮箱格式/授权码长度校验 toast；至少保留一个邮箱拒绝解绑",
+          "fallback_behavior": "保留输入/拒绝操作",
+          "visual_hint": "toast + confirmDialog",
+          "copy_hint": "邮箱格式不正确 / 至少保留一个绑定邮箱",
+          "related_story": ""
+        },
+        {
+          "state_type": "boundary-long-text",
+          "required": true,
+          "severity": "must",
+          "design_description": "昵称 maxLength 12 / 签名 40（编辑）80（签名页）",
+          "fallback_behavior": "超长截断",
+          "visual_hint": "Input maxLength",
+          "copy_hint": "—",
+          "related_story": ""
+        },
+        {
+          "state_type": "permission-anonymous",
+          "required": true,
+          "severity": "must",
+          "design_description": "退出登录确认 → 清存储回 login（anonymous 态）",
+          "fallback_behavior": "确认后回欢迎页",
+          "visual_hint": "confirmDialog danger",
+          "copy_hint": "退出登录？将清空本机演示数据",
+          "related_story": ""
+        }
+      ]
+    },
+    {
+      "screen": "设置",
+      "screen_id": "settings",
+      "states": [
+        {
+          "state_type": "boundary-long-text",
+          "required": true,
+          "severity": "must",
+          "design_description": "签名 TextArea maxLength 80",
+          "fallback_behavior": "超长截断",
+          "visual_hint": "TextArea maxLength=80",
+          "copy_hint": "—",
+          "related_story": ""
+        },
+        {
+          "state_type": "loading-submit",
+          "required": true,
+          "severity": "should",
+          "design_description": "主题/字号即点即切即时预览（本地同步，无 spinner）",
+          "fallback_behavior": "切换立即生效并持久化",
+          "visual_hint": "theme-card sel + font-preview",
+          "copy_hint": "使用中",
+          "related_story": ""
+        },
+        {
+          "state_type": "permission-anonymous",
+          "required": true,
+          "severity": "must",
+          "design_description": "退出登录入口同 me",
+          "fallback_behavior": "确认清存储回 login",
+          "visual_hint": "danger block 按钮",
+          "copy_hint": "退出登录",
+          "related_story": ""
+        }
+      ]
+    }
+  ],
+  "na_by_design": [
+    {
+      "category": "loading",
+      "states": [
+        "loading-initial",
+        "loading-refresh",
+        "loading-fetch-more"
+      ],
+      "reason": "完全离线原型，数据为 localStorage 本地同步读取，无异步加载/下拉刷新/翻页；接入真实 IMAP/SMTP 后这三态变 must（skeleton/spinner/progress 分层）"
+    },
+    {
+      "category": "error",
+      "states": [
+        "error-network",
+        "error-server",
+        "error-rate-limit"
+      ],
+      "reason": "运行时零网络请求（dist 离线托管验证），无 API 超时/5xx/限流；接入后端后变 must，且需保留用户已填数据"
+    },
+    {
+      "category": "offline",
+      "states": [
+        "offline-no-network",
+        "offline-poor-connection",
+        "offline-partial-sync"
+      ],
+      "reason": "离线即本产品常态（本地数据、零网络依赖），不存在「断网降级」；真实同步能力上线后 offline-partial-sync 变 must（等待同步计数）"
+    },
+    {
+      "category": "permission",
+      "states": [
+        "permission-not-authorized",
+        "permission-read-only(协作)",
+        "permission-tier-limited"
+      ],
+      "reason": "无权限分级/协作分享/付费分层；compose 的 read-only 发件人是范围跟随设计而非权限限制，已单列"
+    }
+  ],
+  "coverage": {
+    "total_screens": 14,
+    "total_states_planned": 47,
+    "by_category": {
+      "empty": 17,
+      "loading": 2,
+      "error": 10,
+      "boundary": 14,
+      "permission": 4,
+      "offline": 0
+    },
+    "by_severity": {
+      "must": 31,
+      "should": 15,
+      "nice-to-have": 1
+    },
+    "critical_missing": [],
+    "resolved_this_round": [
+      {
+        "screen": "chat/chatinfo/contacts/rss",
+        "state_type": "error-not-found",
+        "severity": "blocker",
+        "status": "resolved_this_round",
+        "note": "5 个详情视图原先 id 不存在时白屏/无出口；新增 NotFound（NavBar+返回上一页），并修复 lastMsg 空安全导致的启动崩溃"
+      },
+      {
+        "screen": "main",
+        "state_type": "empty-search",
+        "severity": "high",
+        "status": "resolved_this_round",
+        "note": "邮件/通讯录搜索无结果原先误用「暂无会话/联系人」collection 文案；改为独立搜索空态 + 清空搜索 CTA"
+      },
+      {
+        "screen": "compose",
+        "state_type": "permission-read-only",
+        "severity": "high",
+        "status": "resolved_this_round",
+        "note": "发件人原为可手动点选 chips；按用户决策改为 read-only 严格跟随邮箱范围 + 说明文案"
+      },
+      {
+        "screen": "minis",
+        "state_type": "empty-first-time",
+        "severity": "medium",
+        "status": "resolved_this_round",
+        "note": "待办首次空态文案改为「还没有待办」+ 添加引导"
+      },
+      {
+        "screen": "ads",
+        "state_type": "empty-filter",
+        "severity": "medium",
+        "status": "resolved_this_round",
+        "note": "区分「全部划走」与「从未有广告」两种空态文案"
+      },
+      {
+        "screen": "compose/chat/chatinfo/contacts/minis",
+        "state_type": "boundary-long-text",
+        "severity": "medium",
+        "status": "resolved_this_round",
+        "note": "主题60/回复60/群名20/备注40/待办60 硬上限 + 主题/正文/待办 word-break"
+      },
+      {
+        "screen": "minis",
+        "state_type": "boundary-zero",
+        "severity": "medium",
+        "status": "resolved_this_round",
+        "note": "汇率负数/非法钳制 ≥0"
+      },
+      {
+        "screen": "main/discover",
+        "state_type": "boundary-overflow",
+        "severity": "low",
+        "status": "resolved_this_round",
+        "note": "陌生发件人/发现入口/通讯录 tab 徽标补 99+ 上限"
+      }
+    ]
+  },
+  "summary": "14 屏 × 六态矩阵：47 个状态设计描述（must 31 / should 15 / nice 1）；8 项关键缺失本轮已在 v2 实现并浏览器复验；loading/error-network/offline/权限分级 因零网络离线原型标 N/A 并注明转 must 条件"
+}

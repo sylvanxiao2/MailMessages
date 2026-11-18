@@ -1,0 +1,35 @@
+{
+  "skill": "audit",
+  "generated_at": "2026-11-17T15:40:00+08:00",
+  "project_name": "MailMessage 邮信",
+  "target": {
+    "type": "code",
+    "reference": "prototype/index.html（单文件交互原型）+ prototype/preview/*.png 实测截图",
+    "pages_audited": ["p-login", "p-chats", "p-chat", "p-compose", "p-contacts", "p-discover", "p-me", "p-dark", "p-stranger", "p-accounts", "p-newfriends", "p-scope-dd", "p-chats-qq", "p-contacts-qq", "p-discover-qq", "p-games-qq", "p-todo-qq", "p-desktop", "p-desktop-dd"]
+  },
+  "audit_framework": ["visibility", "real-world-match", "user-control", "consistency", "error-prevention", "recognition", "flexibility", "aesthetic", "error-recovery", "help-docs", "responsive", "performance"],
+  "findings": [
+    {"id": "F1", "heuristic": "consistency", "severity": "major", "description": "图标语言三套混用：底部 Tab 为线性 SVG、发现/通讯录功能格为 emoji+渐变方块、头像为汉字+渐变底，视觉不统一", "evidence": "m-main.png Tab 线性图标 vs index.html MAIN_TABS.discover 的 cicon emoji；m-contacts.png 功能格", "suggestion": "统一为一套线性/双 tone SVG 图标体系，功能格改浅色底+单色图标，头像保留汉字但统一圆角与饱和度", "effort": "medium"},
+    {"id": "F2", "heuristic": "aesthetic", "severity": "major", "description": "表面单层扁平：白底+灰发丝线，无层级/阴影/品牌纹理；登录页为通用渐变+居中堆叠，缺乏记忆点", "evidence": "m-main.png/m-chat.png 全平表面；index.html VIEWS.login", "suggestion": "建立 paper 层叠表面（底/卡/浮层三级 elevation）、柔和阴影与邮票齿孔/邮戳品牌 motif，登录页做品牌化构图", "effort": "medium"},
+    {"id": "F3", "heuristic": "aesthetic", "severity": "minor", "description": "来源标签 9.5px 白字压饱和色底，字号过小且与名字同行挤占标题行", "evidence": "index.html .src-tag；m-main.png 名字行 163/QQ 标签", "suggestion": "标签改 10px 浅底深字（账号色 12% 底+账号色字）或移至摘要/meta 行，标题行只留名字与置顶符", "effort": "quick-win"},
+    {"id": "F4", "heuristic": "consistency", "severity": "minor", "description": "emoji 作功能图标（📮👥🏷️📭🎮🧩 等）跨平台渲染不一致，且与线性 Tab 图标风格冲突", "evidence": "index.html 各 VIEWS 的 cicon/llogo/empty 表情", "suggestion": "功能图标全部替换为内联 SVG；emoji 仅保留在内容性场景（头像图案可选、游戏牌面）", "effort": "medium"},
+    {"id": "F5", "heuristic": "recognition", "severity": "minor", "description": "邮箱范围入口 affordance 弱：caret 13px、胶囊 132px 截断，可点性依赖说明文字", "evidence": "index.html .scope-btn/.scope-pill；m-dd.png", "suggestion": "胶囊本身并入触发器（整块可点）、caret 加大、范围名不截断改为自适应宽度+省略仅超长时", "effort": "quick-win"},
+    {"id": "F6", "heuristic": "help-docs", "severity": "minor", "description": "产品界面内嵌大段原型说明文字（发现说明卡、游戏脚注、账号页脚注、选择器副标题），帮助信息变成视觉噪音", "evidence": "m-discover-qq.png 说明卡；index.html games/accounts 脚注", "suggestion": "说明收敛为一行 hint 或「?」气泡/侧栏承载，界面只留产品文案", "effort": "quick-win"},
+    {"id": "F7", "heuristic": "flexibility", "severity": "minor", "description": "写信页发件芯片与收件芯片删除/添加触区约 24-28px，低于 44px 触达标准", "evidence": "index.html compose chips .chip 样式", "suggestion": "芯片最小高度 32px+外层 padding 补足 44px 触区，删除叉独立热区", "effort": "quick-win"},
+    {"id": "F8", "heuristic": "visibility", "severity": "minor", "description": "会话置顶/删除仅长按触发，界面无任何可见入口，评审者难以发现", "evidence": "index.html data-longpress=thread；提示仅存在于桌面侧栏", "suggestion": "会话行增加可见「⋯」动作按钮（打开既有动作面板），长按保留为快捷方式", "effort": "quick-win"},
+    {"id": "F9", "heuristic": "aesthetic", "severity": "minor", "description": "字阶层次平：品牌与页标题无 display 处理，登录 h1 与列表标题同族同感，缺乏节奏", "evidence": "index.html 字阶变量；m-login.png", "suggestion": "引入 display 字阶（品牌/登录/空状态加大加粗+字距），正文保持现字阶，弱信息再降一档对比", "effort": "quick-win"},
+    {"id": "F10", "heuristic": "aesthetic", "severity": "minor", "description": "视图切换为硬切：push/pop 无过渡，仅下拉与 toast 有动效，整体缺乏连续感", "evidence": "index.html renderApp 直接重建 #app", "suggestion": "视图 push/pop 加 180-220ms 位移+淡入过渡（尊重 prefers-reduced-motion），列表项入场 stagger 可选", "effort": "medium"}
+  ],
+  "opportunities": [
+    {"title": "O1 统一视觉语言：一套图标+字阶+品牌 motif", "addresses_findings": ["F1", "F4", "F9"], "priority": "high", "rationale": "图标与字体是「美观」最直接的杠杆；统一后整屏质感立即提升，且不改信息架构"},
+    {"title": "O2 层叠表面与深度：elevation+阴影+邮票纹理+导航动效", "addresses_findings": ["F2", "F10"], "priority": "high", "rationale": "从「微信仿制」升级为有品牌识别的现代界面；动效补齐连续感"},
+    {"title": "O3 信息层级清理：标签/meta 重排+说明文字收敛+范围入口强化", "addresses_findings": ["F3", "F5", "F6"], "priority": "medium", "rationale": "降低列表与表单的视觉噪音，让来源区分更清晰而非更挤"},
+    {"title": "O4 触达与可发现性：44px 触区+会话可见动作入口", "addresses_findings": ["F7", "F8"], "priority": "medium", "rationale": "小改动显著提升可用性与评审可探索性"}
+  ],
+  "summary": {
+    "total_findings": 10,
+    "by_severity": {"blocker": 0, "major": 2, "minor": 8},
+    "by_heuristic": {"consistency": 2, "aesthetic": 4, "recognition": 1, "help-docs": 1, "flexibility": 1, "visibility": 1},
+    "top_opportunities": ["O1 统一视觉语言", "O2 层叠表面与深度", "O3 信息层级清理"]
+  }
+}

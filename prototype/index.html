@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>邮信 MailMessage · 邮件即消息</title>
+<style>
+/* ============ 色彩系统：邮政绿 × 邮票琥珀 ============ */
+:root{
+  --green:#0A8F5B; --green-2:#12B76A; --green-deep:#06724A; --green-soft:#E3F4EA;
+  --amber:#FFB020; --amber-deep:#E08900; --amber-soft:#FFF3DC;
+  --red:#FA5151; --red-soft:#FEEBEB;
+  --blue:#4C7DFF; --blue-soft:#EAF0FF;
+  --purple:#8B5CF6; --purple-soft:#F1EBFF;
+  --teal:#0EA5A5;
+  --bg:#F2F3EF; --surface:#FFFFFF; --surface-2:#F7F8F4; --chat-bg:#E9EDE6;
+  --ink:#182420; --ink-2:#5C6B64; --ink-3:#98A69E; --line:#E4E7E0;
+  --bubble-me-a:#14B96E; --bubble-me-b:#0A8F5B;
+  --scrim:rgba(16,28,22,.45);
+  --msg-font:15px;
+  --shadow-card:0 1px 2px rgba(24,36,32,.05);
+  --shadow-pop:0 12px 40px rgba(24,36,32,.22);
+}
+[data-theme="dark"]{
+  --green:#17B877; --green-2:#1FC983; --green-deep:#0E9A63; --green-soft:#123326;
+  --amber:#FFB020; --amber-soft:#3A2E14;
+  --red:#FF6B6B; --red-soft:#3A1F1F;
+  --blue:#6E97FF; --blue-soft:#1D2740;
+  --purple:#A78BFA; --purple-soft:#2A2340;
+  --bg:#101613; --surface:#1A231E; --surface-2:#212C25; --chat-bg:#141B16;
+  --ink:#E8EFEA; --ink-2:#A3B3AA; --ink-3:#6E7F75; --line:#2A362E;
+  --bubble-me-a:#149A62; --bubble-me-b:#0C7A4E;
+  --scrim:rgba(0,0,0,.6);
+  --shadow-card:0 1px 2px rgba(0,0,0,.3);
+  --shadow-pop:0 12px 40px rgba(0,0,0,.55);
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",sans-serif;
+  background:#0D1F17; color:var(--ink); overflow:hidden;
+  display:flex; align-items:center; justify-content:center; gap:56px;
+}
+/* 环境背景：邮筒绿夜色 + 漂浮信封 */
+.ambient{position:fixed;inset:0;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(900px 600px at 12% -8%, rgba(18,183,106,.28), transparent 60%),
+    radial-gradient(800px 620px at 96% 14%, rgba(255,176,32,.16), transparent 62%),
+    radial-gradient(760px 700px at 78% 108%, rgba(76,125,255,.16), transparent 60%),
+    linear-gradient(160deg,#0C1D15 0%,#10281C 52%,#0B1A13 100%);
+}
+.ambient::after{content:"";position:absolute;inset:0;opacity:.5;
+  background-image:radial-gradient(rgba(255,255,255,.05) 1px, transparent 1.4px);
+  background-size:26px 26px;}
+.float-env{position:absolute;font-size:44px;opacity:.14;filter:blur(.4px);animation:drift 16s ease-in-out infinite alternate}
+.float-env.e1{left:7%;top:16%;animation-delay:0s}
+.float-env.e2{left:16%;top:72%;font-size:30px;animation-delay:-5s}
+.float-env.e3{right:9%;top:24%;font-size:56px;animation-delay:-9s}
+.float-env.e4{right:15%;top:78%;font-size:34px;animation-delay:-3s}
+@keyframes drift{from{transform:translateY(-14px) rotate(-7deg)}to{transform:translateY(16px) rotate(8deg)}}
+.side-caption{position:relative;z-index:1;max-width:330px;color:#DCEAE1}
+.side-caption .brand{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.side-caption .logo{width:52px;height:52px;border-radius:15px;display:grid;place-items:center;font-size:26px;
+  background:linear-gradient(135deg,var(--green-2),var(--green-deep));box-shadow:0 8px 24px rgba(18,183,106,.35)}
+.side-caption h1{font-size:30px;letter-spacing:1px}
+.side-caption h1 small{display:block;font-size:12px;font-weight:400;color:#8FB4A2;letter-spacing:3px;margin-top:4px}
+.side-caption p{font-size:14px;line-height:1.9;color:#A9C4B6;margin-bottom:16px}
+.side-caption ul{list-style:none;font-size:13px;color:#8FB4A2;line-height:2.1}
+.side-caption ul b{color:#DCEAE1;font-weight:600}
+.side-caption .tip{margin-top:18px;font-size:12px;color:#6E9480;border-left:3px solid var(--amber);padding-left:10px;line-height:1.8}
+/* ============ 手机容器 ============ */
+.phone{position:relative;z-index:2;width:400px;height:min(868px,94vh);border-radius:44px;overflow:hidden;
+  background:var(--bg);border:10px solid #101915;box-shadow:0 40px 90px rgba(0,0,0,.55),0 0 0 2px #2A3A31, inset 0 0 0 1px rgba(255,255,255,.04);
+  display:flex;flex-direction:column}
+.statusbar{height:34px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 22px;
+  font-size:12.5px;font-weight:600;color:var(--ink);background:var(--surface);position:relative;z-index:30}
+.statusbar .sicons{display:flex;gap:5px;align-items:center}
+#app{flex:1;position:relative;overflow:hidden;background:var(--bg)}
+.view{position:absolute;inset:0;display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
+.view.pushed{animation:slideIn .26s cubic-bezier(.25,.8,.35,1)}
+@keyframes slideIn{from{transform:translateX(28%);opacity:.5}to{transform:none;opacity:1}}
+.scroll{flex:1;overflow-y:auto;overscroll-behavior:contain}
+.scroll::-webkit-scrollbar{width:5px}
+.scroll::-webkit-scrollbar-track{background:transparent}
+.scroll::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--green) 40%, transparent);border-radius:4px}
+.scroll::-webkit-scrollbar-thumb:hover{background:var(--green)}
+/* ============ 通用组件 ============ */
+.navbar{flex:none;height:52px;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--surface);
+  border-bottom:.5px solid var(--line);position:relative;z-index:20}
+.navbar .title{flex:1;text-align:center;font-size:16.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.navbar .title small{display:block;font-size:10.5px;font-weight:400;color:var(--ink-3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.navbtn{width:38px;height:38px;border:none;background:none;border-radius:10px;display:grid;place-items:center;
+  color:var(--ink);cursor:pointer;font-size:17px;flex:none;transition:background .15s}
+.navbtn:hover{background:var(--surface-2)}
+.navbtn:active{transform:scale(.92)}
+.navbtn.green{color:var(--green);font-weight:600;font-size:14px;width:auto;padding:0 12px}
+.navbtn svg{width:21px;height:21px}
+.cell{display:flex;align-items:center;gap:12px;padding:13px 16px;background:var(--surface);cursor:pointer;
+  border-bottom:.5px solid var(--line);transition:background .12s;position:relative}
+.cell:hover{background:var(--surface-2)}
+.cell:active{background:color-mix(in srgb,var(--green-soft) 60%, var(--surface))}
+.cell .cbody{flex:1;min-width:0}
+.cell .ctitle{font-size:15.5px;font-weight:500;display:flex;align-items:center;gap:6px}
+.cell .csub{font-size:12.5px;color:var(--ink-2);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .arrow{color:var(--ink-3);font-size:14px;flex:none}
+.cell .cicon{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;font-size:19px;color:#fff;flex:none}
+.group-cells{margin-top:10px}
+.group-cells .cell:last-child{border-bottom:none}
+.sec-label{font-size:12px;color:var(--ink-3);padding:14px 16px 7px;letter-spacing:.5px}
+.avatar{border-radius:9px;display:grid;place-items:center;color:#fff;font-weight:600;flex:none;
+  box-shadow:inset 0 -8px 14px rgba(0,0,0,.12);user-select:none}
+.gavatar{display:grid;grid-template-columns:1fr 1fr;gap:1.5px;border-radius:9px;overflow:hidden;flex:none;background:var(--line);padding:1.5px}
+.gavatar .avatar{border-radius:4px;box-shadow:none}
+.badge{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;
+  display:inline-grid;place-items:center;font-weight:600;flex:none}
+.badge.dot{min-width:9px;height:9px;padding:0;border-radius:50%}
+.badge.green{background:var(--green)}
+.tagchip{font-size:10px;padding:1.5px 6px;border-radius:5px;font-weight:600;flex:none}
+.switch{width:46px;height:27px;border-radius:14px;background:var(--line);position:relative;cursor:pointer;flex:none;transition:background .2s;border:none}
+.switch::after{content:"";position:absolute;top:2.5px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;
+  box-shadow:0 1px 4px rgba(0,0,0,.25);transition:transform .2s}
+.switch.on{background:var(--green-2)}
+.switch.on::after{transform:translateX(18px)}
+.btn{border:none;border-radius:11px;padding:12px 18px;font-size:15px;font-weight:600;cursor:pointer;transition:transform .12s,filter .15s;font-family:inherit}
+.btn:active{transform:scale(.97)}
+.btn.primary{background:linear-gradient(135deg,var(--green-2),var(--green));color:#fff;box-shadow:0 6px 16px rgba(10,143,91,.3)}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.ghost{background:var(--surface-2);color:var(--ink)}
+.btn.danger{background:var(--red-soft);color:var(--red)}
+.btn.block{display:block;width:calc(100% - 32px);margin:14px 16px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.empty{padding:60px 30px;text-align:center;color:var(--ink-3);font-size:13.5px;line-height:2}
+.empty .big{font-size:42px;display:block;margin-bottom:10px;opacity:.7}
+input,textarea,select{font-family:inherit;color:var(--ink)}
+.field{width:100%;border:none;outline:none;background:none;font-size:15px;padding:4px 0}
+.field::placeholder{color:var(--ink-3)}
+/* ============ 主界面 & TabBar ============ */
+.main-head{flex:none;background:var(--surface);padding:6px 14px 10px;border-bottom:.5px solid var(--line)}
+.main-head .row{display:flex;align-items:center;justify-content:space-between;height:38px}
+.main-head h2{font-size:19px;font-weight:700}
+.main-head .acts{display:flex;gap:2px}
+.searchbar{display:flex;align-items:center;gap:7px;background:var(--surface-2);border:1px solid var(--line);
+  border-radius:9px;padding:7px 11px;margin-top:4px;color:var(--ink-3)}
+.searchbar input{flex:1;border:none;outline:none;background:none;font-size:13.5px;color:var(--ink)}
+.searchbar svg{width:15px;height:15px;flex:none}
+.tabbar{flex:none;height:62px;display:flex;background:var(--surface);border-top:.5px solid var(--line);padding-bottom:6px;position:relative;z-index:20}
+.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.5px;cursor:pointer;
+  color:var(--ink-3);font-size:10.5px;border:none;background:none;position:relative;font-family:inherit;transition:color .15s}
+.tab svg{width:25px;height:25px}
+.tab.on{color:var(--green)}
+.tab .badge{position:absolute;top:4px;left:calc(50% + 6px)}
+/* 会话列表 */
+.thread{display:flex;gap:12px;padding:12px 16px;background:var(--surface);cursor:pointer;position:relative;
+  border-bottom:.5px solid var(--line);transition:background .12s}
+.thread:hover{background:var(--surface-2)}
+.thread:active{background:var(--green-soft)}
+.thread.pinned{background:color-mix(in srgb,var(--surface-2) 80%, var(--green-soft))}
+.thread .tavatar{position:relative;flex:none}
+.thread .tavatar .badge{position:absolute;top:-5px;right:-6px}
+.thread .tbody{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:4px}
+.thread .trow{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.thread .tname{font-size:15.5px;font-weight:500;display:flex;align-items:center;gap:6px;min-width:0}
+.thread .tn-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thread .ttime{font-size:11px;color:var(--ink-3);flex:none}
+.thread .tmsg{font-size:13px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.thread .tmsg .draft{color:var(--red);font-weight:600}
+.thread .mute-ic{font-size:11px;color:var(--ink-3);flex:none;margin-left:4px}
+/* 邮箱范围下拉与来源标签 */
+.scope-btn{display:inline-flex;align-items:center;gap:6px;background:none;border:none;padding:3px 6px;margin:-3px -6px;
+  cursor:pointer;font-family:inherit;color:var(--ink);border-radius:9px;transition:background .12s}
+.scope-btn:hover{background:var(--surface-2)}
+.scope-btn:active{background:var(--green-soft)}
+.scope-btn h2{font-size:19px;font-weight:700}
+.scope-btn .caret{width:13px;height:13px;color:var(--ink-3);transition:transform .18s}
+.scope-btn[aria-expanded="true"] .caret{transform:rotate(180deg)}
+.scope-btn[aria-expanded="true"]{background:var(--green-soft)}
+.scope-pill{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:var(--ink-2);
+  background:var(--surface-2);border:1px solid var(--line);border-radius:20px;padding:3px 9px;margin-left:8px;max-width:132px}
+.scope-pill .dot{width:7px;height:7px;border-radius:50%;flex:none}
+.scope-pill .pl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dd-wrap{position:absolute;inset:0;z-index:60;pointer-events:auto}
+.dd-scrim{position:absolute;inset:0;background:rgba(16,28,22,.18)}
+[data-theme="dark"] .dd-scrim{background:rgba(0,0,0,.4)}
+.dd-panel{position:absolute;top:52px;left:12px;width:272px;max-width:calc(100% - 24px);background:var(--surface);
+  border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px rgba(24,36,32,.22);overflow:hidden;
+  animation:ddIn .18s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes ddIn{from{opacity:0;transform:translateY(-8px) scale(.96)}to{opacity:1;transform:none}}
+.dd-head{padding:10px 14px 6px;font-size:11px;color:var(--ink-3);font-weight:600;letter-spacing:.4px}
+.dd-item{display:flex;align-items:center;gap:10px;width:100%;padding:10px 14px;border:none;background:none;
+  cursor:pointer;font-family:inherit;text-align:left;color:var(--ink);transition:background .12s}
+.dd-item:hover{background:var(--surface-2)}
+.dd-item.on{background:var(--green-soft)}
+[data-theme="dark"] .dd-item.on{background:color-mix(in srgb,var(--green-soft) 70%, transparent)}
+.dd-item .dot{width:10px;height:10px;border-radius:50%;flex:none}
+.dd-item .dd-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.dd-item .dd-name{font-size:14px;font-weight:600;display:flex;align-items:center;gap:6px}
+.dd-item .dd-mail{display:block;font-size:11px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dd-item .cnt{font-size:10.5px;background:var(--red);color:#fff;border-radius:8px;min-width:16px;height:16px;padding:0 4px;display:inline-grid;place-items:center;flex:none}
+.dd-item .chk{color:var(--green);font-weight:800;flex:none}
+.dd-foot{padding:8px 14px 10px;font-size:10.5px;color:var(--ink-3);border-top:.5px solid var(--line);line-height:1.7}
+.src-tag{font-size:9.5px;padding:1.5px 5px;border-radius:4px;font-weight:700;color:#fff;flex:none;letter-spacing:.3px}
+.stranger-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;
+  border-radius:10px;background:var(--amber-soft);color:var(--amber-deep);font-size:12.5px;position:relative}
+.rcpt-input{border:none;outline:none;background:none;font-size:13px;min-width:150px;flex:1;padding:4px 2px;color:var(--ink)}
+.rcpt-input::placeholder{color:var(--ink-3)}
+/* ============ 聊天页 ============ */
+.chat-scroll{background:var(--chat-bg);padding:14px 12px 20px;position:relative}
+.chat-scroll::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.35;
+  background-image:radial-gradient(color-mix(in srgb,var(--ink-3) 22%, transparent) 1px, transparent 1.3px);
+  background-size:22px 22px}
+.time-div{text-align:center;margin:14px 0 10px;position:relative}
+.time-div span{font-size:11px;color:var(--ink-3);background:color-mix(in srgb,var(--chat-bg) 70%, var(--surface));
+  padding:3px 10px;border-radius:6px}
+.msg{display:flex;gap:9px;margin-bottom:16px;position:relative;animation:msgIn .25s ease}
+@keyframes msgIn{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+.msg.me{flex-direction:row-reverse}
+.msg .avatar{cursor:pointer}
+.mbubble{max-width:76%;border-radius:12px;padding:10px 12px;cursor:pointer;position:relative;
+  box-shadow:var(--shadow-card);transition:transform .12s;text-align:left;border:none;font-family:inherit}
+.mbubble:active{transform:scale(.98)}
+.msg:not(.me) .mbubble{background:var(--surface);border-top-left-radius:4px;color:var(--ink)}
+.msg.me .mbubble{background:linear-gradient(135deg,var(--bubble-me-a),var(--bubble-me-b));border-top-right-radius:4px;color:#fff}
+.mfrom{font-size:11px;color:var(--ink-3);margin-bottom:4px}
+.msubject{font-size:calc(var(--msg-font) - 1px);font-weight:700;margin-bottom:5px;line-height:1.4;word-break:break-all}
+.msg.me .msubject{color:#fff}
+.mbody{font-size:var(--msg-font);line-height:1.6;word-break:break-word;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.msg:not(.me) .mbody{color:var(--ink-2)}
+.msg.me .mbody{color:rgba(255,255,255,.92)}
+.mattach{display:flex;align-items:center;gap:6px;margin-top:8px;padding:6px 9px;border-radius:8px;font-size:12px;
+  background:color-mix(in srgb,var(--amber-soft) 80%, transparent);color:var(--amber-deep);max-width:220px}
+.msg.me .mattach{background:rgba(255,255,255,.18);color:#FFE9C2}
+.mattach .aname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mtime{font-size:10px;color:var(--ink-3);align-self:flex-end;flex:none;padding-bottom:2px}
+.typing{font-size:12px;color:var(--ink-3);text-align:center;padding:4px;animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.4}}
+.inputbar{flex:none;background:var(--surface);border-top:.5px solid var(--line);padding:8px 10px 12px}
+.reply-subject{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2);padding:0 4px 7px}
+.reply-subject .rs-label{color:var(--green);font-weight:600;flex:none}
+.reply-subject input{flex:1;border:none;outline:none;background:var(--surface-2);border-radius:6px;padding:5px 8px;font-size:12px;color:var(--ink)}
+.inputrow{display:flex;align-items:flex-end;gap:8px}
+.inputrow textarea{flex:1;border:1px solid var(--line);background:var(--surface-2);border-radius:10px;
+  padding:9px 11px;font-size:14.5px;resize:none;outline:none;max-height:96px;line-height:1.45;transition:border-color .15s}
+.inputrow textarea:focus{border-color:var(--green-2)}
+.sendbtn{flex:none;width:58px;height:38px;border:none;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;
+  background:linear-gradient(135deg,var(--green-2),var(--green));color:#fff;transition:transform .12s,opacity .15s;font-family:inherit}
+.sendbtn:active{transform:scale(.94)}
+.sendbtn:disabled{opacity:.4}
+/* ============ 写信 ============ */
+.compose-row{display:flex;gap:10px;padding:12px 16px;background:var(--surface);border-bottom:.5px solid var(--line);align-items:flex-start}
+.compose-row .clabel{font-size:14px;color:var(--ink-3);width:44px;flex:none;padding-top:4px}
+.compose-row .cval{flex:1;min-width:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{display:inline-flex;align-items:center;gap:5px;background:var(--green-soft);color:var(--green-deep);
+  border-radius:8px;padding:4px 9px;font-size:13px;font-weight:500}
+[data-theme="dark"] .chip{color:var(--green-2)}
+.chip .rm{cursor:pointer;opacity:.6;font-size:12px;padding:0 1px}
+.chip .rm:hover{opacity:1}
+.chip.add{background:var(--surface-2);color:var(--ink-2);cursor:pointer;border:1px dashed var(--line)}
+.attach-chip{display:inline-flex;align-items:center;gap:6px;background:var(--amber-soft);color:var(--amber-deep);
+  border-radius:8px;padding:5px 10px;font-size:12.5px;margin:0 6px 6px 0}
+.compose-body{flex:1;background:var(--surface);padding:12px 16px;min-height:320px}
+.compose-body textarea{width:100%;height:100%;min-height:290px;border:none;outline:none;resize:none;font-size:15px;line-height:1.8;background:none}
+/* ============ 通讯录 ============ */
+.idx-letter{position:sticky;top:0;background:var(--bg);font-size:12px;color:var(--ink-3);padding:5px 16px;z-index:5;font-weight:600}
+.index-rail{position:absolute;right:2px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:1px;z-index:10}
+.index-rail button{border:none;background:none;font-size:9.5px;color:var(--ink-3);cursor:pointer;padding:1.5px 5px;border-radius:6px;font-family:inherit}
+.index-rail button:hover{background:var(--green);color:#fff}
+/* ============ 发现 / 卡片页 ============ */
+.feed-item{padding:14px 16px;background:var(--surface);border-bottom:.5px solid var(--line);cursor:pointer}
+.feed-item:hover{background:var(--surface-2)}
+.feed-item h4{font-size:15px;font-weight:600;line-height:1.5;display:flex;gap:7px;align-items:flex-start}
+.feed-item h4 .unread-dot{width:7px;height:7px;border-radius:50%;background:var(--red);flex:none;margin-top:7px}
+.feed-item p{font-size:12.5px;color:var(--ink-2);margin-top:5px;line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.feed-item .meta{font-size:11px;color:var(--ink-3);margin-top:7px}
+.article{padding:20px 18px 40px;background:var(--surface)}
+.article h2{font-size:20px;line-height:1.5;margin-bottom:10px}
+.article .meta{font-size:12px;color:var(--ink-3);margin-bottom:18px;padding-bottom:14px;border-bottom:.5px solid var(--line)}
+.article p{font-size:15px;line-height:2;color:var(--ink-2);margin-bottom:14px;text-align:justify}
+.ad-card{margin:12px 16px;border-radius:16px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow-card)}
+.ad-cover{height:130px;display:flex;align-items:flex-end;padding:14px;color:#fff;position:relative}
+.ad-cover .adtag{position:absolute;top:10px;right:10px;font-size:10px;background:rgba(0,0,0,.35);padding:2px 7px;border-radius:5px;backdrop-filter:blur(4px)}
+.ad-cover .adbrand{font-size:19px;font-weight:800;text-shadow:0 2px 8px rgba(0,0,0,.3)}
+.ad-body{padding:12px 14px}
+.ad-body h4{font-size:15px;margin-bottom:5px}
+.ad-body p{font-size:12.5px;color:var(--ink-2);line-height:1.7}
+.ad-acts{display:flex;gap:8px;margin-top:11px}
+.ad-acts .btn{padding:8px 14px;font-size:13px;border-radius:9px}
+.game-card{margin:12px 16px;border-radius:16px;padding:18px;color:#fff;cursor:pointer;position:relative;overflow:hidden;
+  transition:transform .15s;box-shadow:var(--shadow-card)}
+.game-card:hover{transform:translateY(-2px)}
+.game-card:active{transform:scale(.98)}
+.game-card .gemoji{font-size:38px;position:absolute;right:14px;top:14px;opacity:.85}
+.game-card h4{font-size:18px;font-weight:800;margin-bottom:5px}
+.game-card p{font-size:12px;opacity:.85;line-height:1.6;max-width:75%}
+.game-card .gplay{display:inline-block;margin-top:11px;font-size:12px;font-weight:700;background:rgba(255,255,255,.22);padding:5px 13px;border-radius:20px}
+.mini-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:14px 16px}
+.mini-item{background:var(--surface);border-radius:14px;padding:16px 8px;text-align:center;cursor:pointer;
+  border:.5px solid var(--line);transition:transform .13s;box-shadow:var(--shadow-card)}
+.mini-item:hover{transform:translateY(-2px)}
+.mini-item:active{transform:scale(.96)}
+.mini-item .micon{width:46px;height:46px;border-radius:50%;margin:0 auto 9px;display:grid;place-items:center;font-size:21px;color:#fff}
+.mini-item .mname{font-size:12.5px;font-weight:600}
+.mini-item .mdesc{font-size:10px;color:var(--ink-3);margin-top:3px}
+/* 翻牌游戏 */
+.mem-board{display:grid;grid-template-columns:repeat(4,1fr);gap:9px;padding:16px}
+.mem-card{aspect-ratio:3/3.6;border-radius:11px;cursor:pointer;position:relative;transform-style:preserve-3d;transition:transform .4s cubic-bezier(.3,.9,.4,1)}
+.mem-card.flipped{transform:rotateY(180deg)}
+.mem-face{position:absolute;inset:0;border-radius:11px;display:grid;place-items:center;backface-visibility:hidden;font-size:30px}
+.mem-back{background:linear-gradient(135deg,var(--green-2),var(--green-deep));color:rgba(255,255,255,.9);font-size:22px;
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.25)}
+.mem-front{background:var(--surface);transform:rotateY(180deg);border:1.5px solid var(--line)}
+.mem-card.matched .mem-front{background:var(--amber-soft);border-color:var(--amber)}
+.mem-card.matched{cursor:default;animation:matchPop .4s}
+@keyframes matchPop{40%{transform:rotateY(180deg) scale(1.1)}}
+.game-hud{display:flex;justify-content:space-around;padding:12px 16px;background:var(--surface);border-bottom:.5px solid var(--line)}
+.game-hud .hitem{text-align:center}
+.game-hud .hval{font-size:19px;font-weight:800;color:var(--green)}
+.game-hud .hlab{font-size:11px;color:var(--ink-3);margin-top:2px}
+.win-banner{margin:0 16px 14px;padding:16px;border-radius:14px;background:linear-gradient(135deg,var(--amber),#FF8A3D);
+  color:#fff;text-align:center;animation:msgIn .4s}
+.win-banner h3{font-size:18px;margin-bottom:4px}
+.win-banner p{font-size:12.5px;opacity:.9}
+.react-zone{margin:16px;border-radius:18px;height:300px;display:grid;place-items:center;cursor:pointer;color:#fff;
+  font-size:17px;font-weight:700;text-align:center;line-height:1.9;transition:background .15s;user-select:none;padding:20px}
+.react-zone.idle{background:linear-gradient(135deg,var(--blue),var(--purple))}
+.react-zone.wait{background:#B4432F}
+.react-zone.go{background:var(--green-2)}
+.react-zone.result{background:linear-gradient(135deg,var(--green-deep),var(--teal))}
+.react-zone.early{background:#7A3B2E}
+/* 待办小程序 */
+.todo-add{display:flex;gap:8px;padding:12px 16px;background:var(--surface);border-bottom:.5px solid var(--line)}
+.todo-add input{flex:1;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:14px;outline:none;background:var(--surface-2)}
+.todo-add input:focus{border-color:var(--green-2)}
+.todo-item{display:flex;align-items:center;gap:11px;padding:13px 16px;background:var(--surface);border-bottom:.5px solid var(--line)}
+.todo-check{width:22px;height:22px;border-radius:50%;border:2px solid var(--ink-3);cursor:pointer;flex:none;display:grid;place-items:center;color:#fff;font-size:12px;transition:all .15s;background:none}
+.todo-item.done .todo-check{background:var(--green-2);border-color:var(--green-2)}
+.todo-item .ttext{flex:1;font-size:14.5px}
+.todo-item.done .ttext{text-decoration:line-through;color:var(--ink-3)}
+.todo-item .tdel{border:none;background:none;color:var(--ink-3);cursor:pointer;font-size:15px;padding:4px}
+.todo-item .tdel:hover{color:var(--red)}
+/* 我 */
+.me-card{display:flex;align-items:center;gap:15px;padding:24px 18px;background:var(--surface);cursor:pointer;border-bottom:.5px solid var(--line)}
+.me-card:hover{background:var(--surface-2)}
+.me-card .mname{font-size:20px;font-weight:700}
+.me-card .mid{font-size:12.5px;color:var(--ink-2);margin-top:5px}
+.me-card .msig{font-size:12px;color:var(--ink-3);margin-top:4px}
+.me-card .qr{margin-left:auto;color:var(--ink-3);font-size:17px}
+.acct-item{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--surface);border-bottom:.5px solid var(--line)}
+.acct-item .aicon{width:40px;height:40px;border-radius:10px;display:grid;place-items:center;color:#fff;font-size:16px;font-weight:800;flex:none}
+.acct-item .abody{flex:1;min-width:0}
+.acct-item .aemail{font-size:14.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acct-item .aprov{font-size:11.5px;color:var(--ink-3);margin-top:2px}
+.acct-item .primary-tag{font-size:10px;color:var(--amber-deep);background:var(--amber-soft);padding:2px 7px;border-radius:5px;font-weight:700;flex:none}
+.acct-item .aacts{display:flex;gap:6px;flex:none}
+.acct-item .aacts button{border:none;background:var(--surface-2);border-radius:7px;padding:6px 9px;font-size:11.5px;cursor:pointer;color:var(--ink-2);font-family:inherit}
+.acct-item .aacts button:hover{background:var(--green-soft);color:var(--green-deep)}
+.acct-item .aacts button.del:hover{background:var(--red-soft);color:var(--red)}
+.form-block{margin:12px 16px;background:var(--surface);border-radius:14px;padding:6px 16px;box-shadow:var(--shadow-card)}
+.form-row{display:flex;align-items:center;gap:10px;padding:13px 0;border-bottom:.5px solid var(--line)}
+.form-row:last-child{border-bottom:none}
+.form-row label{font-size:14px;color:var(--ink-2);width:76px;flex:none}
+.form-row .field{flex:1}
+.swatch-row{display:flex;gap:9px;flex-wrap:wrap;padding:4px 0}
+.swatch{width:34px;height:34px;border-radius:10px;cursor:pointer;border:2.5px solid transparent;display:grid;place-items:center;color:#fff;font-size:15px;transition:transform .12s}
+.swatch:hover{transform:scale(1.1)}
+.swatch.sel{border-color:var(--ink);box-shadow:0 0 0 2px var(--surface) inset}
+.slider-row{display:flex;align-items:center;gap:12px;padding:13px 0}
+.slider-row input[type=range]{flex:1;accent-color:var(--green);height:4px}
+.slider-row .sv{font-size:12px;color:var(--ink-2);width:38px;text-align:right}
+/* ============ 弹层 ============ */
+#modal-root,#sheet-root{position:absolute;inset:0;z-index:60;pointer-events:none}
+.scrim{position:absolute;inset:0;background:var(--scrim);pointer-events:auto;animation:fadeIn .2s;display:flex;align-items:center;justify-content:center}
+@keyframes fadeIn{from{opacity:0}}
+.dialog{width:80%;max-width:320px;background:var(--surface);border-radius:16px;overflow:hidden;box-shadow:var(--shadow-pop);animation:popIn .22s cubic-bezier(.3,1.3,.5,1)}
+@keyframes popIn{from{transform:scale(.86);opacity:0}}
+.dialog .dcontent{padding:22px 20px 18px;text-align:center}
+.dialog h3{font-size:16.5px;margin-bottom:9px}
+.dialog p{font-size:13.5px;color:var(--ink-2);line-height:1.7;max-height:44vh;overflow-y:auto;text-align:left}
+.dialog input{width:100%;margin-top:12px;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:14px;outline:none;background:var(--surface-2)}
+.dialog input:focus{border-color:var(--green-2)}
+.dialog .dacts{display:flex;border-top:.5px solid var(--line)}
+.dialog .dacts button{flex:1;border:none;background:none;padding:13px;font-size:15.5px;cursor:pointer;font-family:inherit;color:var(--ink-2)}
+.dialog .dacts button.ok{color:var(--green);font-weight:700}
+.dialog .dacts button.danger{color:var(--red);font-weight:700}
+.dialog .dacts button+button{border-left:.5px solid var(--line)}
+.sheet-wrap{position:absolute;inset:0;pointer-events:auto;display:flex;flex-direction:column;justify-content:flex-end}
+.sheet{background:var(--surface);border-radius:18px 18px 0 0;padding:8px 0 max(10px,env(safe-area-inset-bottom));animation:sheetUp .25s cubic-bezier(.25,.9,.35,1);box-shadow:var(--shadow-pop)}
+@keyframes sheetUp{from{transform:translateY(40%)}}
+.sheet .stitle{text-align:center;font-size:12px;color:var(--ink-3);padding:10px}
+.sheet button{display:block;width:100%;border:none;background:none;padding:14px;font-size:15.5px;cursor:pointer;color:var(--ink);font-family:inherit;border-top:.5px solid var(--line)}
+.sheet button:hover{background:var(--surface-2)}
+.sheet button.danger{color:var(--red)}
+.sheet button.cancel{margin-top:7px;border-top:7px solid var(--bg);font-weight:600}
+.mail-detail{width:92%;max-height:82%;background:var(--surface);border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--shadow-pop);animation:popIn .22s}
+.mail-detail .mdhead{padding:16px 18px 12px;border-bottom:.5px solid var(--line)}
+.mail-detail .mdsubject{font-size:17px;font-weight:700;line-height:1.5;margin-bottom:10px}
+.mail-detail .mdrow{display:flex;font-size:12px;margin-top:5px;gap:8px}
+.mail-detail .mdrow .k{color:var(--ink-3);width:44px;flex:none}
+.mail-detail .mdrow .v{color:var(--ink-2);word-break:break-all}
+.mail-detail .mdbody{padding:16px 18px;overflow-y:auto;font-size:14.5px;line-height:1.95;color:var(--ink);white-space:pre-wrap}
+.mail-detail .mdattach{padding:0 18px 12px}
+.mail-detail .mdfoot{flex:none;display:flex;gap:10px;padding:12px 18px;border-top:.5px solid var(--line)}
+.mail-detail .mdfoot .btn{flex:1;padding:10px}
+#toast-root{position:absolute;top:46px;left:0;right:0;z-index:80;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.toast{pointer-events:auto;background:rgba(24,36,32,.92);color:#fff;font-size:13px;padding:10px 16px;border-radius:11px;
+  display:flex;align-items:center;gap:12px;max-width:86%;box-shadow:var(--shadow-pop);animation:toastIn .25s;backdrop-filter:blur(6px)}
+[data-theme="dark"] .toast{background:rgba(240,248,242,.95);color:#14201A}
+@keyframes toastIn{from{transform:translateY(-14px);opacity:0}}
+.toast .undo{border:none;background:none;color:var(--amber);font-weight:700;cursor:pointer;font-size:13px;font-family:inherit;flex:none}
+.toast.out{animation:toastOut .25s forwards}
+@keyframes toastOut{to{transform:translateY(-14px);opacity:0}}
+/* 登录页 */
+.login{background:linear-gradient(165deg,#0E2A1D 0%,#12452E 55%,#0B3524 100%);color:#fff;align-items:center;justify-content:center;text-align:center;padding:30px}
+.login .llogo{width:88px;height:88px;border-radius:26px;background:linear-gradient(135deg,var(--green-2),var(--green-deep));
+  display:grid;place-items:center;font-size:44px;margin:0 auto 22px;box-shadow:0 16px 44px rgba(18,183,106,.4);animation:logoFloat 3.5s ease-in-out infinite alternate}
+@keyframes logoFloat{from{transform:translateY(-5px)}to{transform:translateY(6px)}}
+.login h1{font-size:32px;letter-spacing:6px;margin-bottom:8px}
+.login .slogan{font-size:13.5px;color:#9FD4B8;line-height:2;margin-bottom:44px}
+.login .btn{width:230px;margin:6px auto;display:block}
+.login .btn.primary{background:linear-gradient(135deg,#FFC24D,var(--amber));color:#3A2600;box-shadow:0 10px 26px rgba(255,176,32,.35)}
+.login .btn.ghost{background:rgba(255,255,255,.12);color:#DCEAE1}
+.login .lfoot{position:absolute;bottom:26px;font-size:11px;color:#5E8A72}
+/* 成员网格 */
+.member-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:14px 6px;padding:16px}
+.member-cell{display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;border:none;background:none;font-family:inherit}
+.member-cell .mname{font-size:11px;color:var(--ink-2);max-width:56px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.member-cell.add .avatar{background:var(--surface-2);color:var(--ink-3);border:1.5px dashed var(--line);box-shadow:none}
+/* 天气 */
+.wx-hero{margin:14px 16px;border-radius:18px;padding:22px;color:#fff;background:linear-gradient(140deg,#3E8BFF,#7A5CFF 70%,#B06AB3)}
+.wx-hero .wtemp{font-size:52px;font-weight:800;line-height:1}
+.wx-hero .wcity{font-size:14px;opacity:.9;margin-bottom:8px}
+.wx-hero .wdesc{font-size:13px;opacity:.85;margin-top:8px}
+.wx-days{display:flex;gap:8px;padding:0 16px 14px;overflow-x:auto}
+.wx-day{flex:1;min-width:74px;background:var(--surface);border-radius:12px;padding:12px 6px;text-align:center;border:.5px solid var(--line)}
+.wx-day .d{font-size:11.5px;color:var(--ink-3)}
+.wx-day .i{font-size:24px;margin:7px 0}
+.wx-day .t{font-size:12px;font-weight:600}
+/* 汇率 */
+.fx-result{margin:0 16px 14px;padding:20px;border-radius:14px;background:linear-gradient(135deg,var(--green-soft),var(--blue-soft));text-align:center}
+.fx-result .fv{font-size:30px;font-weight:800;color:var(--green-deep)}
+[data-theme="dark"] .fx-result .fv{color:var(--green-2)}
+.fx-result .fl{font-size:12px;color:var(--ink-2);margin-top:5px}
+.fx-table{margin:0 16px;background:var(--surface);border-radius:14px;overflow:hidden}
+.fx-row{display:flex;justify-content:space-between;padding:11px 16px;font-size:13.5px;border-bottom:.5px solid var(--line)}
+.fx-row:last-child{border:none}
+.fx-row .r{color:var(--ink-2)}
+/* 响应式 */
+@media (max-width:1060px){.side-caption{display:none}}
+@media (max-width:520px){
+  body{gap:0}
+  .phone{width:100vw;height:100dvh;border-radius:0;border:none;box-shadow:none}
+  .ambient,.float-env{display:none}
+}
+</style>
+</head>
+<body>
+<div class="ambient">
+  <span class="float-env e1">✉️</span><span class="float-env e2">📮</span>
+  <span class="float-env e3">📨</span><span class="float-env e4">📯</span>
+</div>
+<aside class="side-caption">
+  <div class="brand"><div class="logo">📮</div><h1>邮信<small>MAILMESSAGE PROTOTYPE</small></h1></div>
+  <p>一个「以邮件为消息」的微信：每封邮件就是一条聊天气泡，群发邮件自动成为群聊。左侧手机内是可完整操作的交互原型。</p>
+  <ul>
+    <li><b>邮箱切换</b> · 顶部标题下拉，邮件 / 通讯录 / 发现同步</li>
+    <li><b>邮件</b> · 会话列表 / 写信 / 群发 / 邮件详情</li>
+    <li><b>通讯录</b> · 来源标签 / 陌生发件人 / 群聊 / 标签</li>
+    <li><b>发现</b> · RSS 订阅 / 广告 / 游戏 / 小程序</li>
+    <li><b>我</b> · 个人资料 / 绑定邮箱 / 设置</li>
+  </ul>
+  <div class="tip">试试：点顶部「邮件 ⌄」下拉切换到 QQ 邮箱，会话、通讯录与发现页会同步过滤；右上角「＋」写一封多收件人邮件会自动变成群聊；长按会话可置顶或删除。</div>
+</aside>
+<div class="phone">
+  <div class="statusbar"><span id="sb-time">9:41</span>
+    <span class="sicons">
+      <svg width="16" height="11" viewBox="0 0 16 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1" opacity=".35"/></svg>
+      <svg width="15" height="11" viewBox="0 0 15 11" fill="currentColor"><path d="M7.5 9.2 9.6 11a13 13 0 0 0-4.2 0zM3.4 6.4a7 7 0 0 1 8.2 0l-1.5 1.7a4.8 4.8 0 0 0-5.2 0zM.5 3.3a11 11 0 0 1 14 0l-1.5 1.7a8.8 8.8 0 0 0-11 0z"/></svg>
+      <svg width="23" height="11" viewBox="0 0 23 11"><rect x=".5" y=".5" width="19" height="10" rx="3" fill="none" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="13" height="7" rx="1.6" fill="currentColor"/><rect x="20.5" y="3.5" width="2" height="4" rx="1" fill="currentColor" opacity=".4"/></svg>
+    </span>
+  </div>
+  <div id="app"></div>
+  <div id="sheet-root"></div>
+  <div id="modal-root"></div>
+  <div id="toast-root"></div>
+</div>
+<script>
+"use strict";
+/* ================= 工具 ================= */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid=()=>Math.random().toString(36).slice(2,10);
+const now=()=>Date.now();
+const MIN=6e4,HOUR=36e5,DAY=864e5;
+function fmtClock(ts){const d=new Date(ts);return `${d.getHours()}:${String(d.getMinutes()).padStart(2,"0")}`}
+function fmtList(ts){
+  const d=new Date(ts),t=new Date(),diff=t-d;
+  if(d.toDateString()===t.toDateString())return fmtClock(ts);
+  const y=new Date(t-DAY);if(d.toDateString()===y.toDateString())return "昨天";
+  if(diff<7*DAY)return "周"+"日一二三四五六"[d.getDay()];
+  return `${d.getMonth()+1}/${d.getDate()}`;
+}
+function fmtFull(ts){const d=new Date(ts);return `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日 ${fmtClock(ts)}`}
+function fmtDiv(ts){const d=new Date(ts);return d.toDateString()===new Date().toDateString()?fmtClock(ts):fmtList(ts)+" "+fmtClock(ts)}
+function pinyinGroup(name){
+  const map={"周":"Z","苏":"S","陈":"C","林":"L","何":"H","顾":"G","老":"L","秦":"Q","阿":"A","方":"F","唐":"T","韩":"H","邮":"Y"};
+  return map[name[0]]||"#"
+}
+/* ================= 种子数据 ================= */
+const AV_COLORS=["#0A8F5B","#4C7DFF","#E08900","#8B5CF6","#0EA5A5","#D9534F","#2C7BE5","#C2571B","#5B8C2A","#B04A98"];
+function seed(){
+  const T=now();
+  const contacts=[
+    {id:"c1",name:"周砚",email:"zhouyan@163.com",color:AV_COLORS[0],tag:"同事",star:false,note:"产品组 · 版本负责人"},
+    {id:"c2",name:"苏晚",email:"suwan@qq.com",color:AV_COLORS[3],tag:"朋友",star:true,note:"大学室友"},
+    {id:"c3",name:"陈默",email:"chenmo@gmail.com",color:AV_COLORS[1],tag:"同事",star:false,note:"后端工程师"},
+    {id:"c4",name:"林之夏",email:"linzhixia@outlook.com",color:AV_COLORS[4],tag:"朋友",star:false,note:""},
+    {id:"c5",name:"何远",email:"heyuan@126.com",color:AV_COLORS[6],tag:"同事",star:false,note:"测试组"},
+    {id:"c6",name:"顾青",email:"guqing@qq.com",color:AV_COLORS[9],tag:"朋友",star:false,note:"徒步群群主"},
+    {id:"c7",name:"老白",email:"laobai@163.com",color:AV_COLORS[7],tag:"朋友",star:true,note:"摄影搭子"},
+    {id:"c8",name:"秦悦",email:"qinyue@gmail.com",color:AV_COLORS[2],tag:"同事",star:false,note:"UI 设计"},
+    {id:"c9",name:"阿岚",email:"alan@foxmail.com",color:AV_COLORS[8],tag:"朋友",star:false,note:""},
+    {id:"c10",name:"方知远",email:"fangzy@139.com",color:AV_COLORS[5],tag:"同事",star:false,note:"财务对接"}
+  ];
+  contacts.forEach(c=>c.saved=true);
+  contacts.push(
+    {id:"c11",name:"唐小棠",email:"tangxt@qq.com",color:AV_COLORS[2],tag:"",star:false,note:"",saved:false},
+    {id:"c12",name:"韩江雪",email:"hanjx@163.com",color:AV_COLORS[1],tag:"",star:false,note:"",saved:false}
+  );
+  const M=(from,subject,body,ago,att)=>({id:uid(),from,subject,body,ts:T-ago,attachments:att||[]});
+  const threads=[
+    {id:"t2",type:"group",name:"产品冲刺小组",members:["c1","c3","c5","c8"],pinned:true,muted:false,unread:5,draft:"",messages:[
+      M("c1","上线前检查清单（最终版）","各位，这是上线前的最后检查清单：\n1. 邮件推送延迟压测报告\n2. 群发会话的成员上限验证\n3. 附件预览兼容性\n请今天 18:00 前回复确认各自负责项。",5*HOUR,[{name:"上线检查清单v3.xlsx",size:"86 KB"}]),
+      M("me","Re: 上线前检查清单（最终版）","收到。推送压测我这边已完成，P99 延迟 1.2s，报告稍后同步到附件。",4.6*HOUR),
+      M("c3","Re: 上线前检查清单（最终版）","接口侧全部通过。群发上限建议先按 200 人灰度，超出的走分批投递。",3.8*HOUR),
+      M("c8","Re: 上线前检查清单（最终版）","设计走查完成，深色模式下气泡对比度已修复，截图见附件。",2.5*HOUR,[{name:"深色模式走查截图.zip",size:"2.4 MB"}]),
+      M("c5","Re: 上线前检查清单（最终版）","测试组回归完毕，剩余 2 个低优先级缺陷不阻塞上线。明早可以发版。",40*MIN)
+    ]},
+    {id:"t1",type:"single",peer:"c1",pinned:false,muted:false,unread:2,draft:"",messages:[
+      M("c1","Q4 版本排期确认","小邮，Q4 的排期表我更新了一版：邮件会话化改造放在 10 月，群发群聊化放在 11 月。你看下有没有冲突。",26*HOUR,[{name:"Q4排期表.pdf",size:"312 KB"}]),
+      M("me","Re: Q4 版本排期确认","看过了，10 月没问题。11 月建议避开大促封网期，往后挪一周更稳。",25*HOUR),
+      M("c1","Re: Q4 版本排期确认","有道理，那就定在 11 月第三周。我稍后把里程碑邮件发出来。",3*HOUR),
+      M("c1","里程碑邮件（已定稿）","排期已按讨论调整，里程碑如下：\n· 10/24 会话化改造提测\n· 11/20 群聊化灰度\n· 12/05 全量发布\n无异议的话我就抄送全组了。",2*HOUR)
+    ]},
+    {id:"t3",type:"single",peer:"c2",pinned:false,muted:false,unread:0,draft:"",messages:[
+      M("c2","周末去爬山吗？","周六天气预报是大晴天！想去西径山看红叶，早上 8 点出发，中午山顶野餐。你来不来？",2*DAY),
+      M("me","Re: 周末去爬山吗？","来！我带相机和手冲壶，山顶喝咖啡看红叶，想想就舒服。",2*DAY-2*HOUR),
+      M("c2","Re: 周末去爬山吗？","完美～那我负责三明治和水果。对了，把老白也叫上？他上次说想拍延时。",1.8*DAY),
+      M("me","Re: 周末去爬山吗？","叫上了，他秒回。周六见！",1.7*DAY)
+    ]},
+    {id:"t4",type:"group",name:"周末徒步群",members:["c2","c4","c6","c9"],pinned:false,muted:true,unread:3,draft:"",messages:[
+      M("c6","西径山徒步 · 集合通知","本周六西径山徒步：8:00 地铁 3 号线西径山站 B 口集合，全程约 12km，爬升 600m，请穿防滑鞋。",3*DAY),
+      M("c4","Re: 西径山徒步 · 集合通知","收到！我带急救包和驱蚊液。",3*DAY-3*HOUR),
+      M("c9","装备清单最终版","最终装备清单：登山杖、2L 水、能量胶、雨衣（山区天气多变）、头灯。缺的赶紧补。",9*HOUR,[{name:"徒步装备清单.pdf",size:"158 KB"}]),
+      M("c6","Re: 装备清单最终版","补充：山顶风大，带件抓绒。周六见各位！",7*HOUR)
+    ]},
+    {id:"t6",type:"single",peer:"c7",pinned:false,muted:false,unread:1,draft:"",messages:[
+      M("me","上次说的相机镜头","老白，你上次推荐的那颗 35mm 定焦，双十一值得入吗？主要想拍红叶和人像。",4*DAY),
+      M("c7","Re: 上次说的相机镜头","值得。这颗头锐度够、色彩油润，拍红叶一绝。我找到一家店预售便宜 400，链接发你邮箱了。",5*HOUR)
+    ]},
+    {id:"t5",type:"single",peer:"c3",pinned:false,muted:false,unread:0,draft:"",messages:[
+      M("c3","接口文档 v2.3 已更新","群发邮件转群聊的接口文档更新到 v2.3：新增成员同步回调、投递状态回执两个章节，麻烦前端同学过目。",6*DAY,[{name:"API文档v2.3.pdf",size:"1.1 MB"}]),
+      M("me","Re: 接口文档 v2.3 已更新","看完了，回执字段够用。有一个小问题：分批投递的批次号在哪返回？",5.8*DAY),
+      M("c3","Re: 接口文档 v2.3 已更新","在响应头 X-Batch-Id 里，文档 4.2 节有写，我加个示例。",5.5*DAY)
+    ]},
+    {id:"t7",type:"single",peer:"c10",pinned:false,muted:false,unread:0,draft:"",messages:[
+      M("c10","发票已寄出","上月团建发票已开好转寄给你，顺丰单号 SF1398202611，预计明天到。",8*DAY),
+      M("me","Re: 发票已寄出","收到，谢谢方老师！",7.9*DAY)
+    ]},
+    {id:"t8",type:"single",peer:"c4",pinned:false,muted:false,unread:0,draft:"",messages:[
+      M("c4","生日快乐！🎂","小邮生日快乐！礼物已经寄出去了，是你念叨好久的那套邮票册，注意查收～",12*DAY),
+      M("me","Re: 生日快乐！🎂","啊啊啊太懂我了！等不及要拆，爱你！",12*DAY-1*HOUR)
+    ]},
+    {id:"t9",type:"single",peer:"c11",pinned:false,muted:false,unread:1,draft:"",messages:[
+      M("c11","图标源文件已发你","小邮你好，我是设计组的唐小棠。你要的会话气泡图标源文件在附件里，Sketch 和 Figma 双格式，有问题随时邮件我。",4*HOUR,[{name:"邮信图标源文件.zip",size:"5.8 MB"}])
+    ]},
+    {id:"t10",type:"single",peer:"c12",pinned:false,muted:false,unread:1,draft:"",messages:[
+      M("c12","想请教西径山路线","你好，我是徒步群里的韩江雪。看你在群里分享过西径山的轨迹，想请教下北坡线路的难度，方便的话回我一下～",1*DAY)
+    ]}
+  ];
+  const acctMap={t1:"a1",t2:"a1",t3:"a2",t4:"a2",t5:"a3",t6:"a2",t7:"a1",t8:"a3",t9:"a2",t10:"a1"};
+  threads.forEach(t=>{t.account=acctMap[t.id]||"a1";t.messages.forEach(m=>m.account=t.account)});
+  return {
+    v:1,
+    me:{name:"林小邮",mailId:"youxin_2026",signature:"把每封邮件，都当作一次见面。",avatarColor:AV_COLORS[0],avatarEmoji:"📮"},
+    accounts:[
+      {id:"a1",email:"linxiaoyou@163.com",provider:"网易邮箱",color:"#D9534F",primary:true},
+      {id:"a2",email:"linxiaoyou@qq.com",provider:"QQ邮箱",color:"#4C7DFF",primary:false},
+      {id:"a3",email:"xiaoyou.lin@gmail.com",provider:"Gmail",color:"#0EA5A5",primary:false}
+    ],
+    contacts,threads,
+    ignored:[],
+    filter:"all",
+    feeds:[
+      {id:"f1",account:"a1",name:"少数派",icon:"少",color:"#D71920",desc:"高效工作，品质生活",articles:[
+        {id:"fa1",title:"把邮箱当聊天软件用，是一种怎样的体验？",summary:"邮件的仪式感与即时通讯的轻快，能否兼得？本文介绍一种「邮件即消息」的新范式。",time:2*HOUR,read:false,body:["邮件诞生于 1971 年，比即时通讯早了二十多年。它庄重、完整、可追溯，却也因为「写信—等待—回信」的节奏，被很多人贴上了「慢」的标签。","但如果把每封邮件渲染成一条聊天气泡，把群发自动折叠成一个群聊会话，邮件的「慢」就被重新定义了：你依然拥有完整的主题、正文与附件结构，却获得了微信式的浏览与回复体验。","这正是「邮信」想做的事——不改变邮件协议本身，只改变它被阅读和回复的方式。主题成为气泡的标题，抄送成为群成员，Re: 成为引用回复。熟悉的一切都在，只是换了一副更轻盈的面孔。"]},
+        {id:"fa2",title:"本周看什么：5 部关于「书信」的电影",summary:"从《查令十字街 84 号》到《情书》，书信始终是电影里最动人的道具。",time:1*DAY,read:false,body:["书信是电影里最古老的「即时通讯」。一封信的抵达，往往意味着一段关系的转折。","《查令十字街 84 号》里，纽约女作家与伦敦书店老板通信二十年，纸页间的克制与深情，比任何见面都动人。","《情书》则用一封寄往天国的信，串起两段被时间掩埋的青春。本周片单，适合配一杯热茶慢慢看。"]},
+        {id:"fa3",title:"派评 | 近期值得关注的 6 款 App",summary:"本周新品速递：一款邮件客户端、两款笔记工具，以及三个有趣的小玩具。",time:3*DAY,read:true,body:["本周最值得关注的是一款主打「会话化邮箱」的客户端，它把邮件列表改造成了聊天界面，群发邮件自动聚合为群组。","笔记工具方面，两款新品分别主打双向链接与手写识别，各有拥趸。","小玩具部分则有一个把 RSS 订阅变成「朋友圈」的阅读器，思路清奇，值得一试。"]}
+      ]},
+      {id:"f2",account:"a2",name:"阮一峰的网络日志",icon:"阮",color:"#4C7DFF",desc:"科技爱好者周刊",articles:[
+        {id:"fb1",title:"科技爱好者周刊（第 322 期）：邮件的复兴",summary:"为什么越来越多年轻人重新开始写邮件？本期聊聊邮件文化的回潮。",time:6*HOUR,read:false,body:["本期周刊的封面话题是「邮件的复兴」。一个有趣的现象：在即时通讯高度发达的今天， newsletters（邮件通讯）的订阅量反而连年上涨。","原因并不复杂：邮件是一种「不被算法打扰」的订阅方式。没有推荐流，没有热搜，只有你主动选择的内容，安静地躺在收件箱里。","工具部分推荐了一个开源的 RSS 转邮件服务，可以把任意订阅源变成每周一封的摘要邮件——这恰好也是「邮信」发现页 RSS 功能的灵感来源之一。"]},
+        {id:"fb2",title:"科技爱好者周刊（第 321 期）：群聊的边界",summary:"一个群到底应该有多少人？ Dunbar 数字在即时通讯时代还成立吗？",time:7*DAY,read:true,body:["人类学家邓巴提出，人类稳定社交关系的上限约 150 人。群聊时代，这个数字正在被反复挑战。","本期讨论了几种「大群治理」实践：话题分群、只读公告群、以及把群发降级为「广播会话」的产品设计。","结论是：群的价值不在人数，而在信噪比。一个 500 人的沉默群，不如 5 个人的活跃群。"]},
+        {id:"fb3",title:"科技爱好者周刊（第 320 期）：附件的一生",summary:"从 uuencode 到云附件，邮件附件的进化史就是一部互联网带宽史。",time:14*DAY,read:true,body:["1992 年，MIME 标准让邮件第一次可以携带图片。此后三十年，附件大小的上限从 2MB 一路涨到 2GB。","本期回顾了附件技术的几次关键跃迁：Base64 编码、分卷压缩、云附件链接化。","一个冷知识：今天你发出的每个「超大附件」，本质上都只是一封带着下载链接的普通邮件。"]}
+      ]},
+      {id:"f3",account:"a3",name:"36氪",icon:"36",color:"#12B76A",desc:"让一部分人先看到未来",articles:[
+        {id:"fc1",title:"「会话式邮箱」赛道升温，邮件正在被重新发明",summary:"多家厂商押注邮件体验改造，投资人：这是被低估的存量市场。",time:10*HOUR,read:false,body:["据 36氪了解，近期至少有三家创业公司完成了「会话式邮箱」方向的天使轮融资。它们的共同点是把邮件列表改造为聊天界面，并打通群发与群聊。","一位受访投资人表示，邮件是被低估的存量市场：全球活跃邮箱账号超过 40 亿，但体验二十年没有本质变化。","不过也有观点认为，邮件的「正式感」恰恰是其护城河，过度聊天化可能削弱其在商务场景的价值。如何在轻快与庄重之间取得平衡，是这条赛道的核心命题。"]},
+        {id:"fc2",title:"RSS 阅读器迎来第二春：订阅制内容回流",summary:"算法疲劳之下，主动订阅重新成为信息获取的主流方式之一。",time:2*DAY,read:false,body:["多家 RSS 阅读器厂商向 36氪透露，过去一年新增用户同比翻倍，付费转化率显著提升。","「用户开始厌倦被投喂，」一位产品经理说，「他们想自己决定看什么。」","值得注意的是，新一代阅读器普遍加入了摘要生成与稍后读功能，试图在「主动订阅」与「阅读效率」之间找到新的平衡点。"]},
+        {id:"fc3",title:"小程序生态报告：工具类占比首次过半",summary:"最新报告显示，工具类小程序数量占比达 52%，轻应用成为主流形态。",time:5*DAY,read:true,body:["最新发布的生态报告显示，工具类小程序数量占比首次超过一半，达到 52%。","报告分析，「用完即走」的心智已经成熟，用户不再期待在超级 App 里完成所有事，而是按需唤起轻量工具。","对开发者而言，这意味着更短的开发周期与更明确的场景切入——一个待办清单、一个汇率换算，都足以构成一个完整的产品。"]}
+      ]}
+    ],
+    ads:[
+      {id:"ad1",account:"a1",brand:"云岭咖啡",title:"云南高山手冲豆 · 双十一预售",desc:"海拔 1600m 水洗豆，柑橘与红糖风味。前 500 名下单送邮信定制挂耳包，顺丰冷链直达。",cta:"立即预订",grad:"linear-gradient(135deg,#C2571B,#FFB020)",detail:"云岭咖啡 2026 产季预售：保山潞江坝水洗卡蒂姆，海拔 1600m，中浅烘焙。风味描述：柑橘、红糖、乌龙茶尾韵。250g 装预售价 ¥68（日常 ¥88），前 500 名赠邮信联名挂耳包 5 片。预计 11 月 25 日起按订单顺序烘焙发货。"},
+      {id:"ad2",account:"a2",brand:"AURORA 极光",title:"K87 机械键盘 · 邮票限定配色",desc:"Gasket 结构 / 三模连接 / 邮政绿×琥珀键帽，附赠一枚真实可用的纪念邮票。",cta:"了解详情",grad:"linear-gradient(135deg,#4C7DFF,#8B5CF6)",detail:"AURORA K87 邮票限定版：87 键 Gasket 结构，支持有线/2.4G/蓝牙三模，全键热插拔。键帽采用邮政绿与琥珀双色 PBT 热升华，随盒附赠「邮信首航」纪念邮票一枚（可实际寄递）。首发价 ¥499，限量 2000 把。"},
+      {id:"ad3",account:"a3",brand:"山海旅行",title:"西径山红叶季 · 周末徒步团",desc:"专业领队 + 山顶野餐 + 延时摄影教学，2 天 1 晚，新手友好。",cta:"查看行程",grad:"linear-gradient(135deg,#0A8F5B,#0EA5A5)",detail:"山海旅行「西径山红叶季」周末团：Day1 早 8:00 集合出发，徒步 12km 至山顶营地，野餐 + 摄影教学；Day2 清晨拍云海后下撤。费用 ¥398/人（含领队、保险、营地装备），新手友好，提供登山杖租赁。11 月每周六发团。"}
+    ],
+    todos:[
+      {id:"td1",account:"a1",text:"回复周砚的里程碑邮件",done:false},
+      {id:"td2",account:"a2",text:"给老白转账镜头定金",done:false},
+      {id:"td3",account:"a3",text:"整理周六徒步装备",done:true}
+    ],
+    settings:{notify:true,sound:true,dark:false,font:1},
+    dismissedAds:[],
+    bestReact:{},
+    bestMem:{},
+    entered:false
+  };
+}
+/* ================= 状态 ================= */
+const KEY="mailmessage-proto-v1";
+let state;
+try{const raw=localStorage.getItem(KEY);state=raw?JSON.parse(raw):seed();if(state.v!==1)state=seed();}catch(e){state=seed()}
+/* 旧数据迁移：好友申请 → 陌生发件人；补齐邮箱来源 */
+(function migrate(){
+  let changed=false;
+  if(!state.filter){state.filter="all";changed=true}
+  if(!state.ignored){state.ignored=[];changed=true}
+  state.contacts.forEach(c=>{if(c.saved===undefined){c.saved=true;changed=true}});
+  if(state.requests){
+    state.requests.forEach(r=>{
+      const id=uid();
+      state.contacts.push({id,name:r.name,email:r.email,color:r.color,tag:"",star:false,note:"",saved:false});
+      state.threads.push({id:uid(),type:"single",peer:id,pinned:false,muted:false,unread:1,draft:"",account:state.accounts[1]?state.accounts[1].id:state.accounts[0].id,messages:[{id:uid(),from:id,subject:"你好，交个朋友",body:r.msg,ts:Date.now()-3*HOUR,attachments:[]}]});
+    });
+    delete state.requests;changed=true;
+  }
+  state.threads.forEach((t,i)=>{
+    if(!t.account){t.account=state.accounts[i%state.accounts.length]?state.accounts[i%state.accounts.length].id:state.accounts[0].id;changed=true}
+    t.messages.forEach(m=>{if(!m.account){m.account=t.account;changed=true}});
+  });
+  if(changed)save();
+})();
+/* 全局邮箱范围：补齐联系人归属与订阅/广告/待办/游戏记录的来源字段 */
+(function normalizeScope(){
+  let changed=false;
+  const prim=state.accounts.find(a=>a.primary)||state.accounts[0];
+  const home=id=>state.accounts.some(a=>a.id===id)?id:prim.id;
+  state.contacts.forEach(c=>{
+    if(!c.account){
+      const t=state.threads.find(x=>x.type==="single"?x.peer===c.id:x.members.includes(c.id));
+      c.account=t?home(t.account):prim.id;changed=true;
+    }else if(!state.accounts.some(a=>a.id===c.account)){c.account=prim.id;changed=true}
+  });
+  const fa={f1:"a1",f2:"a2",f3:"a3"},aa={ad1:"a1",ad2:"a2",ad3:"a3"};
+  state.feeds.forEach((f,i)=>{if(!f.account){f.account=home(fa[f.id]||state.accounts[i%state.accounts.length].id);changed=true}});
+  state.ads.forEach((a,i)=>{if(!a.account){a.account=home(aa[a.id]||state.accounts[i%state.accounts.length].id);changed=true}});
+  state.todos.forEach((t,i)=>{if(!t.account){t.account=home(state.accounts[i%state.accounts.length].id);changed=true}});
+  if(!state.bestReact){state.bestReact={};changed=true}
+  if(!state.bestMem){state.bestMem={};changed=true}
+  if(state.filter!=="all"&&!state.accounts.some(a=>a.id===state.filter)){state.filter="all";changed=true}
+  if(changed)save();
+})();
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+let stack=[{name:state.entered?"main":"login",params:{tab:"chats"}}];
+let typingThread=null, replyTimer=null, typingTimer=null, gameTimer=null, reactTimeout=null, reactStart=0;
+let mem={cards:[],first:null,lock:false,moves:0,matched:0,start:0,won:false};
+let react={phase:"idle",best:null};
+let draft={to:[],cc:[],subject:"",body:"",attachments:[],account:null};
+let pickerSel=[], pickerMode="to", pickerThreadId=null, pickerQuery="";
+const contact=id=>state.contacts.find(c=>c.id===id);
+const thread=id=>state.threads.find(t=>t.id===id);
+const lastMsg=t=>t.messages[t.messages.length-1];
+function threadName(t){return t.type==="single"?contact(t.peer)?.name||"未知":t.name||t.members.map(id=>contact(id)?.name||"?").join("、")}
+function threadMembers(t){return t.type==="single"?[t.peer]:t.members}
+function totalUnread(){return scopedThreads().reduce((s,t)=>s+(t.muted?0:t.unread),0)}
+function rssUnread(){return scopedFeeds().reduce((s,f)=>s+f.articles.filter(a=>!a.read).length,0)}
+function sortThreads(list){return [...list].sort((a,b)=>(b.pinned-a.pinned)||((lastMsg(b)?.ts??b.draftTs??0)-(lastMsg(a)?.ts??a.draftTs??0)))}
+/* ================= 邮箱范围与地址簿 ================= */
+const savedContacts=()=>state.contacts.filter(c=>c.saved);
+const strangers=()=>state.contacts.filter(c=>!c.saved&&!state.ignored.includes(c.id));
+const acctOf=t=>state.accounts.find(a=>a.id===t.account)||state.accounts[0];
+const primaryAcct=()=>state.accounts.find(a=>a.primary)||state.accounts[0];
+const scopeAcct=()=>state.accounts.find(a=>a.id===state.filter)||null;
+const scopeLabel=()=>state.filter==="all"?"全部邮箱":acctLabel(scopeAcct())+" 邮箱";
+const inScope=id=>state.filter==="all"||id===state.filter;
+const scopedThreads=()=>state.threads.filter(t=>inScope(t.account));
+const scopedFeeds=()=>state.feeds.filter(f=>inScope(f.account));
+const scopedAds=()=>state.ads.filter(a=>inScope(a.account));
+const scopedTodos=()=>state.todos.filter(t=>inScope(t.account));
+function accountsOf(c){
+  const ids=new Set([c.account]);
+  state.threads.forEach(t=>{if(t.type==="single"?t.peer===c.id:t.members.includes(c.id))ids.add(t.account)});
+  return [...ids].filter(id=>state.accounts.some(a=>a.id===id));
+}
+const scopedContacts=()=>savedContacts().filter(c=>accountsOf(c).some(inScope));
+const scopedStrangers=()=>strangers().filter(c=>accountsOf(c).some(inScope));
+function tagsHTML(ids){return ids.map(id=>{const a=state.accounts.find(x=>x.id===id);return a?`<span class="src-tag" style="background:${a.color}">${esc(acctLabel(a))}</span>`:""}).join("")}
+const composeAcct=()=>state.accounts.find(a=>a.id===draft.account)||scopeAcct()||primaryAcct();
+function acctLabel(a){
+  if(!a)return"";
+  const d=(a.email.split("@")[1]||"").toLowerCase();
+  const m={"163.com":"163","126.com":"126","qq.com":"QQ","foxmail.com":"Foxmail","gmail.com":"Gmail","outlook.com":"Outlook","hotmail.com":"Hotmail","139.com":"139","yeah.net":"Yeah","aliyun.com":"阿里"};
+  return m[d]||d.split(".")[0];
+}
+function commitRcpt(raw,account){
+  const v=(raw||"").trim().replace(/[,;，；]+$/,"");
+  if(!v)return null;
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){toast("邮箱地址格式不正确："+v);return null}
+  let c=state.contacts.find(x=>x.email.toLowerCase()===v.toLowerCase());
+  if(!c){
+    c={id:uid(),name:v.split("@")[0],email:v,color:AV_COLORS[state.contacts.length%AV_COLORS.length],tag:"",star:false,note:"",saved:false,account:account||composeAcct().id};
+    state.contacts.push(c);save();
+  }
+  return c.id;
+}
+function openScopeDD(){
+  const un=ts=>ts.reduce((s,t)=>s+(t.muted?0:t.unread),0);
+  const item=(id,name,mail,color,cnt,on)=>`<button class="dd-item ${on?"on":""}" data-action="setScope" data-id="${id}">
+    <span class="dot" style="background:${color}"></span>
+    <span class="dd-body"><span class="dd-name">${esc(name)}</span><span class="dd-mail">${esc(mail)}</span></span>
+    ${cnt?`<span class="cnt">${cnt}</span>`:""}<span class="chk">${on?"✓":""}</span></button>`;
+  $("#sheet-root").innerHTML=`<div class="dd-wrap"><div class="dd-scrim" data-action="closeDD"></div>
+    <div class="dd-panel"><div class="dd-head">切换邮箱 · 邮件 / 通讯录 / 发现 同步</div>
+    ${item("all","全部邮箱","汇总所有邮箱的会话与联系人","linear-gradient(135deg,var(--green-2),var(--amber))",un(state.threads),state.filter==="all")}
+    ${state.accounts.map(a=>item(a.id,acctLabel(a)+" 邮箱",a.email,a.color,un(state.threads.filter(t=>t.account===a.id)),state.filter===a.id)).join("")}
+    <div class="dd-foot">切换后：会话、通讯录来源、RSS 订阅与广告按该邮箱过滤；待办与游戏成绩按邮箱分别记录。</div></div></div>`;
+  const btn=$(".scope-btn"),panel=$(".dd-panel"),phone=$(".phone");
+  if(btn&&panel&&phone){
+    const br=btn.getBoundingClientRect(),pr=phone.getBoundingClientRect();
+    panel.style.top=Math.round(br.bottom-pr.top+6)+"px";
+    panel.style.left=Math.round(Math.max(12,br.left-pr.left-6))+"px";
+  }
+  $(".scope-btn")?.setAttribute("aria-expanded","true");
+}
+/* ================= 声音 ================= */
+let actx=null;
+function beep(kind){
+  if(!state.settings.sound)return;
+  try{
+    actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    const t=actx.currentTime;
+    const seq=kind==="send"?[[660,0],[880,.09]]:kind==="recv"?[[520,0],[392,.1]]:kind==="match"?[[784,0],[1046,.08]]:[[440,0]];
+    seq.forEach(([f,dt])=>{
+      const o=actx.createOscillator(),g=actx.createGain();
+      o.type="sine";o.frequency.value=f;
+      g.gain.setValueAtTime(.0001,t+dt);g.gain.exponentialRampToValueAtTime(.12,t+dt+.02);g.gain.exponentialRampToValueAtTime(.0001,t+dt+.16);
+      o.connect(g);g.connect(actx.destination);o.start(t+dt);o.stop(t+dt+.2);
+    });
+  }catch(e){}
+}
+/* ================= 头像 ================= */
+function avatarHTML(c,size=44,fs){
+  if(!c)return `<div class="avatar" style="width:${size}px;height:${size}px;background:#999;font-size:${fs||size*.42}px">?</div>`;
+  return `<div class="avatar" style="width:${size}px;height:${size}px;background:linear-gradient(140deg,${c.color},color-mix(in srgb,${c.color} 62%, #000));font-size:${fs||size*.42}px">${esc(c.name[0])}</div>`;
+}
+function threadAvatar(t,size=48){
+  if(t.type==="single")return avatarHTML(contact(t.peer),size);
+  const ms=t.members.slice(0,4).map(id=>contact(id));
+  const cell=(size-4.5)/2;
+  return `<div class="gavatar" style="width:${size}px;height:${size}px">${ms.map(c=>avatarHTML(c,cell,cell*.44)).join("")}</div>`;
+}
+/* ================= 图标 ================= */
+const IC={
+  back:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+  plus:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+  info:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  chats:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M7.5 9h9M7.5 12h6" stroke-linecap="round"/></svg>',
+  contacts:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h13a1 1 0 011 1v14a1 1 0 01-1 1H5z"/><path d="M5 8H3M5 12H3M5 16H3"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 16c.6-1.8 2-2.6 3.5-2.6s2.9.8 3.5 2.6"/></svg>',
+  discover:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z" fill="currentColor" stroke="none"/></svg>',
+  me:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4"/></svg>',
+  clip:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M8 12.5l6.2-6.2a3 3 0 014.3 4.3l-8 8a5 5 0 01-7.1-7.1l7.5-7.5"/></svg>'
+};
+/* ================= 路由 ================= */
+function push(name,params={}){stack.push({name,params});renderApp(true)}
+function pop(){if(stack.length>1){stack.pop();renderApp(false)}}
+function goMain(tab){stack=[{name:"main",params:{tab}}];renderApp(false)}
+function topView(){return stack[stack.length-1]}
+function renderApp(pushed){
+  clearInterval(gameTimer);gameTimer=null;
+  const sr=$("#sheet-root");if(sr&&sr.querySelector(".dd-wrap"))sr.innerHTML="";
+  const v=topView(),el=$("#app");
+  el.innerHTML=`<div class="view ${pushed?"pushed":""}" id="view-${v.name}">${VIEWS[v.name](v.params)}</div>`;
+  document.documentElement.dataset.theme=state.settings.dark?"dark":"light";
+  document.documentElement.style.setProperty("--msg-font",(13.5+state.settings.font*1.5)+"px");
+  afterRender(v);
+}
+function afterRender(v){
+  if(v.name==="chat"){const s=$(".chat-scroll");if(s)s.scrollTop=s.scrollHeight;const ta=$("#reply-input");if(ta&&!v.params.noFocus)ta.focus()}
+  if(v.name==="compose"){const b=$("#compose-body");if(b)b.focus()}
+  if(v.name==="memory"&&mem.cards.length&&!mem.won){gameTimer=setInterval(()=>{const e=$("#mem-time");if(e)e.textContent=Math.floor((now()-mem.start)/1000)+"s"},500)}
+  if(v.name==="contacts"){/* rail 已内联 */}
+}
+/* ================= 视图 ================= */
+const VIEWS={};
+function navbar(title,{back=true,right="",sub=""}={}){
+  return `<div class="navbar">
+    ${back?`<button class="navbtn" data-action="back" aria-label="返回">${IC.back}</button>`:`<span style="width:38px"></span>`}
+    <div class="title">${esc(title)}${sub?`<small>${esc(sub)}</small>`:""}</div>
+    ${right||`<span style="width:38px"></span>`}
+  </div>`;
+}
+/* ---------- 登录 ---------- */
+VIEWS.login=()=>`<div class="view login" style="position:absolute;inset:0">
+  <div class="llogo">📮</div><h1>邮信</h1>
+  <div class="slogan">每一封邮件，都是一条消息<br>群发邮件，自动成为群聊</div>
+  <button class="btn primary" data-action="enter">进入演示</button>
+  <button class="btn ghost" data-action="resetEnter">重新开始（清空数据）</button>
+  <div class="lfoot">交互原型 · 数据仅保存在本机浏览器</div>
+</div>`;
+/* ---------- 主界面 ---------- */
+VIEWS.main=({tab})=>{
+  const badges={chats:totalUnread(),contacts:scopedStrangers().length,discover:rssUnread(),me:0};
+  const tabs=[["chats","邮件",IC.chats],["contacts","通讯录",IC.contacts],["discover","发现",IC.discover],["me","我",IC.me]];
+  return `${mainHead(tab)}<div class="scroll" id="main-scroll">${MAIN_TABS[tab]()}</div>
+  <div class="tabbar">${tabs.map(([k,label,ic])=>`
+    <button class="tab ${tab===k?"on":""}" data-action="tab" data-tab="${k}">${ic}<span>${label}</span>
+    ${badges[k]?`<span class="badge ${k==="discover"?"green":""}">${badges[k]>99?"99+":badges[k]}</span>`:""}</button>`).join("")}
+  </div>`;
+};
+function mainHead(tab){
+  const titles={chats:"邮件",contacts:"通讯录",discover:"发现",me:"我"};
+  const sc=scopeAcct();
+  const pill=`<span class="scope-pill" title="${esc(scopeLabel())}"><span class="dot" style="background:${sc?sc.color:"linear-gradient(135deg,var(--green-2),var(--amber))"}"></span><span class="pl">${esc(scopeLabel())}</span></span>`;
+  const search=(tab==="chats"||tab==="contacts")?`<div class="searchbar">${IC.search}<input id="main-search" data-input="search" placeholder="${tab==="chats"?"搜索会话、邮件主题或正文":"搜索联系人、邮箱"}" value=""></div>`:"";
+  const headLeft=tab==="me"?`<h2>${titles[tab]}</h2>`:`<button class="scope-btn" data-action="openScopeDD" aria-label="切换邮箱" aria-expanded="false"><h2>${titles[tab]}</h2><svg class="caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>${pill}`;
+  return `<div class="main-head"><div class="row"><span style="display:flex;align-items:center;min-width:0">
+    ${headLeft}</span>
+    <div class="acts">
+    ${tab==="chats"?`<button class="navbtn" data-action="plusMenu" aria-label="更多">${IC.plus}</button>`:""}
+    ${tab==="contacts"?`<button class="navbtn" data-action="push" data-view="newFriends" aria-label="保存邮箱地址">${IC.plus}</button>`:""}
+  </div></div>${search}</div>`;
+}
+const MAIN_TABS={};
+MAIN_TABS.chats=()=>threadListHTML(sortThreads(scopedThreads()));
+function threadListHTML(list){
+  if(!list.length)return `<div id="thread-list"><div class="empty"><span class="big">📭</span>${state.filter==="all"?"没有匹配的会话":scopeLabel()+"暂无会话"}<br>试试右上角「＋」写一封新邮件</div></div>`;
+  return `<div id="thread-list">${list.map(t=>{
+    const m=lastMsg(t)||{subject:"",body:t.draft||"",ts:t.draftTs||now(),from:"me",attachments:[]},name=threadName(t),ac=acctOf(t);
+    const sender=t.type==="group"&&m.from!=="me"?(contact(m.from)?.name+"："):"";
+    const snippet=t.draft?`<span class="draft">[草稿] ${esc(t.draft)}</span>`:esc(sender+(m.subject==="(无主题)"?"":m.subject+" · ")+m.body.split("\n")[0]);
+    return `<div class="thread ${t.pinned?"pinned":""}" data-action="openChat" data-id="${t.id}" data-longpress="thread" data-id2="${t.id}">
+      <div class="tavatar">${threadAvatar(t)}${t.unread?(t.muted?`<span class="badge dot"></span>`:`<span class="badge">${t.unread>99?"99+":t.unread}</span>`):""}</div>
+      <div class="tbody"><div class="trow"><span class="tname"><span class="tn-text">${esc(name)}${t.type==="group"?`<span style="font-size:11px;color:var(--ink-3);font-weight:400"> (${t.members.length})</span>`:""}</span><span class="src-tag" style="background:${ac?ac.color:"#999"}">${esc(acctLabel(ac))}</span></span><span class="ttime">${fmtList(m.ts)}</span></div>
+      <div class="trow"><span class="tmsg">${snippet}</span>${t.muted?`<span class="mute-ic">🔕</span>`:""}</div></div>
+    </div>`}).join("")}</div>`;
+}
+MAIN_TABS.contacts=()=>{
+  const groups={};
+  [...scopedContacts()].sort((a,b)=>pinyinGroup(a.name).localeCompare(pinyinGroup(b.name))||a.name.localeCompare(b.name,"zh"))
+    .forEach(c=>{(groups[pinyinGroup(c.name)]=groups[pinyinGroup(c.name)]||[]).push(c)});
+  const letters=Object.keys(groups);
+  const st=scopedStrangers().length;
+  return `<div id="contact-list">
+  <div class="group-cells" style="margin-top:0">
+    <div class="cell" data-action="push" data-view="newFriends"><div class="cicon" style="background:linear-gradient(135deg,#FFB020,#E08900)">📭</div>
+      <div class="cbody"><div class="ctitle">陌生发件人</div><div class="csub">有地址就能通信 · 存入通讯录便于查找</div></div>${st?`<span class="badge">${st}</span>`:""}<span class="arrow">›</span></div>
+    <div class="cell" data-action="push" data-view="groups"><div class="cicon" style="background:linear-gradient(135deg,var(--green-2),var(--green-deep))">👥</div>
+      <div class="cbody"><div class="ctitle">群聊</div><div class="csub">群发邮件形成的会话 · ${esc(scopeLabel())}</div></div><span class="arrow">›</span></div>
+    <div class="cell" data-action="push" data-view="tags"><div class="cicon" style="background:linear-gradient(135deg,var(--blue),#2C5FD9)">🏷️</div>
+      <div class="cbody"><div class="ctitle">标签</div><div class="csub">按标签与星标分组</div></div><span class="arrow">›</span></div>
+  </div>
+  ${letters.length?letters.map(L=>`<div class="idx-letter" id="letter-${L}">${L}</div>${groups[L].map(c=>`
+    <div class="cell" data-action="openContact" data-id="${c.id}">${avatarHTML(c,40)}
+      <div class="cbody"><div class="ctitle">${esc(c.name)}${c.star?`<span style="color:var(--amber);font-size:12px">★</span>`:""}${tagsHTML(accountsOf(c))}</div><div class="csub">${esc(c.email)}</div></div>
+    </div>`).join("")}`).join(""):`<div class="empty"><span class="big">📭</span>${esc(scopeLabel())}暂无已存入联系人<br>陌生发件人存入后会出现在这里</div>`}
+  <div style="text-align:center;font-size:12px;color:var(--ink-3);padding:18px">${scopedContacts().length} 位联系人${state.filter==="all"?"":" · "+esc(scopeLabel())} · 邮箱无需加好友，有地址即可发信</div>
+  </div>
+  <div class="index-rail">${letters.map(L=>`<button data-action="jumpLetter" data-letter="${L}">${L}</button>`).join("")}</div>`;
+};
+MAIN_TABS.discover=()=>{
+  const cells=[
+    ["rss","📡","RSS 订阅","把订阅源变成你的朋友圈","linear-gradient(135deg,#FF8A3D,#E08900)",rssUnread()],
+    ["ads","🛍️","广告","按邮箱投递的赞助商邮件","linear-gradient(135deg,#FA5151,#C22B2B)",0],
+    ["games","🎮","游戏","翻邮票、拼手速 · 成绩按邮箱","linear-gradient(135deg,#8B5CF6,#5B2FD9)",0],
+    ["minis","🧩","小程序","轻工具 · 待办按邮箱记录","linear-gradient(135deg,var(--green-2),var(--green-deep))",0]
+  ];
+  return `<div class="group-cells" style="margin-top:0">${cells.map(([v,ic,t,s,g,b])=>`
+    <div class="cell" data-action="push" data-view="${v}"><div class="cicon" style="background:${g}">${ic}</div>
+    <div class="cbody"><div class="ctitle">${t}</div><div class="csub">${s}</div></div>
+    ${b?`<span class="badge">${b}</span>`:""}<span class="arrow">›</span></div>`).join("")}</div>
+  <div style="margin:16px;padding:16px;border-radius:14px;background:linear-gradient(135deg,var(--green-soft),var(--amber-soft));font-size:12.5px;color:var(--ink-2);line-height:1.9">
+    💡 当前邮箱：<b>${esc(scopeLabel())}</b>（点顶部标题可切换）。RSS 文章来自该邮箱的订阅邮件，广告按邮箱投递；游戏成绩与邮件待办按邮箱分别记录，汇率与天气为全邮箱通用工具。</div>`;
+};
+MAIN_TABS.me=()=>{
+  const m=state.me;
+  return `<div class="me-card" data-action="push" data-view="profile">
+    <div class="avatar" style="width:62px;height:62px;font-size:30px;background:linear-gradient(140deg,${m.avatarColor},color-mix(in srgb,${m.avatarColor} 60%, #000))">${m.avatarEmoji}</div>
+    <div class="cbody"><div class="mname">${esc(m.name)}</div><div class="mid">邮信号：${esc(m.mailId)}</div><div class="msig">${esc(m.signature)}</div></div>
+    <span class="qr">▦ ›</span></div>
+  <div class="group-cells">
+    <div class="cell" data-action="push" data-view="accounts"><div class="cicon" style="background:linear-gradient(135deg,var(--blue),#2C5FD9)">📧</div>
+      <div class="cbody"><div class="ctitle">绑定邮箱</div><div class="csub">${state.accounts.length} 个账号 · 主账号 ${esc(state.accounts.find(a=>a.primary)?.email||"未设置")}</div></div><span class="arrow">›</span></div>
+    <div class="cell" data-action="push" data-view="settings"><div class="cicon" style="background:linear-gradient(135deg,#5C6B64,#2E3B34)">⚙️</div>
+      <div class="cbody"><div class="ctitle">设置</div><div class="csub">通知 · 深色模式 · 字号 · 签名</div></div><span class="arrow">›</span></div>
+    <div class="cell" data-action="push" data-view="about"><div class="cicon" style="background:linear-gradient(135deg,var(--amber),#E08900)">ℹ️</div>
+      <div class="cbody"><div class="ctitle">关于邮信</div></div><span class="arrow">›</span></div>
+  </div>`;
+};
+/* ---------- 聊天 ---------- */
+VIEWS.chat=({id})=>{
+  const t=thread(id);if(!t)return `<div class="empty">会话不存在</div>`;
+  const name=threadName(t);
+  const ac=acctOf(t);
+  const sub=typingThread===id?"正在输入…":`${t.type==="group"?t.members.length+" 位成员 · ":""}${ac?acctLabel(ac)+" 邮箱 · "+ac.email:""}`;
+  const unsaved=threadMembers(t).map(contact).filter(c=>c&&!c.saved);
+  let html=unsaved.length?`<div class="stranger-bar"><span>📭 ${t.type==="single"?`发件人 ${esc(unsaved[0].name)} 不在通讯录，不影响收发邮件`:`${unsaved.length} 位成员不在通讯录`}</span>
+    <button class="btn primary" style="padding:6px 12px;font-size:12px;flex:none" data-action="${t.type==="single"?"saveSender":"push"}" ${t.type==="single"?`data-id="${unsaved[0].id}"`:`data-view="chatInfo" data-id="${t.id}"`}>${t.type==="single"?"存入通讯录":"查看成员"}</button></div>`:"";
+  let lastTs=0;
+  t.messages.forEach(m=>{
+    if(m.ts-lastTs>20*MIN){html+=`<div class="time-div"><span>${fmtDiv(m.ts)}</span></div>`}
+    lastTs=m.ts;
+    const mine=m.from==="me",c=mine?null:contact(m.from);
+    const att=m.attachments.map(a=>`<div class="mattach">📎<span class="aname">${esc(a.name)}</span><span style="opacity:.7;flex:none">${esc(a.size)}</span></div>`).join("");
+    html+=`<div class="msg ${mine?"me":""}">
+      ${mine?`<div class="avatar" style="width:38px;height:38px;font-size:17px;background:linear-gradient(140deg,${state.me.avatarColor},color-mix(in srgb,${state.me.avatarColor} 60%, #000))" data-action="push" data-view="profile">${state.me.avatarEmoji}</div>`:`<span data-action="openContact" data-id="${m.from}">${avatarHTML(c,38)}</span>`}
+      <button class="mbubble" data-action="mailDetail" data-tid="${t.id}" data-mid="${m.id}">
+        ${!mine&&t.type==="group"?`<div class="mfrom">${esc(c?.name||"?")} · ${esc(c?.email||"")}</div>`:""}
+        <div class="msubject">${esc(m.subject)}</div><div class="mbody">${esc(m.body)}</div>${att}
+      </button><span class="mtime">${fmtClock(m.ts)}</span></div>`;
+  });
+  if(typingThread===id)html+=`<div class="typing">✍️ 对方正在写邮件…</div>`;
+  const lastSubject=(lastMsg(t)?.subject||"").replace(/^(Re:\s*)+/i,"");
+  return `${navbar(name,{right:`<button class="navbtn" data-action="push" data-view="chatInfo" data-id="${t.id}" aria-label="会话信息">${IC.info}</button>`,sub})}
+  <div class="scroll chat-scroll">${html}</div>
+  <div class="inputbar">
+    <div class="reply-subject"><span class="rs-label">主题</span><input id="reply-subject" value="Re: ${esc(lastSubject)}" aria-label="回复主题"></div>
+    <div class="inputrow"><textarea id="reply-input" rows="1" placeholder="写邮件回复 ${esc(name)}…" data-input="replyGrow"></textarea>
+    <button class="sendbtn" data-action="sendReply" data-id="${t.id}">发送</button></div>
+  </div>`;
+};
+/* ---------- 写信 ---------- */
+VIEWS.compose=()=>{
+  const sendAcct=composeAcct();
+  const chips=draft.to.map(id=>{const c=contact(id);return `<span class="chip" title="${esc(c?.email||id)}">${esc(c?.name||id)}${c&&!c.saved?`<span style="font-size:9.5px;opacity:.75">·未存</span>`:""}<span class="rm" data-action="rmChip" data-field="to" data-id="${id}">✕</span></span>`}).join("");
+  const cc=draft.cc.map(id=>{const c=contact(id);return `<span class="chip" title="${esc(c?.email||id)}">${esc(c?.name||id)}<span class="rm" data-action="rmChip" data-field="cc" data-id="${id}">✕</span></span>`}).join("");
+  const atts=draft.attachments.map((a,i)=>`<span class="attach-chip">📎 ${esc(a.name)} · ${esc(a.size)}<span class="rm" data-action="rmAttach" data-i="${i}" style="cursor:pointer">✕</span></span>`).join("");
+  return `${navbar("写邮件",{right:`<button class="navbtn green" data-action="sendMail">发送</button>`})}
+  <div class="scroll">
+    <div class="compose-row"><span class="clabel">发件</span><div class="cval"><div class="chips">${state.accounts.map(a=>`<span class="chip ${a.id===sendAcct.id?"":"add"}" style="${a.id===sendAcct.id?`background:${a.color}1f;color:${a.color};border:1px solid ${a.color};font-weight:700`:""}" data-action="pickSender" data-id="${a.id}" title="${esc(a.email)}">${esc(acctLabel(a))}</span>`).join("")}</div>
+      <div style="font-size:11px;color:var(--ink-3);margin-top:6px">以 ${esc(sendAcct.email)} 发送</div></div></div>
+    <div class="compose-row"><span class="clabel">收件人</span><div class="cval"><div class="chips">${chips}<input class="rcpt-input" id="rcpt-input" placeholder="输入邮箱地址，回车添加"><span class="chip add" data-action="openPicker" data-mode="to">＋ 通讯录</span></div>
+      <div style="font-size:11px;color:var(--ink-3);margin-top:6px">${draft.to.length>1?`已选 ${draft.to.length} 个地址 · 发送后将自动创建群发会话（群聊）`:"有地址就能发，无需先加好友；多个地址即自动群聊"}</div></div></div>
+    <div class="compose-row"><span class="clabel">抄送</span><div class="cval"><div class="chips">${cc}<span class="chip add" data-action="openPicker" data-mode="cc">＋</span></div></div></div>
+    <div class="compose-row"><span class="clabel">主题</span><div class="cval"><input class="field" id="compose-subject" data-input="draftSubject" placeholder="请输入邮件主题" value="${esc(draft.subject)}"></div></div>
+    <div class="compose-row" style="align-items:center"><span class="clabel">附件</span><div class="cval">${atts}<button class="navbtn" style="width:32px;height:32px;color:var(--ink-2)" data-action="addAttach" aria-label="添加附件">${IC.clip}</button></div></div>
+    <div class="compose-body"><textarea id="compose-body" data-input="draftBody" placeholder="写下正文…（演示原型：发送后对方会模拟回信）">${esc(draft.body)}</textarea></div>
+  </div>`;
+};
+/* ---------- 联系人选择器 ---------- */
+VIEWS.picker=()=>{
+  const list=savedContacts().filter(c=>!pickerQuery||c.name.includes(pickerQuery)||c.email.toLowerCase().includes(pickerQuery.toLowerCase()));
+  const rawOk=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pickerQuery.trim());
+  const title={to:"选择收件人",cc:"选择抄送人",addMember:"添加群成员",newGroup:"发起群发"}[pickerMode];
+  return `${navbar(title,{right:`<button class="navbtn green" data-action="pickerDone">确定(${pickerSel.length})</button>`,sub:"通讯录跨邮箱通用 · 标签为来源邮箱"})}
+  <div style="padding:8px 14px;background:var(--surface);border-bottom:.5px solid var(--line)"><div class="searchbar" style="margin:0">${IC.search}<input data-input="pickerSearch" placeholder="搜索姓名，或直接输入邮箱地址" value="${esc(pickerQuery)}"></div></div>
+  <div class="scroll" id="picker-list">${rawOk?`
+    <div class="cell" data-action="pickRaw" data-email="${esc(pickerQuery.trim())}"><div class="cicon" style="background:linear-gradient(135deg,var(--green-2),var(--green-deep))">＋</div>
+      <div class="cbody"><div class="ctitle">按地址添加 ${esc(pickerQuery.trim())}</div><div class="csub">无需存入通讯录，直接作为收件人</div></div></div>`:""}${list.map(c=>`
+    <div class="cell" data-action="togglePick" data-id="${c.id}">
+      <span style="width:22px;height:22px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;color:#fff;
+        ${pickerSel.includes(c.id)?"background:var(--green-2)":"border:2px solid var(--ink-3)"}">${pickerSel.includes(c.id)?"✓":""}</span>
+      ${avatarHTML(c,38)}<div class="cbody"><div class="ctitle">${esc(c.name)} ${tagsHTML(accountsOf(c))}</div><div class="csub">${esc(c.email)}</div></div>
+    </div>`).join("")||`<div class="empty">没有匹配的联系人<br>在上方输入完整邮箱地址即可直接添加</div>`}</div>`;
+};
+/* ---------- 会话信息 ---------- */
+VIEWS.chatInfo=({id})=>{
+  const t=thread(id);if(!t)return "";
+  const members=threadMembers(t);
+  return `${navbar("会话信息")}
+  <div class="scroll">
+    <div class="member-grid">
+      ${members.map(mid=>{const c=contact(mid);return `<button class="member-cell" data-action="openContact" data-id="${mid}">${avatarHTML(c,46)}<span class="mname">${esc(c?.name||"?")}${c&&!c.saved?`<span style="color:var(--amber-deep);font-size:10px">·未存</span>`:""}</span></button>`}).join("")}
+      ${t.type==="group"?`<button class="member-cell add" data-action="openPicker" data-mode="addMember" data-id="${t.id}"><div class="avatar" style="width:46px;height:46px;font-size:22px">＋</div><span class="mname">添加</span></button>`:""}
+    </div>
+    ${t.type==="group"?`<div class="form-block"><div class="form-row"><label>群聊名称</label><input class="field" id="group-name" value="${esc(t.name||"")}" placeholder="给群发会话起个名字"><button class="btn ghost" style="padding:7px 12px;font-size:12.5px" data-action="saveGroupName" data-id="${t.id}">保存</button></div></div>`:""}
+    <div class="form-block">
+      <div class="form-row"><label>置顶会话</label><span style="flex:1"></span><button class="switch ${t.pinned?"on":""}" data-action="toggleThread" data-id="${t.id}" data-key="pinned" aria-label="置顶"></button></div>
+      <div class="form-row"><label>消息免打扰</label><span style="flex:1"></span><button class="switch ${t.muted?"on":""}" data-action="toggleThread" data-id="${t.id}" data-key="muted" aria-label="免打扰"></button></div>
+    </div>
+    <div class="sec-label">邮件统计</div>
+    <div class="form-block"><div class="form-row"><label>来源邮箱</label><span style="flex:1;text-align:right;font-size:12.5px;color:var(--ink-2)">${tagsHTML([t.account])} ${esc(acctOf(t).email)}</span></div>
+    <div class="form-row"><label>往来邮件</label><span style="flex:1;text-align:right;font-size:14px;color:var(--ink-2)">${t.messages.length} 封</span></div>
+    <div class="form-row"><label>附件</label><span style="flex:1;text-align:right;font-size:14px;color:var(--ink-2)">${t.messages.reduce((s,m)=>s+m.attachments.length,0)} 个</span></div></div>
+    <button class="btn ghost block" data-action="clearChat" data-id="${t.id}">清空聊天记录</button>
+    <button class="btn danger block" data-action="delThread" data-id="${t.id}">删除该会话</button>
+    <div style="height:20px"></div>
+  </div>`;
+};
+/* ---------- 联系人详情 ---------- */
+VIEWS.contactDetail=({id})=>{
+  const c=contact(id);if(!c)return "";
+  return `${navbar("联系人",{right:`<button class="navbtn" data-action="contactMenu" data-id="${c.id}" aria-label="更多">${IC.info}</button>`})}
+  <div class="scroll">
+    <div style="display:flex;gap:15px;align-items:center;padding:22px 18px;background:var(--surface);border-bottom:.5px solid var(--line)">
+      ${avatarHTML(c,60)}<div><div style="font-size:20px;font-weight:700">${esc(c.name)} ${c.star?'<span style="color:var(--amber);font-size:14px">★</span>':""}</div>
+      <div style="font-size:12.5px;color:var(--ink-2);margin-top:5px">邮箱：${esc(c.email)}</div>
+      <div style="font-size:12px;color:var(--ink-3);margin-top:5px">来源邮箱：${tagsHTML(accountsOf(c))}</div>
+      ${c.note?`<div style="font-size:12px;color:var(--ink-3);margin-top:3px">备注：${esc(c.note)}</div>`:""}</div>
+    </div>
+    <div class="form-block"><div class="form-row"><label>标签</label><span style="flex:1;font-size:14px">${esc(c.tag||"未分组")}</span></div>
+    <div class="form-row"><label>星标朋友</label><span style="flex:1"></span><button class="switch ${c.star?"on":""}" data-action="toggleStar" data-id="${c.id}" aria-label="星标"></button></div></div>
+    ${!c.saved?`<div style="margin:0 16px 12px;padding:12px 14px;border-radius:12px;background:var(--amber-soft);color:var(--amber-deep);font-size:12.5px;line-height:1.7">📭 该地址尚未存入通讯录。邮箱无需加好友即可通信，存入后便于在通讯录中查找。</div>
+    <button class="btn primary block" data-action="saveSender" data-id="${c.id}">📥 存入通讯录</button>`:""}
+    <button class="btn ${c.saved?"primary":"ghost"} block" data-action="mailTo" data-id="${c.id}">✉️ 发邮件</button>
+    <button class="btn ghost block" data-action="groupWith" data-id="${c.id}">👥 和 TA 一起群发</button>
+  </div>`;
+};
+/* ---------- 陌生发件人 / 保存地址 ---------- */
+VIEWS.newFriends=()=>{
+  const st=scopedStrangers();
+  return `${navbar("陌生发件人",{sub:"邮箱无需加好友 · "+scopeLabel()})}
+  <div class="scroll">
+    <div class="form-block"><div class="form-row"><label>邮箱地址</label><input class="field" id="add-email" placeholder="输入邮箱地址，存入通讯录"><button class="btn primary" style="padding:8px 14px;font-size:13px" data-action="addByEmail">存入</button></div></div>
+    <div class="sec-label">未存入通讯录的发件人 (${st.length})</div>
+    ${st.length?st.map(c=>{
+      const t=state.threads.find(x=>x.type==="single"&&x.peer===c.id);
+      const last=t?lastMsg(t):null;
+      return `<div class="cell" style="cursor:default">${avatarHTML(c,44)}
+        <div class="cbody"><div class="ctitle">${esc(c.name)} ${tagsHTML(accountsOf(c))}</div><div class="csub">${esc(c.email)}</div>${last?`<div class="csub" style="color:var(--ink-3)">${esc(last.subject)}</div>`:""}</div>
+        <button class="btn primary" style="padding:7px 14px;font-size:13px" data-action="saveSender" data-id="${c.id}">存入</button>
+        <button class="btn ghost" style="padding:7px 10px;font-size:13px;margin-left:6px" data-action="ignoreSender" data-id="${c.id}">忽略</button>
+      </div>`}).join(""):`<div class="empty"><span class="big">📭</span>没有陌生发件人<br>给任意邮箱地址发信后，对方会出现在这里</div>`}
+    <div style="margin:16px;padding:14px;border-radius:12px;background:var(--surface);font-size:12px;color:var(--ink-3);line-height:1.9">💡 邮件世界没有「好友申请」：知道地址就能写信。这里只是帮你把常联系的人收进通讯录，「忽略」仅隐藏提醒，邮件仍保留在列表。</div>
+  </div>`;
+};
+/* ---------- 群聊列表 ---------- */
+VIEWS.groups=()=>{
+  const gs=scopedThreads().filter(t=>t.type==="group");
+  return `${navbar("群聊",{sub:scopeLabel()})}<div class="scroll">${gs.length?gs.map(t=>`
+    <div class="cell" data-action="openChat" data-id="${t.id}">${threadAvatar(t,42)}
+      <div class="cbody"><div class="ctitle">${esc(threadName(t))} ${tagsHTML([t.account])}</div><div class="csub">${t.members.length} 位成员 · ${t.messages.length} 封邮件</div></div><span class="arrow">›</span></div>`).join(""):`<div class="empty"><span class="big">👥</span>${esc(scopeLabel())}还没有群聊<br>给多位收件人群发邮件即可自动创建</div>`}
+    <button class="btn primary block" data-action="newGroup">＋ 发起群发</button></div>`;
+};
+/* ---------- 标签 ---------- */
+VIEWS.tags=()=>{
+  const tags={};scopedContacts().forEach(c=>{(tags[c.tag||"未分组"]=tags[c.tag||"未分组"]||[]).push(c)});
+  const starred=scopedContacts().filter(c=>c.star);
+  return `${navbar("标签",{sub:scopeLabel()})}<div class="scroll">
+    ${starred.length?`<div class="sec-label">★ 星标朋友 (${starred.length})</div><div class="group-cells" style="margin-top:0">${starred.map(c=>`
+      <div class="cell" data-action="openContact" data-id="${c.id}">${avatarHTML(c,38)}<div class="cbody"><div class="ctitle">${esc(c.name)} ${tagsHTML(accountsOf(c))}</div><div class="csub">${esc(c.email)}</div></div></div>`).join("")}</div>`:""}
+    ${Object.entries(tags).map(([tag,cs])=>`<div class="sec-label">${esc(tag)} (${cs.length})</div><div class="group-cells" style="margin-top:0">${cs.map(c=>`
+      <div class="cell" data-action="openContact" data-id="${c.id}">${avatarHTML(c,38)}<div class="cbody"><div class="ctitle">${esc(c.name)} ${tagsHTML(accountsOf(c))}</div><div class="csub">${esc(c.email)}</div></div></div>`).join("")}</div>`).join("")}
+  </div>`;
+};
+/* ---------- RSS ---------- */
+VIEWS.rss=()=>`${navbar("RSS 订阅",{right:`<button class="navbtn green" data-action="rssAdd">订阅</button>`,sub:scopeLabel()+" · 订阅邮件"})}
+  <div class="scroll">${scopedFeeds().map(f=>{
+    const un=f.articles.filter(a=>!a.read).length;
+    return `<div class="cell" data-action="openFeed" data-id="${f.id}"><div class="cicon" style="background:${f.color};font-size:15px;font-weight:800">${esc(f.icon)}</div>
+    <div class="cbody"><div class="ctitle">${esc(f.name)} ${tagsHTML([f.account])}</div><div class="csub">${esc(f.desc)} · ${f.articles.length} 篇文章</div></div>
+    ${un?`<span class="badge">${un}</span>`:""}<span class="arrow">›</span></div>`}).join("")||`<div class="empty"><span class="big">📡</span>${esc(scopeLabel())}暂无订阅源<br>点右上角「订阅」添加一个</div>`}
+  <div style="margin:16px;padding:14px;border-radius:12px;background:var(--surface);font-size:12px;color:var(--ink-3);line-height:1.9">📡 订阅源以「摘要邮件」的形式投递到对应邮箱，阅读文章会自动标记对应邮件为已读；新订阅归入当前邮箱（${esc(scopeLabel())}）。</div></div>`;
+VIEWS.feed=({id})=>{
+  const f=state.feeds.find(x=>x.id===id);if(!f)return "";
+  const fa=state.accounts.find(a=>a.id===f.account);
+  return `${navbar(f.name,{sub:`${f.desc} · ${fa?acctLabel(fa)+" 邮箱":""}`})}<div class="scroll">${f.articles.map(a=>`
+    <div class="feed-item" data-action="openArticle" data-fid="${f.id}" data-aid="${a.id}">
+      <h4>${a.read?"":`<span class="unread-dot"></span>`}<span>${esc(a.title)}</span></h4>
+      <p>${esc(a.summary)}</p><div class="meta">${fmtList(now()-a.time)} · ${a.read?"已读":"未读"}</div>
+    </div>`).join("")}</div>`;
+};
+VIEWS.article=({fid,aid})=>{
+  const f=state.feeds.find(x=>x.id===fid),a=f?.articles.find(x=>x.id===aid);if(!a)return "";
+  return `${navbar(f.name,{right:`<button class="navbtn green" data-action="back">读完</button>`})}
+  <div class="scroll"><div class="article"><h2>${esc(a.title)}</h2>
+    <div class="meta">${esc(f.name)} · ${fmtFull(now()-a.time)} · 约 ${Math.ceil(a.body.join("").length/400)} 分钟读完</div>
+    ${a.body.map(p=>`<p>${esc(p)}</p>`).join("")}
+    <div style="margin-top:22px;padding:14px;border-radius:12px;background:var(--surface-2);font-size:12px;color:var(--ink-3);line-height:1.8">📬 本文投递自订阅邮件《${esc(a.title)}》，已自动标记为已读。</div>
+  </div></div>`;
+};
+/* ---------- 广告 ---------- */
+VIEWS.ads=()=>{
+  const list=scopedAds().filter(a=>!state.dismissedAds.includes(a.id));
+  return `${navbar("广告",{sub:"赞助商邮件 · "+scopeLabel()})}<div class="scroll">
+  ${list.length?list.map(a=>`
+    <div class="ad-card"><div class="ad-cover" style="background:${a.grad}"><span class="adtag">广告</span><span class="adbrand">${esc(a.brand)}</span></div>
+    <div class="ad-body"><h4>${esc(a.title)} ${tagsHTML([a.account])}</h4><p>${esc(a.desc)}</p>
+    <div class="ad-acts"><button class="btn primary" data-action="adDetail" data-id="${a.id}">${esc(a.cta)}</button>
+    <button class="btn ghost" data-action="adDismiss" data-id="${a.id}">不感兴趣</button></div></div></div>`).join(""):`<div class="empty"><span class="big">🕊️</span>${state.filter==="all"?"广告都被你划走了":esc(scopeLabel())+"暂无广告"}<br>世界清净了</div>`}
+  <div style="height:14px"></div></div>`;
+};
+/* ---------- 游戏 ---------- */
+VIEWS.games=()=>{
+  const bm=state.bestMem[state.filter],br=state.bestReact[state.filter];
+  return `${navbar("游戏",{sub:scopeLabel()+" · 附件里的小世界"})}
+  <div class="scroll">
+    <div class="game-card" style="background:linear-gradient(135deg,#0A8F5B,#0EA5A5)" data-action="startMemory"><span class="gemoji">📮</span>
+      <h4>邮票翻翻乐</h4><p>16 张盖着邮戳的卡片，翻开找出 8 对相同的邮票。考验记忆力的时候到了。</p><span class="gplay">${bm?`本邮箱最佳 ${bm.moves} 次 · ${bm.time} →`:"开始游戏 →"}</span></div>
+    <div class="game-card" style="background:linear-gradient(135deg,#4C7DFF,#8B5CF6)" data-action="push" data-view="reaction"><span class="gemoji">⚡</span>
+      <h4>眼疾手快</h4><p>屏幕变绿的一瞬间立刻点击！测测你的反应速度，和邮件投递比一比谁更快。</p><span class="gplay">${br!=null?`本邮箱最佳 ${br} ms →`:"开始挑战 →"}</span></div>
+    <div style="margin:6px 16px 20px;font-size:12px;color:var(--ink-3);line-height:1.9">🎮 成绩按邮箱分别保存在本机（当前：${esc(scopeLabel())}），切换邮箱即切换纪录，随时可以重开一局。</div>
+  </div>`;
+};
+VIEWS.memory=()=>{
+  if(!mem.cards.length)initMemory();
+  return `${navbar("邮票翻翻乐",{right:`<button class="navbtn green" data-action="startMemory">重开</button>`})}
+  <div class="game-hud"><div class="hitem"><div class="hval" id="mem-moves">${mem.moves}</div><div class="hlab">翻牌次数</div></div>
+  <div class="hitem"><div class="hval" id="mem-pairs">${mem.matched}/8</div><div class="hlab">已配对</div></div>
+  <div class="hitem"><div class="hval" id="mem-time">${mem.won?mem.finalTime:Math.floor((now()-mem.start)/1000)+"s"}</div><div class="hlab">用时</div></div></div>
+  <div class="scroll">
+  ${mem.won?`<div class="win-banner"><h3>🎉 全部配对成功！</h3><p>${mem.moves} 次翻牌 · 用时 ${mem.finalTime} —— 这速度，堪比邮件秒回。</p><p style="font-size:12px;opacity:.9">${esc(scopeLabel())}最佳：${state.bestMem[state.filter]?state.bestMem[state.filter].moves+" 次 · "+state.bestMem[state.filter].time:"—"}</p></div>`:""}
+  <div class="mem-board">${mem.cards.map((c,i)=>`
+    <div class="mem-card ${c.flipped||c.matched?"flipped":""} ${c.matched?"matched":""}" data-action="flipCard" data-i="${i}">
+      <div class="mem-face mem-back">📮</div><div class="mem-face mem-front">${c.emoji}</div>
+    </div>`).join("")}</div>
+  <div style="text-align:center;font-size:12px;color:var(--ink-3);padding:0 16px 20px">点击卡片翻开，找出所有相同的邮票对。</div></div>`;
+};
+VIEWS.reaction=()=>{
+  react.best=state.bestReact[state.filter]??null;
+  const txt={idle:"点击任意处开始<br><span style='font-size:13px;font-weight:400;opacity:.85'>变绿后立刻点击！</span>",
+    wait:"等待绿色…<br><span style='font-size:13px;font-weight:400;opacity:.85'>别急，还没到时候</span>",
+    go:"点！！！",
+    result:`${react.ms} ms<br><span style='font-size:13px;font-weight:400;opacity:.9'>${reactComment(react.ms)}<br>点击再来一次</span>`,
+    early:"太早啦！<br><span style='font-size:13px;font-weight:400;opacity:.85'>还没变绿就点了，点击重试</span>"}[react.phase];
+  return `${navbar("眼疾手快",{sub:(react.best!=null?`最佳纪录 ${react.best} ms · `:"")+scopeLabel()})}
+  <div class="scroll"><div class="react-zone ${react.phase}" data-action="reactTap">${txt}</div>
+  <div style="margin:0 16px;padding:14px;border-radius:12px;background:var(--surface);font-size:12.5px;color:var(--ink-2);line-height:2">
+  ⚡ 参考：普通人约 250ms，电竞选手约 180ms。<br>📮 邮信邮件投递平均耗时：1.2 秒——你比服务器快多了。</div></div>`;
+};
+function reactComment(ms){return ms<180?"职业级手速！":ms<250?"相当敏捷！":ms<350?"正常发挥～":"刚才是不是走神了？"}
+/* ---------- 小程序 ---------- */
+VIEWS.minis=()=>`${navbar("小程序",{sub:"用完即走 · 待办按邮箱"})}
+  <div class="scroll"><div class="mini-grid">
+    <div class="mini-item" data-action="push" data-view="todo"><div class="micon" style="background:linear-gradient(135deg,var(--green-2),var(--green-deep))">✓</div><div class="mname">邮件待办</div><div class="mdesc">把邮件变成任务 · 按邮箱</div></div>
+    <div class="mini-item" data-action="push" data-view="fx"><div class="micon" style="background:linear-gradient(135deg,#4C7DFF,#2C5FD9)">¥</div><div class="mname">汇率换算</div><div class="mdesc">海淘附件必备 · 通用</div></div>
+    <div class="mini-item" data-action="push" data-view="weather"><div class="micon" style="background:linear-gradient(135deg,#FFB020,#FF8A3D)">☀</div><div class="mname">今日天气</div><div class="mdesc">决定要不要徒步 · 通用</div></div>
+  </div>
+  <div class="sec-label">最近使用</div>
+  <div class="group-cells" style="margin-top:0">
+    <div class="cell" data-action="push" data-view="todo"><div class="cicon" style="background:var(--green-soft);color:var(--green-deep)">✓</div><div class="cbody"><div class="ctitle">邮件待办</div><div class="csub">${scopedTodos().filter(t=>!t.done).length} 项未完成 · ${esc(scopeLabel())}</div></div><span class="arrow">›</span></div>
+  </div></div>`;
+VIEWS.todo=()=>{
+  const list=scopedTodos(),left=list.filter(t=>!t.done).length;
+  return `${navbar("邮件待办",{sub:`${left} 项未完成 · ${scopeLabel()}`})}
+  <div class="todo-add"><input id="todo-input" placeholder="添加待办，回车确认" data-keydown="todoAdd"><button class="btn primary" style="padding:9px 16px;font-size:14px" data-action="todoAddBtn">添加</button></div>
+  <div class="scroll">${list.length?list.map(t=>`
+    <div class="todo-item ${t.done?"done":""}"><button class="todo-check" data-action="todoToggle" data-id="${t.id}">${t.done?"✓":""}</button>
+    <span class="ttext">${esc(t.text)}${state.filter==="all"?" "+tagsHTML([t.account]):""}</span><button class="tdel" data-action="todoDel" data-id="${t.id}">🗑</button></div>`).join(""):`<div class="empty"><span class="big">🌿</span>${state.filter==="all"?"全部完成，去喝杯咖啡吧":esc(scopeLabel())+"的待办都完成了"}<br>在上方添加一条新待办</div>`}</div>`;
+};
+VIEWS.fx=()=>{
+  const rates={USD:7.12,EUR:7.78,JPY:0.047,GBP:9.05,HKD:0.91};
+  const cur=state.fxSel||"USD",amt=state.fxAmt??100;
+  return `${navbar("汇率换算",{sub:"小程序 · 演示汇率 · 全邮箱通用"})}
+  <div class="scroll">
+  <div class="form-block"><div class="form-row"><label>金额</label><input class="field" type="number" id="fx-amt" value="${amt}" data-input="fxAmt" min="0"></div>
+  <div class="form-row"><label>币种</label><select class="field" id="fx-cur" data-input="fxCur" style="flex:1">${Object.keys(rates).map(k=>`<option value="${k}" ${k===cur?"selected":""}>${k} ${ {USD:"美元",EUR:"欧元",JPY:"日元",GBP:"英镑",HKD:"港币"}[k]}</option>`).join("")}</select></div></div>
+  <div class="fx-result"><div class="fv" id="fx-val">¥ ${(amt*rates[cur]).toFixed(2)}</div><div class="fl" id="fx-lab">${amt} ${cur} ≈ 人民币（1 ${cur} = ${rates[cur]} CNY）</div></div>
+  <div class="sec-label">参考汇率</div>
+  <div class="fx-table">${Object.entries(rates).map(([k,v])=>`<div class="fx-row"><span>1 ${k}</span><span class="r">¥ ${v.toFixed(v<1?3:2)}</span></div>`).join("")}</div>
+  <div style="height:16px"></div></div>`;
+};
+VIEWS.weather=()=>`${navbar("今日天气",{sub:"小程序 · 演示数据 · 全邮箱通用"})}
+  <div class="scroll">
+  <div class="wx-hero"><div class="wcity">📍 杭州 · 西湖区</div><div class="wtemp">18°</div><div class="wdesc">晴转多云 · 西北风 3 级 · 湿度 46% · 适合徒步与寄信</div></div>
+  <div class="wx-days">${[["今天","☀️","12~19°"],["明天","⛅","11~18°"],["周三","🌤️","10~17°"],["周四","🌧️","9~14°"],["周五","☀️","8~16°"]].map(([d,i,t])=>`<div class="wx-day"><div class="d">${d}</div><div class="i">${i}</div><div class="t">${t}</div></div>`).join("")}</div>
+  <div style="margin:0 16px;padding:14px;border-radius:12px;background:var(--amber-soft);font-size:12.5px;color:var(--amber-deep);line-height:1.9">🥾 周六晴，12~19°——西径山徒步的好天气，记得给徒步群发封确认邮件。</div>
+  </div>`;
+/* ---------- 我 ---------- */
+VIEWS.profile=()=>{
+  const m=state.me;
+  return `${navbar("个人资料",{right:`<button class="navbtn green" data-action="push" data-view="editProfile">编辑</button>`})}
+  <div class="scroll">
+  <div style="text-align:center;padding:30px 0 22px;background:var(--surface);border-bottom:.5px solid var(--line)">
+    <div class="avatar" style="width:84px;height:84px;font-size:40px;margin:0 auto 14px;background:linear-gradient(140deg,${m.avatarColor},color-mix(in srgb,${m.avatarColor} 60%, #000))">${m.avatarEmoji}</div>
+    <div style="font-size:21px;font-weight:700">${esc(m.name)}</div>
+    <div style="font-size:12.5px;color:var(--ink-3);margin-top:6px">邮信号：${esc(m.mailId)}</div></div>
+  <div class="form-block">
+    <div class="form-row"><label>个性签名</label><span style="flex:1;font-size:14px;color:var(--ink-2)">${esc(m.signature)}</span></div>
+    <div class="form-row"><label>主邮箱</label><span style="flex:1;font-size:14px;color:var(--ink-2)">${esc(state.accounts.find(a=>a.primary)?.email||"—")}</span></div>
+    <div class="form-row"><label>往来邮件</label><span style="flex:1;font-size:14px;color:var(--ink-2)">${state.threads.reduce((s,t)=>s+t.messages.length,0)} 封</span></div>
+    <div class="form-row"><label>联系人</label><span style="flex:1;font-size:14px;color:var(--ink-2)">${savedContacts().length} 位</span></div>
+  </div></div>`;
+};
+VIEWS.editProfile=()=>{
+  const m=state.me;
+  const emojis=["📮","✉️","📯","🕊️","🌿","🏔️","📷","☕","🦊","🐳"];
+  return `${navbar("编辑资料",{right:`<button class="navbtn green" data-action="saveProfile">保存</button>`})}
+  <div class="scroll">
+  <div class="form-block">
+    <div class="form-row"><label>昵称</label><input class="field" id="ep-name" value="${esc(m.name)}" maxlength="12"></div>
+    <div class="form-row"><label>个性签名</label><input class="field" id="ep-sig" value="${esc(m.signature)}" maxlength="40"></div>
+  </div>
+  <div class="sec-label">头像底色</div>
+  <div class="form-block"><div class="swatch-row" id="ep-colors">${AV_COLORS.map(c=>`<div class="swatch ${c===m.avatarColor?"sel":""}" style="background:${c}" data-action="pickColor" data-color="${c}"></div>`).join("")}</div></div>
+  <div class="sec-label">头像图案</div>
+  <div class="form-block"><div class="swatch-row" id="ep-emojis">${emojis.map(e=>`<div class="swatch ${e===m.avatarEmoji?"sel":""}" style="background:var(--surface-2);border-color:${e===m.avatarEmoji?"var(--ink)":"transparent"}" data-action="pickEmoji" data-emoji="${e}">${e}</div>`).join("")}</div></div>
+  </div>`;
+};
+VIEWS.accounts=()=>`${navbar("绑定邮箱",{right:`<button class="navbtn" data-action="push" data-view="addAccount" aria-label="添加邮箱">${IC.plus}</button>`})}
+  <div class="scroll">
+  ${state.accounts.map(a=>{
+    const ts=state.threads.filter(t=>t.account===a.id);
+    const un=ts.reduce((s,t)=>s+(t.muted?0:t.unread),0);
+    return `<div class="acct-item"><div class="aicon" style="background:${a.color}">${esc(a.provider[0])}</div>
+    <div class="abody"><div class="aemail">${esc(a.email)}</div><div class="aprov">${esc(a.provider)} · ${ts.length} 个会话${un?` · <span style="color:var(--red);font-weight:700">${un} 未读</span>`:""}</div></div>
+    ${a.primary?`<span class="primary-tag">主账号</span>`:`<div class="aacts"><button data-action="setPrimary" data-id="${a.id}">设为主账号</button></div>`}
+    <div class="aacts"><button data-action="setScope" data-id="${a.id}">查看</button><button class="del" data-action="delAccount" data-id="${a.id}">解绑</button></div></div>`}).join("")}
+  <button class="btn primary block" data-action="push" data-view="addAccount">＋ 绑定新邮箱</button>
+  <div style="margin:0 16px;font-size:12px;color:var(--ink-3);line-height:1.9">📧 绑定的邮箱都会汇入同一个「邮件」列表；点顶部标题下拉切换邮箱后，邮件 / 通讯录 / 发现同步过滤；主账号用于默认发件。演示原型不连接真实邮箱。</div>
+  </div>`;
+VIEWS.addAccount=()=>`${navbar("绑定新邮箱")}
+  <div class="scroll">
+  <div class="form-block">
+    <div class="form-row"><label>邮箱地址</label><input class="field" id="aa-email" placeholder="name@example.com" type="email"></div>
+    <div class="form-row"><label>授权码</label><input class="field" id="aa-code" placeholder="演示：任意 4 位以上字符" type="password"></div>
+  </div>
+  <div style="margin:0 16px 8px;font-size:12px;color:var(--ink-3);line-height:1.9">支持网易 / QQ / Gmail / Outlook / 企业邮箱，将按域名自动识别服务商。</div>
+  <button class="btn primary block" data-action="bindAccount">绑定</button>
+  </div>`;
+VIEWS.settings=()=>{
+  const s=state.settings;
+  return `${navbar("设置")}<div class="scroll">
+  <div class="sec-label">新邮件</div>
+  <div class="form-block">
+    <div class="form-row"><label>接收通知</label><span style="flex:1"></span><button class="switch ${s.notify?"on":""}" data-action="toggleSetting" data-key="notify" aria-label="通知"></button></div>
+    <div class="form-row"><label>提示音</label><span style="flex:1"></span><button class="switch ${s.sound?"on":""}" data-action="toggleSetting" data-key="sound" aria-label="提示音"></button></div>
+  </div>
+  <div class="sec-label">显示</div>
+  <div class="form-block">
+    <div class="form-row"><label>深色模式</label><span style="flex:1"></span><button class="switch ${s.dark?"on":""}" data-action="toggleSetting" data-key="dark" aria-label="深色模式"></button></div>
+    <div class="slider-row"><label style="font-size:14px;color:var(--ink-2);width:76px;flex:none">聊天字号</label>
+      <input type="range" min="0" max="4" step="1" value="${s.font}" data-input="fontScale" aria-label="字号">
+      <span class="sv" id="font-val">${["小","标准","大","特大","超大"][s.font]}</span></div>
+    <div style="padding:0 0 12px"><div class="msg" style="margin:0;pointer-events:none"><div class="mbubble" style="background:var(--surface);cursor:default"><div class="msubject">字号预览</div><div class="mbody" style="-webkit-line-clamp:2">每一封邮件，都是一条消息。</div></div></div></div>
+  </div>
+  <div class="sec-label">邮件</div>
+  <div class="form-block">
+    <div class="cell" style="border:none;padding:13px 0" data-action="push" data-view="signature"><div class="cbody"><div class="ctitle" style="font-size:14.5px">邮件签名</div><div class="csub">${esc(state.me.signature)}</div></div><span class="arrow">›</span></div>
+  </div>
+  <div class="sec-label">数据</div>
+  <div class="form-block">
+    <div class="form-row"><label>本地占用</label><span style="flex:1;text-align:right;font-size:13.5px;color:var(--ink-2)" id="storage-size">${(JSON.stringify(state).length/1024).toFixed(1)} KB</span></div>
+    <div class="cell" style="border:none;padding:13px 0" data-action="exportData"><div class="cbody"><div class="ctitle" style="font-size:14.5px">导出演示数据</div><div class="csub">下载当前状态的 JSON 快照</div></div><span class="arrow">›</span></div>
+  </div>
+  <button class="btn danger block" data-action="logout">退出登录</button>
+  <div style="height:20px"></div></div>`;
+};
+VIEWS.signature=()=>`${navbar("邮件签名",{right:`<button class="navbtn green" data-action="saveSignature">保存</button>`})}
+  <div class="scroll"><div class="form-block"><div class="form-row" style="align-items:flex-start"><label style="padding-top:6px">签名内容</label>
+  <textarea class="field" id="sig-input" rows="4" style="resize:none;line-height:1.8" maxlength="80">${esc(state.me.signature)}</textarea></div></div>
+  <div style="margin:0 16px;font-size:12px;color:var(--ink-3);line-height:1.9">签名会展示在个人资料页，并发件时附在正文末尾（演示）。</div></div>`;
+VIEWS.about=()=>`${navbar("关于邮信")}
+  <div class="scroll"><div style="text-align:center;padding:34px 0 20px">
+    <div class="avatar" style="width:76px;height:76px;font-size:36px;margin:0 auto 14px;background:linear-gradient(140deg,var(--green-2),var(--green-deep))">📮</div>
+    <div style="font-size:20px;font-weight:800">邮信 MailMessage</div>
+    <div style="font-size:12px;color:var(--ink-3);margin-top:6px">版本 1.0.0 · 交互原型</div></div>
+  <div class="article" style="background:none">
+    <p>邮信是一个「以邮件为消息」的微信：每封邮件是一条聊天气泡，群发邮件自动成为群聊；发现页收纳 RSS 订阅、广告、游戏与小程序；「我」管理个人资料、绑定邮箱与设置。</p>
+    <p>本原型使用纯 HTML / CSS / JavaScript 与本地模拟数据实现，不连接真实邮件服务。所有操作即时生效并保存在浏览器本地，可在设置中导出或退出重置。</p>
+  </div></div>`;
+/* ================= 弹层 ================= */
+function toast(msg,undoFn){
+  const root=$("#toast-root"),el=document.createElement("div");
+  el.className="toast";el.innerHTML=`<span>${msg}</span>${undoFn?`<button class="undo">撤销</button>`:""}`;
+  root.appendChild(el);
+  let done=false;
+  const kill=()=>{if(done)return;done=true;el.classList.add("out");setTimeout(()=>el.remove(),260)};
+  if(undoFn)el.querySelector(".undo").onclick=()=>{undoFn();kill()};
+  setTimeout(kill,undoFn?5000:2400);
+}
+let modalOk=null;
+function dialog({title,text="",input=null,okText="确定",danger=false,onOk}){
+  modalOk=onOk;
+  $("#modal-root").innerHTML=`<div class="scrim" data-action="modalScrim"><div class="dialog">
+    <div class="dcontent"><h3>${esc(title)}</h3>${text?`<p>${esc(text)}</p>`:""}
+    ${input!=null?`<input id="dlg-input" value="${esc(input)}" placeholder="${esc(input)}">`:""}</div>
+    <div class="dacts"><button data-action="modalCancel">取消</button><button class="${danger?"danger":"ok"}" data-action="modalOk">${esc(okText)}</button></div>
+  </div></div>`;
+  const i=$("#dlg-input");if(i){i.focus();i.select()}
+}
+function closeModal(){$("#modal-root").innerHTML="";modalOk=null}
+function sheet(title,items){
+  $("#sheet-root").innerHTML=`<div class="sheet-wrap"><div class="scrim" style="align-items:flex-end" data-action="closeSheet"></div>
+  <div class="sheet" style="position:relative;z-index:2">${title?`<div class="stitle">${esc(title)}</div>`:""}
+  ${items.map((it,i)=>`<button class="${it.danger?"danger":""}" data-action="sheetItem" data-i="${i}">${esc(it.label)}</button>`).join("")}
+  <button class="cancel" data-action="closeSheet">取消</button></div></div>`;
+  sheetItems=items;
+}
+let sheetItems=[];
+function closeSheet(){$("#sheet-root").innerHTML="";sheetItems=[]}
+function mailDetail(tid,mid){
+  const t=thread(tid),m=t?.messages.find(x=>x.id===mid);if(!m)return;
+  const macct=state.accounts.find(a=>a.id===(m.account||t.account))||primaryAcct();
+  const fromName=m.from==="me"?state.me.name:(contact(m.from)?.name||"?");
+  const fromEmail=m.from==="me"?macct.email:contact(m.from)?.email||"";
+  const toList=t.type==="single"?(m.from==="me"?[contact(t.peer)]:[{name:state.me.name,email:macct.email}]):t.members.map(id=>contact(id)).filter(Boolean);
+  $("#modal-root").innerHTML=`<div class="scrim" data-action="modalScrim"><div class="mail-detail">
+    <div class="mdhead"><div class="mdsubject">${esc(m.subject)}</div>
+      <div class="mdrow"><span class="k">发件人</span><span class="v">${esc(fromName)} &lt;${esc(fromEmail)}&gt;</span></div>
+      <div class="mdrow"><span class="k">收件人</span><span class="v">${toList.map(c=>esc(c.name)).join("、")}${t.type==="group"?`（${toList.length} 人群发）`:""}</span></div>
+      <div class="mdrow"><span class="k">${m.from==="me"?"发件邮箱":"收件邮箱"}</span><span class="v"><span class="src-tag" style="background:${macct.color};vertical-align:1px">${esc(acctLabel(macct))}</span> ${esc(macct.email)}</span></div>
+      <div class="mdrow"><span class="k">时间</span><span class="v">${fmtFull(m.ts)}</span></div></div>
+    <div class="mdbody">${esc(m.body)}${m.from==="me"?`\n\n——\n${esc(state.me.signature)}`:""}</div>
+    ${m.attachments.length?`<div class="mdattach">${m.attachments.map(a=>`<div class="mattach" style="background:var(--amber-soft);color:var(--amber-deep)">📎<span class="aname">${esc(a.name)}</span><span style="opacity:.7">${esc(a.size)}</span></div>`).join("")}</div>`:""}
+    <div class="mdfoot"><button class="btn ghost" data-action="closeModal">关闭</button><button class="btn primary" data-action="replyFromDetail" data-id="${t.id}">回复</button></div>
+  </div></div>`;
+}
+/* ================= 业务逻辑 ================= */
+function openChat(id){
+  const t=thread(id);if(!t)return;
+  t.unread=0;save();
+  push("chat",{id});
+}
+function findOrCreateThread(ids,account){
+  const sorted=[...ids].sort();
+  if(sorted.length===1){
+    let t=state.threads.find(x=>x.type==="single"&&x.peer===sorted[0]);
+    if(!t){t={id:uid(),type:"single",peer:sorted[0],pinned:false,muted:false,unread:0,draft:"",account:account||primaryAcct().id,messages:[]};state.threads.unshift(t)}
+    return t;
+  }
+  let t=state.threads.find(x=>x.type==="group"&&x.members.length===sorted.length&&[...x.members].sort().join()===sorted.join());
+  if(!t){
+    t={id:uid(),type:"group",name:"",members:sorted,pinned:false,muted:false,unread:0,draft:"",account:account||primaryAcct().id,messages:[]};
+    state.threads.unshift(t);
+  }
+  return t;
+}
+const REPLIES=[
+  "收到！我看完正文了，细节稍后回你一封长信。",
+  "好嘞，就按你说的办。附件我存下来了。",
+  "哈哈哈这封邮件我读了三遍，太有意思了。",
+  "明白，我这边没问题，随时可以推进。",
+  "稍等，我确认一下日程再回复你，今天内给准信。",
+  "收到收到～另外下次群发记得把我也拉上！"
+];
+function simulateReply(t,delay){
+  clearTimeout(replyTimer);clearTimeout(typingTimer);
+  const pool=threadMembers(t).filter(id=>contact(id));
+  if(!pool.length)return;
+  const who=pool[Math.floor(Math.random()*pool.length)];
+  typingTimer=setTimeout(()=>{typingThread=t.id;if(topView().name==="chat"&&topView().params.id===t.id)renderApp(false)},Math.max(0,delay-1400));
+  replyTimer=setTimeout(()=>{
+    typingThread=null;
+    const last=lastMsg(t);
+    const subj=last?last.subject.replace(/^(Re:\s*)+/i,""):"(无主题)";
+    t.messages.push({id:uid(),from:who,subject:"Re: "+subj,body:REPLIES[Math.floor(Math.random()*REPLIES.length)],ts:now(),attachments:[],account:t.account});
+    if(!(topView().name==="chat"&&topView().params.id===t.id)){t.unread++;if(state.settings.notify)toast(`📬 ${contact(who).name} 回信了（${acctLabel(acctOf(t))} 邮箱）：Re: ${subj}`)}
+    beep("recv");save();
+    if(topView().name==="chat"&&topView().params.id===t.id)renderApp(false);
+    else if(topView().name==="main")renderApp(false);
+  },delay);
+}
+function sendMail(){
+  const sendAcct=composeAcct();
+  const pi=$("#rcpt-input");
+  if(pi&&pi.value.trim()){
+    const id=commitRcpt(pi.value,sendAcct.id);
+    if(!id)return;
+    if(!draft.to.includes(id))draft.to.push(id);
+    pi.value="";
+  }
+  if(!draft.to.length){toast("请先填写收件邮箱地址");return}
+  const subject=draft.subject.trim()||"(无主题)";
+  const body=(draft.body.trim()||"（空正文）")+"\n\n——\n"+state.me.signature;
+  const t=findOrCreateThread(draft.to,sendAcct.id);
+  const isNewGroup=t.type==="group"&&!t.name&&!t.messages.length;
+  t.messages.push({id:uid(),from:"me",subject,body,ts:now(),attachments:[...draft.attachments],account:sendAcct.id});
+  t.draft="";t.unread=0;
+  const wasGroup=t.type==="group";
+  const strangerN=threadMembers(t).map(contact).filter(c=>c&&!c.saved).length;
+  draft={to:[],cc:[],subject:"",body:"",attachments:[],account:null};
+  save();beep("send");
+  stack=[{name:"main",params:{tab:"chats"}},{name:"chat",params:{id:t.id}}];
+  renderApp(true);
+  toast(wasGroup?(isNewGroup?`已创建群发会话（${t.members.length} 人群聊）`:"已发送到群聊"):`邮件已发送 ✉️（${acctLabel(sendAcct)} 邮箱）`);
+  if(strangerN)setTimeout(()=>toast(`📭 ${strangerN} 个地址未存通讯录，可在会话顶部一键存入`),1200);
+  simulateReply(t,2600+Math.random()*1800);
+}
+function sendReply(id){
+  const t=thread(id);if(!t)return;
+  const ta=$("#reply-input"),body=ta.value.trim();
+  if(!body){toast("写点什么再发送吧");ta.focus();return}
+  const subject=($("#reply-subject").value.trim()||"Re: (无主题)");
+  t.messages.push({id:uid(),from:"me",subject,body:body+"\n\n——\n"+state.me.signature,ts:now(),attachments:[],account:t.account});
+  t.draft="";
+  save();beep("send");renderApp(false);
+  simulateReply(t,2800+Math.random()*2000);
+}
+function initMemory(){
+  const emojis=["📮","✉️","📯","🏤","📦","🕊️","📬","🖋️"];
+  const deck=[...emojis,...emojis].map(e=>({emoji:e,flipped:false,matched:false}));
+  for(let i=deck.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[deck[i],deck[j]]=[deck[j],deck[i]]}
+  mem={cards:deck,first:null,lock:false,moves:0,matched:0,start:now(),won:false,finalTime:""};
+}
+function flipCard(i){
+  const c=mem.cards[i];
+  if(mem.lock||c.flipped||c.matched||mem.won)return;
+  c.flipped=true;beep("tap");
+  if(mem.first==null){mem.first=i;renderApp(false);return}
+  mem.moves++;
+  const a=mem.cards[mem.first],b=c;
+  if(a.emoji===b.emoji){
+    a.matched=b.matched=true;mem.matched++;mem.first=null;beep("match");
+    if(mem.matched===8){
+      mem.won=true;mem.finalTime=Math.floor((now()-mem.start)/1000)+"s";clearInterval(gameTimer);
+      const k=state.filter,prev=state.bestMem[k];
+      if(!prev||mem.moves<prev.moves||(mem.moves===prev.moves&&parseInt(mem.finalTime)<parseInt(prev.time)))state.bestMem[k]={moves:mem.moves,time:mem.finalTime};
+      save();
+    }
+    renderApp(false);
+  }else{
+    mem.lock=true;renderApp(false);
+    setTimeout(()=>{a.flipped=b.flipped=false;mem.first=null;mem.lock=false;if(topView().name==="memory")renderApp(false)},750);
+  }
+}
+function reactTap(){
+  clearTimeout(reactTimeout);
+  if(react.phase==="idle"||react.phase==="result"||react.phase==="early"){
+    react.phase="wait";renderApp(false);
+    reactTimeout=setTimeout(()=>{react.phase="go";reactStart=now();beep("tap");if(topView().name==="reaction")renderApp(false)},1200+Math.random()*2300);
+  }else if(react.phase==="wait"){
+    react.phase="early";renderApp(false);
+  }else if(react.phase==="go"){
+    react.ms=now()-reactStart;
+    const k=state.filter,prev=state.bestReact[k];
+    state.bestReact[k]=prev==null?react.ms:Math.min(prev,react.ms);
+    react.best=state.bestReact[k];save();
+    react.phase="result";beep("match");renderApp(false);
+  }
+}
+function detectProvider(email){
+  const d=email.split("@")[1]?.toLowerCase()||"";
+  if(d.includes("qq")||d.includes("foxmail"))return["QQ邮箱","#4C7DFF"];
+  if(d.includes("163")||d.includes("126")||d.includes("yeah"))return["网易邮箱","#D9534F"];
+  if(d.includes("gmail"))return["Gmail","#0EA5A5"];
+  if(d.includes("outlook")||d.includes("hotmail")||d.includes("live"))return["Outlook","#2C7BE5"];
+  if(d.includes("139"))return["139邮箱","#5B8C2A"];
+  return["企业邮箱","#8B5CF6"];
+}
+/* ================= 事件分发 ================= */
+const ACTIONS={
+  enter(){state.entered=true;save();stack=[{name:"main",params:{tab:"chats"}}];renderApp(true);incomingScheduled=false;scheduleIncoming()},
+  resetEnter(){state=seed();state.entered=true;save();stack=[{name:"main",params:{tab:"chats"}}];renderApp(true);toast("已重置为初始演示数据");incomingScheduled=false;scheduleIncoming()},
+  back(){closeSheet();pop()},
+  tab(el){goMain(el.dataset.tab)},
+  push(el){const p={};if(el.dataset.id)p.id=el.dataset.id;push(el.dataset.view,p)},
+  openChat(el){openChat(el.dataset.id)},
+  openContact(el){push("contactDetail",{id:el.dataset.id})},
+  plusMenu(){sheet("邮件",[
+    {label:"✉️ 写邮件",fn(){draft={to:[],cc:[],subject:"",body:"",attachments:[],account:null};push("compose")}},
+    {label:"👥 发起群发（多选收件人）",fn(){pickerMode="newGroup";pickerSel=[];pickerQuery="";push("picker")}},
+    {label:"🔍 搜索邮件",fn(){const i=$("#main-search");if(i)i.focus()}}
+  ])},
+  openPicker(el){
+    pickerMode=el.dataset.mode;pickerThreadId=el.dataset.id||null;pickerQuery="";
+    pickerSel=pickerMode==="to"?[...draft.to]:pickerMode==="cc"?[...draft.cc]:[];
+    push("picker");
+  },
+  togglePick(el){
+    const id=el.dataset.id;
+    pickerSel=pickerSel.includes(id)?pickerSel.filter(x=>x!==id):[...pickerSel,id];
+    const list=$("#picker-list");
+    renderApp(false);
+  },
+  pickerDone(){
+    if(pickerMode==="to"||pickerMode==="cc"){draft[pickerMode]=[...pickerSel];pop()}
+    else if(pickerMode==="newGroup"){
+      if(pickerSel.length<2){toast("群发至少选择 2 位收件人");return}
+      draft={to:[...pickerSel],cc:[],subject:"",body:"",attachments:[],account:null};
+      stack[stack.length-1]={name:"compose",params:{}};renderApp(true);
+    }else if(pickerMode==="addMember"){
+      const t=thread(pickerThreadId);
+      const add=pickerSel.filter(id=>!t.members.includes(id));
+      if(!add.length){toast("没有新成员可添加");return}
+      t.members.push(...add);save();pop();toast(`已添加 ${add.length} 位成员到群聊`);
+    }
+  },
+  rmChip(el){draft[el.dataset.field]=draft[el.dataset.field].filter(x=>x!==el.dataset.id);renderApp(false)},
+  rmAttach(el){draft.attachments.splice(+el.dataset.i,1);renderApp(false)},
+  addAttach(){
+    const pool=[{name:"会议纪要.pdf",size:"236 KB"},{name:"现场照片.zip",size:"3.8 MB"},{name:"报价单.xlsx",size:"54 KB"},{name:"语音留言.mp3",size:"1.2 MB"}];
+    draft.attachments.push(pool[draft.attachments.length%pool.length]);renderApp(false);toast("已添加演示附件");
+  },
+  sendMail(){sendMail()},
+  sendReply(el){sendReply(el.dataset.id)},
+  mailDetail(el){mailDetail(el.dataset.tid,el.dataset.mid)},
+  replyFromDetail(el){closeModal();const id=el.dataset.id;if(topView().name!=="chat"||topView().params.id!==id){stack.push({name:"chat",params:{id}});renderApp(true)}else{$("#reply-input")?.focus()}},
+  closeModal(){closeModal()},
+  modalCancel(){closeModal()},
+  modalScrim(){closeModal()},
+  modalOk(){const i=$("#dlg-input");const fn=modalOk;closeModal();if(fn)fn(i?i.value:undefined)},
+  closeSheet(){closeSheet()},
+  sheetItem(el){const it=sheetItems[+el.dataset.i];closeSheet();if(it?.fn)it.fn()},
+  toggleThread(el){const t=thread(el.dataset.id);t[el.dataset.key]=!t[el.dataset.key];save();renderApp(false);toast(el.dataset.key==="pinned"?(t.pinned?"已置顶":"已取消置顶"):(t.muted?"已开启免打扰":"已关闭免打扰"))},
+  toggleStar(el){const c=contact(el.dataset.id);c.star=!c.star;save();renderApp(false)},
+  saveGroupName(el){const t=thread(el.dataset.id);const v=$("#group-name").value.trim();t.name=v;save();renderApp(false);toast(v?"群聊名称已保存":"已清除群名，将显示成员姓名")},
+  clearChat(el){const t=thread(el.dataset.id);dialog({title:"清空聊天记录？",text:`将删除该会话的 ${t.messages.length} 封邮件，可在提示中撤销。`,okText:"清空",danger:true,onOk(){
+    const backup=[...t.messages];t.messages=[];t.draft="";save();renderApp(false);
+    toast("聊天记录已清空",()=>{t.messages=backup;save();if(topView().name==="chatInfo"||topView().name==="chat")renderApp(false)});
+  }})},
+  delThread(el){const id=el.dataset.id;const t=thread(id);dialog({title:"删除该会话？",text:`「${threadName(t)}」将从列表移除，可撤销。`,okText:"删除",danger:true,onOk(){
+    const idx=state.threads.indexOf(t);state.threads.splice(idx,1);save();
+    stack=[{name:"main",params:{tab:"chats"}}];renderApp(false);
+    toast("会话已删除",()=>{state.threads.splice(Math.min(idx,state.threads.length),0,t);save();if(topView().name==="main")renderApp(false)});
+  }})},
+  threadSheet(id){const t=thread(id);sheet(threadName(t),[
+    {label:t.pinned?"取消置顶":"置顶会话",fn(){t.pinned=!t.pinned;save();renderApp(false)}},
+    {label:t.unread?"标为已读":"标为未读",fn(){t.unread=t.unread?0:1;save();renderApp(false)}},
+    {label:t.muted?"关闭免打扰":"消息免打扰",fn(){t.muted=!t.muted;save();renderApp(false)}},
+    {label:"删除会话",danger:true,fn(){ACTIONS.delThread({dataset:{id}})}}
+  ])},
+  mailTo(el){const c=contact(el.dataset.id);draft={to:[c.id],cc:[],subject:"",body:"",attachments:[],account:null};push("compose")},
+  groupWith(el){pickerMode="newGroup";pickerSel=[el.dataset.id];pickerQuery="";push("picker")},
+  contactMenu(el){const c=contact(el.dataset.id);sheet(c.name,[
+    ...(c.saved?[]:[{label:"📥 存入通讯录",fn(){ACTIONS.saveSender(el)}}]),
+    {label:"设置备注",fn(){dialog({title:"设置备注",input:c.note||"",okText:"保存",onOk(v){c.note=v.trim();save();renderApp(false);toast("备注已保存")}})}},
+    {label:c.star?"取消星标":"设为星标朋友",fn(){c.star=!c.star;save();renderApp(false)}},
+  ])},
+  jumpLetter(el){const target=$("#letter-"+el.dataset.letter);const sc=$("#main-scroll");if(target&&sc)sc.scrollTo({top:target.offsetTop-sc.offsetTop-40,behavior:"smooth"})},
+  openScopeDD(){openScopeDD()},
+  closeDD(){const sr=$("#sheet-root");if(sr.querySelector(".dd-wrap"))sr.innerHTML=""},
+  setScope(el){state.filter=el.dataset.id;save();closeSheet();if(topView().name==="main")renderApp(false);else goMain("chats")},
+  pickSender(el){draft.account=el.dataset.id;renderApp(false)},
+  pickRaw(el){
+    const id=commitRcpt(el.dataset.email,composeAcct().id);
+    if(!id)return;
+    if(!pickerSel.includes(id))pickerSel.push(id);
+    pickerQuery="";renderApp(false);
+  },
+  saveSender(el){
+    const c=contact(el.dataset.id);if(!c)return;
+    dialog({title:"存入通讯录",text:`${c.email} 将存入通讯录，便于查找与分组。`,input:c.name,okText:"存入",onOk(v){
+      c.name=(v||"").trim()||c.name;c.saved=true;save();renderApp(false);beep("match");toast(`已存入通讯录：${c.name}`);
+    }});
+  },
+  ignoreSender(el){
+    const id=el.dataset.id;
+    state.ignored.push(id);save();renderApp(false);
+    toast("已忽略，邮件仍保留在列表",()=>{state.ignored=state.ignored.filter(x=>x!==id);save();if(topView().name==="newFriends")renderApp(false)});
+  },
+  addByEmail(){
+    const v=$("#add-email").value.trim();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)){toast("请输入有效的邮箱地址");return}
+    const ex=state.contacts.find(c=>c.email.toLowerCase()===v.toLowerCase());
+    if(ex){
+      if(ex.saved){toast("该邮箱已在通讯录中");return}
+      ex.saved=true;save();renderApp(false);toast(`已存入通讯录：${ex.name}`);return;
+    }
+    const name=v.split("@")[0];
+    state.contacts.push({id:uid(),name,email:v,color:AV_COLORS[state.contacts.length%AV_COLORS.length],tag:"",star:false,note:"",saved:true,account:(scopeAcct()||primaryAcct()).id});
+    save();renderApp(false);toast(`已存入通讯录：${name}`);
+  },
+  newGroup(){pickerMode="newGroup";pickerSel=[];pickerQuery="";push("picker")},
+  openFeed(el){push("feed",{id:el.dataset.id})},
+  openArticle(el){
+    const f=state.feeds.find(x=>x.id===el.dataset.fid),a=f.articles.find(x=>x.id===el.dataset.aid);
+    a.read=true;save();push("article",{fid:f.id,aid:a.id});
+  },
+  rssAdd(){dialog({title:"订阅新源",input:"https://example.com/feed.xml",okText:"订阅",onOk(v){
+    if(!/^https?:\/\/.+\..+/.test(v||"")){toast("请输入有效的订阅地址");return}
+    const host=v.replace(/^https?:\/\//,"").split("/")[0];
+    state.feeds.push({id:uid(),account:(scopeAcct()||primaryAcct()).id,name:host,icon:host[0].toUpperCase(),color:AV_COLORS[state.feeds.length%AV_COLORS.length],desc:"自定义订阅源",articles:[
+      {id:uid(),title:`欢迎订阅 ${host}`,summary:"这是该订阅源投递的第一封摘要邮件。",time:0,read:false,body:[`你已成功订阅 ${host}。`,`此后该源的更新将以摘要邮件的形式投递到这里，阅读即标记已读。`,`（演示原型：不会真实抓取网络内容。）`]}
+    ]});
+    save();renderApp(false);toast(`已订阅 ${host}（${scopeLabel()}）`);
+  }})},
+  adDetail(el){const a=state.ads.find(x=>x.id===el.dataset.id);dialog({title:a.brand+" · "+a.title,text:a.detail,okText:"知道了",onOk(){}})},
+  adDismiss(el){
+    const id=el.dataset.id;state.dismissedAds.push(id);save();renderApp(false);
+    toast("已减少此类广告",()=>{state.dismissedAds=state.dismissedAds.filter(x=>x!==id);save();if(topView().name==="ads")renderApp(false)});
+  },
+  startMemory(){initMemory();if(topView().name==="memory")renderApp(false);else push("memory")},
+  flipCard(el){flipCard(+el.dataset.i)},
+  reactTap(){reactTap()},
+  todoAddBtn(){
+    const i=$("#todo-input"),v=i.value.trim();if(!v){toast("先写点内容");return}
+    state.todos.unshift({id:uid(),account:(scopeAcct()||primaryAcct()).id,text:v,done:false});save();renderApp(false);toast("已添加待办");
+  },
+  todoToggle(el){const t=state.todos.find(x=>x.id===el.dataset.id);t.done=!t.done;save();renderApp(false)},
+  todoDel(el){
+    const idx=state.todos.findIndex(x=>x.id===el.dataset.id);const [t]=state.todos.splice(idx,1);save();renderApp(false);
+    toast("待办已删除",()=>{state.todos.splice(Math.min(idx,state.todos.length),0,t);save();if(topView().name==="todo")renderApp(false)});
+  },
+  pickColor(el){state.me.avatarColor=el.dataset.color;save();renderApp(false)},
+  pickEmoji(el){state.me.avatarEmoji=el.dataset.emoji;save();renderApp(false)},
+  saveProfile(){
+    const n=$("#ep-name").value.trim();if(!n){toast("昵称不能为空");return}
+    state.me.name=n;state.me.signature=$("#ep-sig").value.trim();save();pop();toast("资料已保存");
+  },
+  setPrimary(el){state.accounts.forEach(a=>a.primary=a.id===el.dataset.id);save();renderApp(false);toast("主账号已切换")},
+  delAccount(el){
+    const a=state.accounts.find(x=>x.id===el.dataset.id);
+    if(state.accounts.length===1){toast("至少保留一个绑定邮箱");return}
+    dialog({title:"解绑邮箱？",text:`${a.email} 将不再接收新邮件（演示），其会话与内容归入主账号。`,okText:"解绑",danger:true,onOk(){
+      const idx=state.accounts.indexOf(a);state.accounts.splice(idx,1);
+      if(a.primary&&state.accounts.length)state.accounts[0].primary=true;
+      const prim=state.accounts.find(x=>x.primary)||state.accounts[0];
+      if(state.filter===a.id)state.filter="all";
+      const moved=[];
+      const fix=o=>{if(o.account===a.id){moved.push([o,o.account]);o.account=prim.id}};
+      state.threads.forEach(t=>{fix(t);t.messages.forEach(fix)});
+      state.contacts.forEach(fix);state.feeds.forEach(fix);state.ads.forEach(fix);state.todos.forEach(fix);
+      save();renderApp(false);
+      toast("已解绑",()=>{state.accounts.splice(Math.min(idx,state.accounts.length),0,a);if(a.primary){state.accounts.forEach(x=>x.primary=false);a.primary=true}moved.forEach(([o,p])=>o.account=p);save();if(topView().name==="accounts"||topView().name==="main")renderApp(false)});
+    }});
+  },
+  bindAccount(){
+    const email=$("#aa-email").value.trim(),code=$("#aa-code").value;
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){toast("请输入有效的邮箱地址");return}
+    if(code.length<4){toast("授权码至少 4 位（演示任意字符）");return}
+    if(state.accounts.some(a=>a.email===email)){toast("该邮箱已绑定");return}
+    const [provider,color]=detectProvider(email);
+    state.accounts.push({id:uid(),email,provider,color,primary:false});
+    save();pop();toast(`已绑定 ${provider}：${email}`);
+  },
+  toggleSetting(el){
+    const k=el.dataset.key;state.settings[k]=!state.settings[k];save();
+    if(k==="dark"){renderApp(false);toast(state.settings.dark?"深色模式已开启":"深色模式已关闭")}
+    else renderApp(false);
+    if(k==="sound"&&state.settings.sound)beep("match");
+  },
+  saveSignature(){state.me.signature=$("#sig-input").value.trim();save();pop();toast("签名已保存")},
+  exportData(){
+    const blob=new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="mailmessage-data.json";a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),2000);toast("已导出 JSON 快照");
+  },
+  logout(){dialog({title:"退出登录？",text:"将清空本机演示数据并回到欢迎页。",okText:"退出",danger:true,onOk(){
+    localStorage.removeItem(KEY);state=seed();stack=[{name:"login"}];renderApp(false);
+  }})},
+};
+/* 长按会话 */
+let lpTimer=null,lpFired=false;
+document.addEventListener("pointerdown",e=>{
+  const el=e.target.closest('[data-longpress="thread"]');
+  if(!el)return;
+  lpFired=false;
+  lpTimer=setTimeout(()=>{lpFired=true;ACTIONS.threadSheet(el.dataset.id)},520);
+});
+["pointerup","pointermove","pointercancel"].forEach(ev=>document.addEventListener(ev,()=>clearTimeout(lpTimer)));
+document.addEventListener("contextmenu",e=>{
+  const el=e.target.closest('[data-longpress="thread"]');
+  if(el){e.preventDefault();ACTIONS.threadSheet(el.dataset.id)}
+});
+document.addEventListener("click",e=>{
+  const el=e.target.closest("[data-action]");
+  if(!el)return;
+  if(lpFired&&el.dataset.longpress==="thread"){lpFired=false;return}
+  const fn=ACTIONS[el.dataset.action];
+  if(el.dataset.action==="modalScrim"&&e.target!==el)return;
+  if(fn)fn(el,e);
+});
+/* 输入类 */
+document.addEventListener("input",e=>{
+  const el=e.target,k=el.dataset.input;
+  if(k==="search"){
+    const q=el.value.trim().toLowerCase();
+    if(topView().params.tab==="chats"){
+      const list=sortThreads(scopedThreads()).filter(t=>!q||threadName(t).toLowerCase().includes(q)||t.messages.some(m=>m.subject.toLowerCase().includes(q)||m.body.toLowerCase().includes(q)));
+      $("#thread-list").outerHTML=threadListHTML(list);
+    }else{
+      const list=scopedContacts().filter(c=>!q||c.name.toLowerCase().includes(q)||c.email.toLowerCase().includes(q));
+      const box=$("#contact-list");
+      box.querySelectorAll(".cell[data-action='openContact']").forEach(n=>{
+        const id=n.dataset.id;n.style.display=list.some(c=>c.id===id)?"":"none";
+      });
+      box.querySelectorAll(".idx-letter").forEach(n=>n.style.display="");
+    }
+  }
+  else if(k==="pickerSearch"){pickerQuery=el.value.trim();const list=$("#picker-list");if(list){
+    const filtered=savedContacts().filter(c=>!pickerQuery||c.name.includes(pickerQuery)||c.email.toLowerCase().includes(pickerQuery.toLowerCase()));
+    const rawOk=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pickerQuery);
+    list.innerHTML=(rawOk?`
+      <div class="cell" data-action="pickRaw" data-email="${esc(pickerQuery)}"><div class="cicon" style="background:linear-gradient(135deg,var(--green-2),var(--green-deep))">＋</div>
+        <div class="cbody"><div class="ctitle">按地址添加 ${esc(pickerQuery)}</div><div class="csub">无需存入通讯录，直接作为收件人</div></div></div>`:"")+filtered.map(c=>`
+      <div class="cell" data-action="togglePick" data-id="${c.id}">
+        <span style="width:22px;height:22px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:12px;color:#fff;
+          ${pickerSel.includes(c.id)?"background:var(--green-2)":"border:2px solid var(--ink-3)"}">${pickerSel.includes(c.id)?"✓":""}</span>
+        ${avatarHTML(c,38)}<div class="cbody"><div class="ctitle">${esc(c.name)} ${tagsHTML(accountsOf(c))}</div><div class="csub">${esc(c.email)}</div></div>
+      </div>`).join("")||`<div class="empty">没有匹配的联系人<br>在上方输入完整邮箱地址即可直接添加</div>`;
+  }}
+  else if(k==="draftSubject")draft.subject=el.value;
+  else if(k==="draftBody")draft.body=el.value;
+  else if(k==="replyGrow"){el.style.height="auto";el.style.height=Math.min(el.scrollHeight,96)+"px"}
+  else if(k==="fontScale"){
+    state.settings.font=+el.value;save();
+    document.documentElement.style.setProperty("--msg-font",(13.5+state.settings.font*1.5)+"px");
+    $("#font-val").textContent=["小","标准","大","特大","超大"][state.settings.font];
+  }
+  else if(k==="fxAmt"||k==="fxCur"){
+    const rates={USD:7.12,EUR:7.78,JPY:0.047,GBP:9.05,HKD:0.91};
+    state.fxAmt=parseFloat($("#fx-amt").value)||0;state.fxSel=$("#fx-cur").value;
+    const v=state.fxAmt*rates[state.fxSel];
+    $("#fx-val").textContent="¥ "+v.toFixed(2);
+    $("#fx-lab").textContent=`${state.fxAmt} ${state.fxSel} ≈ 人民币（1 ${state.fxSel} = ${rates[state.fxSel]} CNY）`;
+  }
+});
+document.addEventListener("keydown",e=>{
+  if(e.key==="Enter"&&e.target.dataset.keydown==="todoAdd"){e.preventDefault();ACTIONS.todoAddBtn()}
+  if(e.key==="Enter"&&e.target.id==="dlg-input"){e.preventDefault();ACTIONS.modalOk()}
+  if(e.key==="Enter"&&e.target.id==="reply-input"&&!e.shiftKey){e.preventDefault();const id=topView().params.id;if(id)sendReply(id)}
+  if((e.key==="Enter"||e.key===","||e.key==="，"||e.key===";"||e.key==="；")&&e.target.id==="rcpt-input"){
+    e.preventDefault();
+    const id=commitRcpt(e.target.value,composeAcct().id);
+    if(id){if(!draft.to.includes(id))draft.to.push(id);e.target.value="";renderApp(false);$("#rcpt-input")?.focus()}
+  }
+});
+/* 草稿保存：离开写信页时 */
+const _pop=pop;
+pop=function(){
+  if(topView().name==="compose"&&(draft.body.trim()||draft.subject.trim())&&draft.to.length){
+    const t=findOrCreateThread(draft.to,composeAcct().id);
+    t.draft=(draft.subject.trim()?draft.subject.trim()+" · ":"")+draft.body.trim().split("\n")[0];
+    t.draftTs=now();
+    save();
+  }
+  _pop();
+};
+/* 模拟 incoming */
+let incomingScheduled=false;
+function scheduleIncoming(){
+  if(incomingScheduled)return;incomingScheduled=true;
+  setTimeout(()=>{
+    if(!state.entered)return;
+    const c=contact("c6");if(!c)return;
+    let t=state.threads.find(x=>x.type==="single"&&x.peer==="c6");
+    if(!t){t={id:uid(),type:"single",peer:"c6",pinned:false,muted:false,unread:0,draft:"",account:"a2",messages:[]};state.threads.unshift(t)}
+    t.messages.push({id:uid(),from:"c6",subject:"给你寄了张明信片 📮",body:"路过邮局看到一张西径山红叶的明信片，顺手给你寄了，预计三天到。周六徒步记得带上相机！",ts:now(),attachments:[],account:t.account||"a2"});
+    const inChat=topView().name==="chat"&&topView().params.id===t.id;
+    if(!inChat)t.unread++;
+    save();beep("recv");
+    if(state.settings.notify&&!inChat)toast(`📬 顾青 发来新邮件（${acctLabel(acctOf(t))} 邮箱）：给你寄了张明信片 📮`);
+    if(inChat||topView().name==="main")renderApp(false);
+  },18000);
+}
+/* 状态栏时钟 */
+function tickClock(){const d=new Date();$("#sb-time").textContent=`${d.getHours()}:${String(d.getMinutes()).padStart(2,"0")}`}
+tickClock();setInterval(tickClock,20000);
+/* 启动 */
+renderApp(false);
+if(state.entered)scheduleIncoming();
+</script>
+</body>
+</html>

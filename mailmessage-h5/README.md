@@ -1,0 +1,87 @@
+# 邮信 MailMessage H5
+
+「以邮件为消息」的微信式 H5 演示应用：每封邮件是一条聊天气泡，群发邮件自动成为群聊。
+由 `prototype/index.html` 完整移植并视觉重设计，React 18 + Ant Design Mobile 5 + Vite 7，
+**完全离线**：无 CDN、无运行时网络请求，`dist/` 已随仓库构建好，可直接静态托管或双击本地服务查看。
+
+## 运行
+
+```bash
+cd mailmessage-h5
+npm install        # 首次
+npm run dev        # 开发服务 http://localhost:5173
+npm run build      # 产物输出到 dist/（base './'，可任意子路径托管）
+npm run preview    # 预览构建产物 http://localhost:4173（strictPort）
+```
+
+不装依赖也可直接用任意静态服务器托管 `dist/`，例如 `npx serve dist`。
+
+## 三种外观（设置 → 外观风格）
+
+根节点 `data-theme` 切换，持久化于 localStorage：
+
+| 主题 | 键 | 风格 |
+| --- | --- | --- |
+| 纸感浅色（默认） | `paper` | 暖纸三级 elevation、邮政绿 #07824F + 邮票琥珀 #FFB020、邮票齿孔/邮戳 motifs、展示字体标题 |
+| 深色玻璃 | `night` | 深绿黑底、半透明 rgba + backdrop-blur 玻璃层、亮绿 #2BD98A 强调（亮底深字保证对比度） |
+| 清新渐变 | `candy` | 暖粉渐变页面底、18–22px 大圆角、玫红 #D6336C 活泼配色 |
+
+每个主题均覆写 antd-mobile CSS 变量（`--adm-color-primary/background/text/border/box` 等）。
+
+## 功能地图
+
+- **登录**：进入演示 / 重新开始（重置种子数据）。
+- **邮件**：顶部标题下拉切换 全部邮箱 + 3 账号（色点/地址/未读/勾选），范围胶囊并入触发器；
+  会话行含来源色标签、置顶/免打扰/未读/草稿标记、每行可见 ⋯ → 置顶/免打扰/清空/删除（确认 + 撤销），长按同菜单；搜索即时按范围过滤。
+- **聊天**：主题+正文气泡、附件 chips → 邮件详情 Popup（发件人/收件人/抄送/收发邮箱/时间，签名不重复追加）；
+  陌生发件人横幅 → 存入通讯录改名；**草稿横幅固定于导航栏下**（不随消息滚走）→「继续编辑」全量回填收件人/抄送/主题/正文/附件；
+  回复自动 `Re:` + 签名；2.6–4.6s 模拟回信（含 typing）；进入演示约 18s 后模拟来信。
+- **写信**：发件邮箱 read-only chip（=当前范围）、收件人 chips（选择器或裸输入 回车/逗号 提交，校验 + 未存标记，半截地址跨页不丢）、
+  抄送（**抄送地址一并成为会话成员**）、主题、模拟附件、正文；≥2 收件人自动建/复用群聊；未存联系人自动入库（归属发件账号）；返回自动存无损草稿。
+- **通讯录**：字母索引 + 侧轨跳转、陌生发件人（存入/忽略+撤销/按地址添加）、群聊、标签、联系人详情（备注/星标/**标签编辑**/发邮件/建群）。
+- **发现**：RSS 订阅（按范围过滤、文章阅读标记、订阅归入当前邮箱）、广告（详情/不感兴趣+撤销）、
+  游戏（邮票翻翻乐 8 对、眼疾手快；最佳成绩**按邮箱范围**记录）、小程序（邮件待办按邮箱增删改+撤销；汇率换算/今日天气全邮箱通用）。
+- **我**：资料（邮信号/昵称/签名/头像色+图案）、绑定邮箱（统计/查看=切范围跳邮件/设主/解绑确认+撤销并转移孤儿会话/绑定新邮箱）、
+  设置（通知/声音开关整行可点、三主题切换、聊天字号 5 档、签名、导出 JSON 下载、退出登录清存储）、关于。
+- **全局**：toast + 每动作独立撤销、视图 push/pop 200ms 滑入淡出（尊重 `prefers-reduced-motion`）、
+  原型说明段落折叠为一行提示 + 「?」弹窗；桌面 ≥1060px 居中手机框 + 左侧品牌说明。
+
+## 存储与深链
+
+- 持久化键：`mailmessage-h5-v1`（localStorage，单 JSON）。退出登录会清除。
+- URL hash 深链（截图/调试用）：`#/?entered=1&theme=night&tab=contacts&view=chat&id=t2&fid=&aid=&scope=`
+  支持 `entered / theme / tab / view / id / fid / aid / scope`，boot 时解析一次（`#/` 前缀可省略）。
+
+## 目录
+
+```
+src/
+  store.js            种子数据 + 全部业务动作 + useSyncExternalStore + hash boot
+  icons.jsx           全部功能图标为内联 SVG（emoji 仅作内容：记忆卡面/头像图案）
+  ui.jsx              Avatar/Cell/Empty/PageNav/Dialog/ActionSheet/ToastHost 等共享件
+  theme.css           三主题 tokens + antd-mobile 变量覆写 + 全部布局样式
+  App.jsx             视图栈路由 + 手机框 + 状态栏 + 桌面侧栏
+  views/              Login / Main / Chat / Compose / Picker / ChatInfo /
+                      ContactsViews / DiscoverViews / MeViews
+preview/              14 张无头 Chrome 截图（login、main-paper/night/candy、chat、chat-night、
+                      compose、contacts、discover、me、settings-candy、games-night、desktop 1280x900、edge-notfound）
+dist/                 已构建产物（离线可用）
+DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态）
+verification.json     v2 浏览器实测记录（27 项检查 + 截图与产物 sha256 + 局限说明）
+```
+
+## 实现说明
+
+- antd-mobile 的 Dialog/ActionSheet/Popup 通过 `getContainer` 限制在手机框内；
+  Toast 为自研 `ToastHost`（antd-mobile Toast 不支持 getContainer，且需要每动作独立撤销）。
+- 字号 5 档（小/标准/大/特大/超大）沿用原型 0–4 档语义。
+
+## 质量门禁（实测见 verification.json）
+
+- 三主题文本对比度均 ≥ 4.5:1（最低 4.61）；图形对象 ≥ 3:1。
+- 主触控目标 ≥ 44px（含输入链/小按钮/选择器项）；小图标热区 `::after` 外扩 10px 并经 elementFromPoint 验证；
+  Switch 热区外扩 45×54 且整行可点（防双触发）；字母索引轨 24px 满足 WCAG 2.5.8 最小目标。
+- 键盘 focus-visible 统一 2px primary 描边；转场 200ms，尊重 `prefers-reduced-motion`；运行时零网络请求。
+- 14 张预览截图逐张目视无溢出/裁切/不可读；桌面与移动布局均验证；QA 轮全视图 × 三主题对比度/几何复扫零失败（verification.json C13–C16）。
+- 异常态 edge 轮（C17–C21）：发件人 read-only 跟随邮箱范围；搜索/待办/广告空态区分并可恢复；5 详情视图 not-found 带返回出口（修复 lastMsg 空安全启动崩溃）；汇率负数钳制与输入长度上限；新增元素三主题对比度 ≥4.5:1。六态矩阵 14 屏 47 态见 `spark-output/edge/mailmessage.md`。
+- 设计走查 check 轮（C22–C27）：13 项发现全修复复验——草稿无损闭环（固定草稿横幅+继续编辑）、抄送成为群成员、深链白名单、发现徽标 99+、反应游戏定时器清理、裸输入地址跨页保留、标签编辑落地、待办 aria 动态、下拉 Escape、解绑撤销恢复范围、签名去重、天气横向滚动条主题化；320×568 九屏无溢出；draft-bar 三主题对比度 5.24/9.16/5.61。
