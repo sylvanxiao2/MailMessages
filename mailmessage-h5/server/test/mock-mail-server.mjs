@@ -34,7 +34,7 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
       let i
       while ((i = buf.indexOf('\r\n')) >= 0) {
         const line = buf.slice(0, i); buf = buf.slice(i + 2)
-        if (line.toUpperCase().endsWith(' DONE')) { idleSockets.delete(sock); send(`${idleTag} OK`); continue }
+        if (line.toUpperCase() === 'DONE') { idleSockets.delete(sock); send(`${idleTag} OK`); continue } // RFC 2177：DONE 为裸行（imapflow 真客户端打断 IDLE 即发此行）
         const m = line.match(/^(\S+)\s+(UID\s+)?(\w+)(?:\s+(.*))?$/i)
         if (!m) continue
         const [, tag, uidPrefix, cmdRaw, args = ''] = m
