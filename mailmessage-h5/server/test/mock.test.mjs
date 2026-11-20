@@ -226,6 +226,25 @@ test('inject 仅向选中对应 mailbox 的 IDLE 连接推送 EXISTS', async t =
   a.sock.destroy(); b.sock.destroy()
 })
 
+// 回归 j：folders 选项控制 mailbox 存在性；未知 mailbox SELECT → NO（收紧原回退 INBOX 的宽松行为）；
+// connectionCount 暴露存活连接数（sync 泄漏 socket 回归需要）
+test('folders 选项：缺失 mailbox SELECT 返回 NO；connectionCount 反映存活连接', async t => {
+  const mock = await startMock({ folders: ['INBOX'] })
+  t.after(() => mock.close())
+  const { sock, waitFor } = rawImap(mock.imapPort)
+  await waitFor(/^\* OK/m)
+  assert.equal(mock.connectionCount(), 1)
+  sock.write('j1 SELECT Sent\r\n')
+  assert.ok(await waitFor(/^j1 NO/m), 'Sent 不在 folders 中，SELECT 必须 NO 而非回退 INBOX')
+  sock.write('j2 SELECT INBOX\r\n')
+  await waitFor(/^j2 OK/m)
+  sock.write('j3 FETCH 1 (UID)\r\n') // NO 之后连接仍可服务
+  await waitFor(/^j3 OK/m)
+  sock.destroy()
+  await new Promise(r => setTimeout(r, 100))
+  assert.equal(mock.connectionCount(), 0)
+})
+
 // 回归 g：STORE 缺 op/flags → BAD 而非 TypeError 崩溃，服务器存活
 test('STORE 缺 op 返回 BAD 且服务器存活', async t => {
   const mock = await startMock({ imapPort: 0, smtpPort: 0 })

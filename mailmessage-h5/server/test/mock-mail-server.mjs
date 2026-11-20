@@ -1,8 +1,8 @@
 import net from 'node:net'
 const mail = ({ from = 'Peer <peer@x.com>', to = 'me@x.com', subject = 'Hi', mid = '<m1@x>', extra = [], body = 'hello' }) =>
   [`From: ${from}`, `To: ${to}`, `Subject: ${subject}`, `Date: Thu, 19 Nov 2026 01:00:00 +0000`, `Message-ID: ${mid}`, ...extra, 'Content-Type: text/plain', '', body, ''].join('\r\n')
-export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
-  const boxes = {
+export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sent'] } = {}) {
+  const all = {
     INBOX: [
       { uid: 1, flags: new Set(), raw: mail({}) },
       { uid: 2, flags: new Set(['\\Seen']), raw: mail({ from: 'me@x.com', to: 'peer@x.com', subject: 'Re: Hi', mid: '<m2@x>', extra: ['In-Reply-To: <m1@x>'] }) },
@@ -10,6 +10,7 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
     ],
     Sent: [{ uid: 1, flags: new Set(['\\Seen']), raw: mail({ from: 'me@x.com', to: 'peer@x.com', subject: 'Re: Hi', mid: '<s1@x>' }) }],
   }
+  const boxes = Object.fromEntries(Object.entries(all).filter(([name]) => folders.includes(name))) // folders 选项：仅暴露列出的 mailbox
   let uidValidity = 1, failAuth = false, idleTag = 'idle'
   const sent = [], storeLog = [], idleSockets = new Set(), sockets = new Set()
   const track = sock => { sockets.add(sock); sock.on('error', () => {}); sock.on('close', () => sockets.delete(sock)) }
@@ -43,8 +44,9 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
         else if (cmd === 'LOGIN') { if (failAuth) { failAuth = false; send(`${tag} NO auth failed`) } else send(`${tag} OK`) }
         else if (cmd === 'SELECT') {
           const name = args.replace(/"/g, '')
-          box = boxes[name] || boxes.INBOX
-          sock.selected = boxes[name] ? name : 'INBOX' // 真实服务商仅对选中 mailbox 的连接推送 EXISTS
+          if (!boxes[name]) { send(`${tag} NO [NONEXISTENT] unknown mailbox`); continue } // 收紧：未知 mailbox 回 NO（原宽松回退 INBOX），保持当前选中不变
+          box = boxes[name]
+          sock.selected = name // 真实服务商仅对选中 mailbox 的连接推送 EXISTS
           send(`* ${box.length} EXISTS`); send('* 0 RECENT')
           send(`* OK [UIDVALIDITY ${uidValidity}]`); send(`* OK [UIDNEXT ${Math.max(...box.map(x => x.uid)) + 1}]`)
           send(`${tag} OK [READ-WRITE]`)
@@ -117,6 +119,7 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
     },
     resetUidValidity() { uidValidity = 2 },
     failNextAuth() { failAuth = true },
+    connectionCount: () => sockets.size, // 存活 IMAP/SMTP 连接数（泄漏 socket 回归用）
     close: () => new Promise(r => { for (const s of sockets) s.destroy(); imap.close(() => smtp.close(r)) }),
   }))))
 }

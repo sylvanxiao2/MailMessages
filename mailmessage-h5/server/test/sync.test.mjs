@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import net from 'node:net'
+import http from 'node:http'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -216,4 +217,88 @@ test('IDLE 必须落在 INBOX：inject INBOX 触发推送，inject Sent 不触�
   eng.off('changed', h)
   assert.equal(fired, false)
   eng.stop(rec.id); await m.close()
+})
+
+// 回归评审 F1：oauth2 刷新失败的规范错误 code=REAUTH_NEEDED、中文 message（无 'auth' 子串），
+// isAuthErr 必须识别 code，否则落退避重连反复打 token 端点，reauth 事件永不发出。
+// token 端点用本地 http 400 覆写 PRESETS.gmail.oauth.tokenUrl（既有直接覆写 PRESETS 模式），全程无真实网络。
+test('oauth2 刷新失败(REAUTH_NEEDED)→reauth 事件与状态，不退避重连', async t => {
+  const m = await startMock({}); PRESETS.mock.imap.port = m.imapPort
+  let hits = 0
+  const tokenSrv = http.createServer((req, res) => { hits++; res.writeHead(400, { 'Content-Type': 'application/json' }); res.end('{"error":"invalid_grant"}') })
+  await new Promise(r => tokenSrv.listen(0, '127.0.0.1', r))
+  const savedTokenUrl = PRESETS.gmail.oauth.tokenUrl
+  PRESETS.gmail.oauth.tokenUrl = `http://127.0.0.1:${tokenSrv.address().port}/token`
+  const rec = vault.add({ provider: 'gmail', email: 'me@x.com', kind: 'oauth2', clientId: 'cid', oauth: { access: 'a', refresh: 'r', expiresAt: Date.now() - 1000 } })
+  const eng = createSync()
+  t.after(async () => { eng.stop(rec.id); PRESETS.gmail.oauth.tokenUrl = savedTokenUrl; tokenSrv.closeAllConnections(); await new Promise(r => tokenSrv.close(r)); await m.close() })
+  const statuses = []
+  eng.on('status', (id, s) => statuses.push(s))
+  const reauthP = once(eng, 'reauth')
+  await eng.start(rec.id) // authFor 内 refreshToken 抛 REAUTH_NEEDED（ImapFlow 尚未构造，不触 gmail IMAP）
+  await withTimeout(reauthP, 8000, 'reauth event on REAUTH_NEEDED')
+  assert.equal(eng.status(rec.id), 'reauth')
+  // 若错误地走了退避重连：2s 后必然再次刷新（hits>1）并发出 offline/syncing → 状态离开 reauth
+  await new Promise(r => setTimeout(r, 2500))
+  assert.equal(eng.status(rec.id), 'reauth')
+  assert.deepEqual(statuses, ['reauth'])
+  assert.equal(hits, 1) // token 端点仅命中一次，无退避反复刷新
+  eng.stop(rec.id); await m.close()
+})
+
+// 回归评审 F2：initial 在 UIDVALIDITY 重置分支清零 lastUid 之前取值 → 重置后的全量重拉
+// 绕过近 30 天首拉窗口（仅剩 200 上限），任意旧邮件进入缓存。
+test('UIDVALIDITY 重置后的全量重拉仍受 30 天窗口约束', async t => {
+  const m = await startMock({}); PRESETS.mock.imap.port = m.imapPort
+  const rec = addAccount()
+  const eng = createSync()
+  t.after(async () => { eng.stop(rec.id); await m.close() })
+  await withTimeout(eng.start(rec.id), 8000, 'start')
+  assert.equal(eng.rawOf(rec.id).length, 4)
+  m.resetUidValidity()
+  const p1 = once(eng, 'changed')
+  m.inject(rawMsg('<old@x>', 'Old', 'Tue, 22 Sep 2026 00:00:00 +0000')) // ~60 天前，超出 30 天窗口
+  await withTimeout(p1, 8000, 'refetch after UIDVALIDITY reset')
+  const p2 = once(eng, 'changed')
+  m.inject(rawMsg('<new@x>', 'Recent'))
+  await withTimeout(p2, 8000, 'recent inject after reset')
+  const raw = eng.rawOf(rec.id)
+  assert.ok(!raw.some(x => x.messageId === '<old@x>'), '重置重拉不得纳入 30 天窗口外的旧邮件')
+  assert.ok(raw.some(x => x.messageId === '<new@x>'))
+  assert.equal(readState()[rec.id].INBOX.uidValidity, 2)
+  assert.equal(readState()[rec.id].INBOX.lastUid, 5) // 旧邮件虽被过滤，水位仍推进
+  eng.stop(rec.id); await m.close()
+})
+
+// 回归评审 F3：connect 成功但 pull Sent 失败（mailbox 不存在 → SELECT NO）必须处置当前连接；
+// close 处理器须校验 client 身份，否则泄漏 socket 的迟到 close 会把后续健康 run 打离线（churn）。
+test('pull 失败处置连接不留泄漏；服务恢复后无 churn', async t => {
+  const port = await freePort()
+  const m = await startMock({ imapPort: port, folders: ['INBOX'] }) // 无 Sent → pull Sent 必败
+  PRESETS.mock.imap.port = port
+  const rec = addAccount()
+  const eng = createSync()
+  t.after(() => eng.stop(rec.id))
+  t.after(() => m.close())
+  const statuses = []
+  eng.on('status', (id, s) => statuses.push(s))
+  const off = waitStatus(eng, 'offline', 8000)
+  await eng.start(rec.id) // INBOX pull 成功，SELECT Sent NO → 非认证失败 → offline
+  await off
+  await new Promise(r => setTimeout(r, 500)) // 首次退避重连（≥2s）之前：失败连接必须已被处置
+  assert.equal(m.connectionCount(), 0, 'pull 失败后不得残留泄漏 socket')
+  assert.notEqual(eng.status(rec.id), 'ready')
+  await m.close()
+  const m2 = await startMock({ imapPort: port }) // Sent 恢复（默认 folders）
+  t.after(() => m2.close())
+  await withTimeout(once(eng, 'changed'), 15000, 'reconnect after Sent restored')
+  assert.equal(eng.status(rec.id), 'ready')
+  assert.equal(eng.rawOf(rec.id).length, 4)
+  const readyCount = statuses.filter(s => s === 'ready').length
+  // 观察窗：泄漏 socket 的迟到 close 不得把健康 run 再次打离线（ready 计数稳定、连接数恒 1）
+  await new Promise(r => setTimeout(r, 3000))
+  assert.equal(statuses.filter(s => s === 'ready').length, readyCount)
+  assert.equal(eng.status(rec.id), 'ready')
+  assert.equal(m2.connectionCount(), 1)
+  eng.stop(rec.id); await m2.close()
 })

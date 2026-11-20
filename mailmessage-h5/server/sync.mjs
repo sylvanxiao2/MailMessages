@@ -14,7 +14,9 @@ export const parseAddrList = v => String(v || '').split(',').map(s => s.trim()).
   return m ? { address: m[2].trim().toLowerCase(), name: (m[1] || '').trim() } : { address: s.toLowerCase(), name: '' }
 })
 const FOLDERS = ['INBOX', 'Sent']
-const isAuthErr = e => e.authenticationFailed || /authenticationfailed|invalid credentials|auth/i.test(e.message || '')
+// 缺陷修正：oauth2 刷新失败的规范错误 message 为中文（无 'auth' 子串），必须按 code 识别，
+// 否则 REAUTH_NEEDED/AUTH_FAILED 落退避重连反复打 token 端点，reauth 永不发出
+const isAuthErr = e => e.authenticationFailed || e.code === 'REAUTH_NEEDED' || e.code === 'AUTH_FAILED' || /authenticationfailed|invalid credentials|auth/i.test(e.message || '')
 // 偏差修正：imapflow 无公开的 IDLE 就绪事件；重启 IDLE 后留短暂建立窗口，
 // 避免 changed/ready 刚发出时注入的 EXISTS 因服务端尚未登记 IDLE 而丢失
 const reidle = async run => { Promise.resolve(run.client.idle()).catch(() => {}); await new Promise(r => setTimeout(r, 50)) }
@@ -40,8 +42,8 @@ export function createSync() {
       const mb = await run.client.mailboxOpen(folder)
       const uidValidity = Number(mb.uidValidity) // 偏差修正：imapflow 返回 BigInt，JSON.stringify 无法序列化
       const w = ((state[rec.id] ||= {})[folder] ||= { uidValidity, lastUid: 0 })
-      const initial = w.lastUid === 0
       if (w.uidValidity !== uidValidity) { w.uidValidity = uidValidity; w.lastUid = 0; run.raw = run.raw.filter(m => m.folder !== folder) }
+      const initial = w.lastUid === 0 // 缺陷修正：必须在重置分支之后取值，否则 UIDVALIDITY 变更后的全量重拉绕过 30 天窗口
       const cutoff = Date.now() - 30 * 864e5
       const range = w.lastUid ? `${w.lastUid + 1}:*` : '1:*'
       // 缺陷修正：水位是 UID，区间必须走 UID FETCH（第三参 {uid:true}）；
@@ -82,15 +84,31 @@ export function createSync() {
       catch (e) { if (isAuthErr(e)) { run.status = 'reauth'; eng.emit('status', rec.id, 'reauth'); eng.emit('reauth', rec.id) } else scheduleReconnect(rec, run) }
     }, run.delay)
   }
+  // 缺陷修正：失败路径主动处置连接（logout 优先，异常时强关），避免泄漏 socket 滞留
+  const dispose = async client => { try { await client.logout() } catch { try { client.close() } catch { /* 已断开 */ } } }
   const connect = async (rec, run) => {
-    run.client = new ImapFlow({ ...PRESETS[rec.provider].imap, auth: await authFor(rec), logger: false })
-    run.client.on('error', () => {})
-    run.client.on('close', () => { if (!run.stopped) scheduleReconnect(rec, run) })
-    await run.client.connect()
+    const client = run.client = new ImapFlow({ ...PRESETS[rec.provider].imap, auth: await authFor(rec), logger: false })
+    client.on('error', () => {})
+    // 缺陷修正：close 校验 client 身份——泄漏/过期连接的迟到 close 不得为当前健康 run 触发重连（churn）
+    client.on('close', () => { if (!run.stopped && run.client === client) scheduleReconnect(rec, run) })
+    await client.connect()
     run.status = 'syncing'; eng.emit('status', rec.id, 'syncing')
-    for (const f of FOLDERS) await pull(run, rec, f)
+    try {
+      for (const f of FOLDERS) await pull(run, rec, f)
+    } catch (e) {
+      await dispose(client) // 缺陷修正：pull 失败不伴随 close，不处置则 run.client 被重连替换后旧 socket 泄漏
+      throw e
+    }
     await run.client.mailboxOpen('INBOX') // 缺陷修正：FOLDERS 末位是 Sent；真实服务商仅对选中 mailbox 推送 EXISTS，IDLE 必须落在 INBOX
-    run.client.on('exists', async () => { try { await pull(run, rec, 'INBOX'); await reidle(run); eng.emit('changed', rec.id) } catch { /* close 事件接管重连 */ } })
+    client.on('exists', async () => {
+      if (run.client !== client) return // 过期连接的推送不参与当前 run
+      try { await pull(run, rec, 'INBOX'); await reidle(run); eng.emit('changed', rec.id) }
+      catch (e) { // 缺陷修正：pull 失败未必有 close 跟随，吞错会 IDLE 死掉而状态滞留 ready；走 connect 失败同款恢复路径
+        await dispose(client)
+        if (isAuthErr(e)) { run.status = 'reauth'; eng.emit('status', rec.id, 'reauth'); eng.emit('reauth', rec.id) }
+        else scheduleReconnect(rec, run)
+      }
+    })
     await reidle(run) // 偏差修正：IDLE 建立后再发 ready/changed（原 brief 在 idle() 前 emit，注入竞态丢 EXISTS）
     run.status = 'ready'; eng.emit('status', rec.id, 'ready')
     eng.emit('changed', rec.id)
