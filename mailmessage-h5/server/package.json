@@ -1,0 +1,1 @@
+{"name":"mailmessage-server","private":true,"type":"module","scripts":{"test":"node --test"},"dependencies":{"express":"^4.21.0","imapflow":"^1.0.160","nodemailer":"^6.9.0","html-to-text":"^9.0.5"}}
