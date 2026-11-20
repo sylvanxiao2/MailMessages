@@ -2,12 +2,12 @@ const unfold = s => s.replace(/\r\n[ \t]+/g, ' ')
 export function parse(raw) {
   const src = Buffer.isBuffer(raw) ? raw.toString('utf8') : raw
   const i = src.indexOf('\r\n\r\n')
-  const head = i < 0 ? src : src.slice(0, i)
+  const head = unfold(i < 0 ? src : src.slice(0, i))
   let body = i < 0 ? '' : src.slice(i + 4)
   const headers = new Map()
   for (const line of head.split('\r\n')) {
     const m = line.match(/^([^:]+):(.*)$/)
-    if (m) headers.set(m[1].toLowerCase().trim(), unfold(m[2]).trim())
+    if (m) headers.set(m[1].toLowerCase().trim(), m[2].trim())
   }
   const ct = headers.get('content-type') || 'text/plain'
   let text = null, html = null

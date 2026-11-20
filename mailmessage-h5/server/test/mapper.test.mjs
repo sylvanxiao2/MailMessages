@@ -29,3 +29,25 @@ test('附件仅元数据', () => {
   const raw = 'Content-Type: multipart/mixed; boundary="BB"\r\n\r\n--BB\r\nContent-Type: text/plain\r\n\r\nsee attached\r\n--BB\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename="a.pdf"\r\n\r\nPDFBYTES\r\n--BB--\r\n'
   assert.deepEqual(parse(raw).attachments, [{ name: 'a.pdf', size: 8 }])
 })
+test('mime 折叠头展开（RFC 5322 continuation lines）', () => {
+  const raw = 'Subject: Hello\r\n World\r\nReferences: <r1@x>\r\n <r2@x>\r\n\r\nbody'
+  const p = parse(raw)
+  assert.equal(p.headers.get('subject'), 'Hello World')
+  assert.match(p.headers.get('references'), /<r1@x>/)
+  assert.match(p.headers.get('references'), /<r2@x>/)
+})
+test('线程 root 取最早消息（非时序输入）', () => {
+  const parent = M()
+  const reply = M({ uid: 2, messageId: '<m2@x>', inReplyTo: '<m1@x>', from: { address: 'me@x.com', name: 'Me' }, to: [{ address: 'peer@x.com', name: '' }], subject: 'Re: Hi', date: 2000, flags: ['\\Seen'] })
+  const { threads } = buildThreads([reply, parent], 'a1', 'me@x.com')
+  assert.equal(threads.length, 1)
+  assert.equal(threads[0].id, 'a1:<m1@x>')
+  assert.equal(threads[0].messages[0].ts, 1000)
+  // 主题回退合并同样不依赖输入顺序：晚信在前、早信在后
+  const later = M({ uid: 2, messageId: '<m2@x>', subject: 'Re: 周末徒步', date: 2000 })
+  const earlier = M({ subject: '周末徒步', date: 1000 })
+  const r2 = buildThreads([later, earlier], 'a1', 'me@x.com')
+  assert.equal(r2.threads.length, 1)
+  assert.equal(r2.threads[0].id, 'a1:<m1@x>')
+  assert.equal(r2.threads[0].messages[0].ts, 1000)
+})

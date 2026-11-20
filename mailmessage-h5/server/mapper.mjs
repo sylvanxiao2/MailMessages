@@ -24,14 +24,14 @@ export function buildThreads(rawMsgs, account, ownEmail) {
     groups.get(r).push(m)
   }
   const threads = [], contacts = new Map()
-  for (const [root, msgs] of groups) {
+  for (const msgs of groups.values()) {
     msgs.sort((a, b) => a.date - b.date)
     const parts = new Set()
     for (const m of msgs) for (const a of [...addr(m.from ? [m.from] : []), ...addr(m.to), ...addr(m.cc)]) if (a !== own) parts.add(a)
     for (const m of msgs) if (m.from && m.from.address.toLowerCase() !== own && !contacts.has(m.from.address)) contacts.set(m.from.address, { address: m.from.address, name: m.from.name || m.from.address.split('@')[0], saved: false })
     const list = [...parts]
     threads.push({
-      id: `${account}:${root}`, account,
+      id: `${account}:${msgs[0].messageId}`, account,
       type: list.length === 1 ? 'single' : 'group',
       ...(list.length === 1 ? { peer: list[0] } : { members: list, name: normSubject(msgs[0].subject) || '群聊' }),
       unread: msgs.filter(m => !m.flags.includes('\\Seen')).length,
