@@ -22,6 +22,7 @@ const mkClient = port => {
 // 非法 STORE / SELECT 前 FETCH 这类协议级回归用裸 socket 直发
 const rawImap = port => {
   const sock = net.connect(port, '127.0.0.1')
+  sock.on('error', () => {}) // 客户端主动 RST/destroy 时避免客户端侧未处理 error
   let buf = ''
   sock.on('data', d => { buf += d.toString('utf8') })
   const waitFor = re => withTimeout(new Promise(res => {
@@ -135,4 +136,64 @@ test('SELECT 前 FETCH 返回 NO 不崩溃', async () => {
   await waitFor(/^a3 OK/m)
   sock.destroy()
   await mock.close()
+})
+
+// 回归 e：IDLE 客户端 abrupt RST 断开后 inject 不得崩溃（idleSockets 需在 close 时清理），新客户端可见注入邮件
+test('IDLE 客户端断开后 inject 不崩溃且新客户端能取到新邮件', async t => {
+  const mock = await startMock({ imapPort: 0, smtpPort: 0 })
+  t.after(() => mock.close())
+  const { sock, waitFor } = rawImap(mock.imapPort)
+  await waitFor(/^\* OK/m)
+  sock.write('i1 SELECT INBOX\r\n')
+  await waitFor(/^i1 OK/m)
+  sock.write('i2 IDLE\r\n')
+  await waitFor(/^\+ idling/m)
+  sock.resetAndDestroy() // 不发 DONE，直接 RST 断开（Task 4 场景）
+  await new Promise(r => setTimeout(r, 100)) // 等服务端处理 socket error/close
+  await withTimeout(Promise.resolve().then(() =>
+    mock.inject('From: n@x.com\r\nTo: me@x.com\r\nSubject: AFTER-IDLE\r\nMessage-ID: <m9@x>\r\n\r\nx\r\n')
+  ), 3000, 'inject after IDLE disconnect')
+  const fresh = rawImap(mock.imapPort)
+  await fresh.waitFor(/^\* OK/m)
+  fresh.sock.write('f1 SELECT INBOX\r\n')
+  await fresh.waitFor(/^\* 4 EXISTS/m)
+  await fresh.waitFor(/^f1 OK/m)
+  fresh.sock.write('f2 FETCH 4 (UID BODY[])\r\n')
+  await fresh.waitFor(/AFTER-IDLE/)
+  await fresh.waitFor(/^f2 OK/m)
+  fresh.sock.destroy()
+})
+
+// 回归 f：半条命令后客户端 RST，服务端吞掉 ECONNRESET，后续客户端正常
+test('半条命令后客户端 RST 服务器存活', async t => {
+  const mock = await startMock({ imapPort: 0, smtpPort: 0 })
+  t.after(() => mock.close())
+  const { sock, waitFor } = rawImap(mock.imapPort)
+  await waitFor(/^\* OK/m)
+  sock.write('r1 LOGIN me@x.com') // 半条命令，无 CRLF
+  await new Promise(r => setTimeout(r, 50)) // 确保服务端已收到半包
+  sock.resetAndDestroy() // 发 RST 而非 FIN
+  await new Promise(r => setTimeout(r, 100)) // 等服务端收到 ECONNRESET
+  const fresh = rawImap(mock.imapPort)
+  await fresh.waitFor(/^\* OK/m)
+  fresh.sock.write('r2 SELECT INBOX\r\n')
+  await fresh.waitFor(/^r2 OK/m)
+  fresh.sock.write('r3 FETCH 1 (UID)\r\n')
+  await fresh.waitFor(/^r3 OK/m)
+  fresh.sock.destroy()
+})
+
+// 回归 g：STORE 缺 op/flags → BAD 而非 TypeError 崩溃，服务器存活
+test('STORE 缺 op 返回 BAD 且服务器存活', async t => {
+  const mock = await startMock({ imapPort: 0, smtpPort: 0 })
+  t.after(() => mock.close())
+  const { sock, waitFor } = rawImap(mock.imapPort)
+  await waitFor(/^\* OK/m)
+  sock.write('b1 SELECT INBOX\r\n')
+  await waitFor(/^b1 OK/m)
+  sock.write('b2 STORE 1\r\n')
+  assert.ok(await waitFor(/^b2 BAD/m))
+  sock.write('b3 FETCH 1 (UID)\r\n') // 后续命令仍正常
+  await waitFor(/^b3 OK/m)
+  sock.destroy()
 })

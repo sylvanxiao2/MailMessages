@@ -12,7 +12,7 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
   }
   let uidValidity = 1, failAuth = false, idleTag = 'idle'
   const sent = [], storeLog = [], idleSockets = new Set(), sockets = new Set()
-  const track = sock => { sockets.add(sock); sock.on('close', () => sockets.delete(sock)) }
+  const track = sock => { sockets.add(sock); sock.on('error', () => {}); sock.on('close', () => sockets.delete(sock)) }
   // IMAP sequence-set：逗号分隔，每项 n / n:m / n:* / *；n:* 为 n..max（n>max 时为空）
   const matchSeq = (set, val, max) => set.split(',').some(item => {
     if (item === '*') return val === max
@@ -25,6 +25,7 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
   })
   const imap = net.createServer(sock => {
     track(sock)
+    sock.on('close', () => idleSockets.delete(sock)) // IDLE 客户端断开即清理，inject 不再写死 socket
     let box = null, buf = ''
     const send = s => sock.write(s + '\r\n')
     send('* OK [CAPABILITY IMAP4rev1 IDLE] mock ready')
@@ -57,6 +58,7 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
         else if (cmd === 'STORE') {
           if (!box) { send(`${tag} NO no mailbox selected`); continue }
           const [seq, op, ...fl] = args.split(' ')
+          if (!op || !fl.length) { send(`${tag} BAD`); continue } // 畸形 STORE 参数不崩
           const add = op.toUpperCase().includes('+')
           const flags = fl.join(' ').replace(/[()]/g, '').split(' ').filter(Boolean)
           const max = uidPrefix ? Math.max(...box.map(x => x.uid)) : box.length
@@ -98,7 +100,7 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
   })
   return new Promise(res => imap.listen(imapPort, '127.0.0.1', () => smtp.listen(smtpPort, '127.0.0.1', () => res({
     imapPort: imap.address().port, smtpPort: smtp.address().port, sent, storeLog,
-    inject(raw) { boxes.INBOX.push({ uid: Math.max(...boxes.INBOX.map(x => x.uid)) + 1, flags: new Set(), raw }); for (const s of idleSockets) s.write(`* ${boxes.INBOX.length} EXISTS\r\n`) },
+    inject(raw) { boxes.INBOX.push({ uid: Math.max(...boxes.INBOX.map(x => x.uid)) + 1, flags: new Set(), raw }); for (const s of idleSockets) if (!s.destroyed && s.writable) s.write(`* ${boxes.INBOX.length} EXISTS\r\n`) },
     resetUidValidity() { uidValidity = 2 },
     failNextAuth() { failAuth = true },
     close: () => new Promise(r => { for (const s of sockets) s.destroy(); imap.close(() => smtp.close(r)) }),
