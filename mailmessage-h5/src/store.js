@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react'
+import { req, events, getMode } from './api.js'
+import { hydrate } from './live-adapter.js'
 
 /* ================= 工具 ================= */
 export const uid = () => Math.random().toString(36).slice(2, 10)
@@ -147,8 +149,11 @@ function seed() {
 
 /* ================= 状态与订阅 ================= */
 const KEY = 'mailmessage-h5-v1'
+const LIVE_KEY = 'mailmessage-h5-live-v1'
+/* live 与 demo 分库持久化：模式互不污染，demo 数据零变化 */
+const keyFor = () => getMode() === 'live' ? LIVE_KEY : KEY
 let state
-try { const raw = localStorage.getItem(KEY); state = raw ? JSON.parse(raw) : seed(); if (state.v !== 1) state = seed() } catch (e) { state = seed() }
+try { const raw = localStorage.getItem(keyFor()); state = raw ? JSON.parse(raw) : seed(); if (state.v !== 1) state = seed() } catch (e) { state = seed() }
 if (!state.settings.theme) state.settings.theme = 'paper'
 
 /* 补齐联系人归属与订阅/广告/待办的来源字段（与 legacy normalizeScope 一致） */
@@ -175,8 +180,9 @@ const listeners = new Set()
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) }
 export function useStore() { return useSyncExternalStore(subscribe, () => version) }
 export function emit() { version++; listeners.forEach(fn => fn()) }
-export function save() { try { localStorage.setItem(KEY, JSON.stringify(state)) } catch (e) {} emit() }
+export function save() { try { localStorage.setItem(keyFor(), JSON.stringify(state)) } catch (e) {} emit() }
 export function getState() { return state }
+export const mode = () => getMode()
 
 /* 运行时 UI 状态（不持久化） */
 export const ui = {
@@ -192,6 +198,7 @@ export const ui = {
   scopeDD: false,
   search: '',
   overlayRoot: null,
+  sync: null, // live 同步状态：syncing/ready/offline/reauth（demo 不使用）
 }
 export const topView = () => ui.stack[ui.stack.length - 1]
 export const getOverlayRoot = () => ui.overlayRoot || document.body
@@ -273,7 +280,7 @@ export function pop() {
       t.draft = (ui.draft.subject.trim() ? ui.draft.subject.trim() + ' · ' : '') + ui.draft.body.trim().split('\n')[0]
       t.draftData = { to: [...ui.draft.to], cc: [...ui.draft.cc], subject: ui.draft.subject, body: ui.draft.body, attachments: [...ui.draft.attachments] }
       t.draftTs = now()
-      try { localStorage.setItem(KEY, JSON.stringify(state)) } catch (e) {}
+      try { localStorage.setItem(keyFor(), JSON.stringify(state)) } catch (e) {}
     }
   }
   ui.stack.pop(); ui.navDir = 'pop'; emit()
@@ -338,6 +345,7 @@ const REPLIES = [
 ]
 let replyTimer = null, typingTimer = null
 export function simulateReply(t, delay) {
+  if (getMode() === 'live') return
   clearTimeout(replyTimer); clearTimeout(typingTimer)
   const pool = threadMembers(t).filter(id => contact(id))
   if (!pool.length) return
@@ -359,6 +367,7 @@ export function openChat(id) {
   push('chat', { id })
 }
 export function sendMail() {
+  if (getMode() === 'live') return liveSendMail()
   const sendAcct = composeAcct()
   if (!ui.draft.to.length) { toast('请先填写收件邮箱地址'); return false }
   const subject = ui.draft.subject.trim() || '(无主题)'
@@ -382,6 +391,7 @@ export function sendMail() {
   return true
 }
 export function sendReply(id, subject, body) {
+  if (getMode() === 'live') return liveReply(id, subject, body)
   const t = thread(id); if (!t) return false
   if (!body.trim()) { toast('写点什么再发送吧'); return false }
   t.messages.push({ id: uid(), from: 'me', subject: subject.trim() || 'Re: (无主题)', body: body.trim() + '\n\n——\n' + state.me.signature, ts: now(), attachments: [], account: t.account })
@@ -394,7 +404,19 @@ export function toggleThread(id, key) {
   const t = thread(id); t[key] = !t[key]; save()
   toast(key === 'pinned' ? (t.pinned ? '已置顶' : '已取消置顶') : (t.muted ? '已开启免打扰' : '已关闭免打扰'))
 }
-export function markReadToggle(id) { const t = thread(id); t.unread = t.unread ? 0 : 1; save() }
+export function markReadToggle(id) {
+  const t = thread(id); if (!t) return
+  if (getMode() === 'live') {
+    if (t.unread) {
+      t.unread = 0; save()
+      req(`/threads/${encodeURIComponent(id)}/read`, { method: 'POST' }).catch(e => toast(e.hint || e.message || '标记已读失败'))
+    } else {
+      t.unread = 1; save() // 后端无「标记未读」接口：live 未读方向仅本地生效
+    }
+    return
+  }
+  t.unread = t.unread ? 0 : 1; save()
+}
 export function clearChat(id) {
   const t = thread(id)
   const backup = [...t.messages], bd = t.draft, bdd = t.draftData || null
@@ -436,6 +458,9 @@ export function setScope(id) {
   state.filter = id; save()
   ui.scopeDD = false; ui.search = ''
   if (topView().name !== 'main') goMain('chats'); else emit()
+  if (getMode() === 'live' && id !== 'all' && state.accounts.some(a => a.id === id)) {
+    liveFetchThreads(id).then(() => { liveSyncUi(); emit() }).catch(() => { liveStatus[id] = 'offline'; liveSyncUi(); emit() })
+  }
 }
 export function openPicker(mode, threadId = null) {
   ui.picker = { mode, threadId, query: '', sel: mode === 'to' ? [...ui.draft.to] : mode === 'cc' ? [...ui.draft.cc] : [] }
@@ -598,7 +623,7 @@ export function enterDemo(reset) {
   scheduleIncoming(true)
 }
 export function logout() {
-  localStorage.removeItem(KEY); state = seed()
+  localStorage.removeItem(keyFor()); state = seed()
   document.documentElement.dataset.theme = state.settings.theme
   ui.stack = [{ name: 'login', params: {} }]; ui.navDir = 'pop'; ui.typingThread = null; emit()
 }
@@ -608,6 +633,7 @@ export function scheduleIncoming(force) {
   if (incomingScheduled && !force) return
   incomingScheduled = true
   setTimeout(() => {
+    if (getMode() === 'live') return
     if (!state.entered) return
     const c = contact('c6'); if (!c) return
     let t = state.threads.find(x => x.type === 'single' && x.peer === 'c6')
@@ -618,6 +644,76 @@ export function scheduleIncoming(force) {
     save(); beep('recv')
     if (state.settings.notify && !inChat) toast(`📬 顾青 发来新邮件（${acctLabel(acctOf(t))} 邮箱）：给你寄了张明信片 📮`)
   }, 18000)
+}
+
+/* ================= live 模式：API 路由 + SSE 驱动 ================= */
+let liveEventsClose = null
+const liveStatus = {} // account id → ready/syncing/offline/reauth（来自 GET /accounts 与 SSE）
+const liveAcct = () => scopeAcct() || primaryAcct()
+function liveSyncUi() { const a = liveAcct(); ui.sync = a ? (liveStatus[a.id] || 'syncing') : 'offline' }
+async function liveFetchThreads(accountId) {
+  const data = await req(`/threads?account=${encodeURIComponent(accountId)}`)
+  const others = state.threads.filter(t => t.account !== accountId) // 保留其他账号已拉取的线程及其 overlay
+  Object.assign(state, hydrate(state, { accounts: state.accounts, threads: [...others, ...data.threads], contacts: data.contacts }))
+}
+export function stopLive() { if (liveEventsClose) { liveEventsClose(); liveEventsClose = null } }
+async function bootLive() {
+  ui.sync = 'syncing'; emit()
+  let accounts
+  try { accounts = await req('/accounts') } catch (e) { ui.sync = 'offline'; emit(); return }
+  accounts.forEach(a => { liveStatus[a.id] = a.status })
+  Object.assign(state, hydrate(state, { accounts, threads: [], contacts: [] }))
+  if (state.filter !== 'all' && !state.accounts.some(a => a.id === state.filter)) state.filter = 'all'
+  const cur = liveAcct()
+  if (cur) { try { await liveFetchThreads(cur.id) } catch (e) { liveStatus[cur.id] = 'offline' } }
+  liveSyncUi(); save()
+  liveEventsClose = events({
+    onMail: async () => { const a = liveAcct(); if (!a) return; try { await liveFetchThreads(a.id); emit() } catch (e) { /* 下次事件再拉 */ } },
+    onStatus: s => { if (s && s.account) liveStatus[s.account] = s.status; liveSyncUi(); emit() },
+    onReauth: s => { if (s && s.account) liveStatus[s.account] = 'reauth'; liveSyncUi(); emit() },
+  })
+}
+async function liveSendMail() {
+  const sendAcct = composeAcct()
+  if (!sendAcct) { toast('请先绑定邮箱账号'); return false }
+  if (!ui.draft.to.length) { toast('请先填写收件邮箱地址'); return false }
+  const to = ui.draft.to.map(id => contact(id)?.email || id)
+  const cc = ui.draft.cc.map(id => contact(id)?.email || id)
+  const subject = ui.draft.subject.trim() || '(无主题)'
+  const body = (ui.draft.body.trim() || '（空正文）') + '\n\n——\n' + state.me.signature
+  let r
+  try { r = await req('/send', { method: 'POST', body: { account: sendAcct.id, to, cc, subject, body } }) }
+  catch (e) { toast(e.hint || e.message || '发送失败'); return false } // 草稿保留（ui.draft / t.draftData 不动）
+  const t = findOrCreateThread([...new Set([...ui.draft.to, ...ui.draft.cc])], sendAcct.id)
+  const src = ui.draft.from ? thread(ui.draft.from) : null
+  if (src && src !== t) { src.draft = ''; src.draftData = null }
+  t.messages.push({ id: r.messageId, from: 'me', subject, body, ts: now(), attachments: [...ui.draft.attachments], cc: [...ui.draft.cc], account: sendAcct.id })
+  t.draft = ''; t.draftData = null; t.unread = 0
+  const strangerN = threadMembers(t).map(contact).filter(c => c && !c.saved).length
+  ui.draft = { to: [], cc: [], subject: '', body: '', attachments: [], from: null }
+  ui.rawTo = ''
+  save(); beep('send')
+  ui.stack = [{ name: 'main', params: { tab: 'chats' } }, { name: 'chat', params: { id: t.id } }]
+  ui.navDir = 'push'; emit()
+  toast(`邮件已发送 ✉️（${acctLabel(sendAcct)} 邮箱）`)
+  if (strangerN) setTimeout(() => toast(`📭 ${strangerN} 个地址未存通讯录，可在会话顶部一键存入`), 1200)
+  return true
+}
+async function liveReply(id, subject, body) {
+  const t = thread(id); if (!t) return false
+  if (!body.trim()) { toast('写点什么再发送吧'); return false }
+  const to = threadMembers(t).map(cid => contact(cid)?.email || cid)
+  const last = lastMsg(t)
+  const subj = subject.trim() || 'Re: (无主题)'
+  const text = body.trim() + '\n\n——\n' + state.me.signature
+  let r
+  try {
+    r = await req('/send', { method: 'POST', body: { account: t.account, to, cc: [], subject: subj, body: text, ...(last ? { inReplyTo: last.id, references: [last.id] } : {}) } })
+  } catch (e) { toast(e.hint || e.message || '发送失败'); return false } // 草稿保留（t.draft 不动）
+  t.messages.push({ id: r.messageId, from: 'me', subject: subj, body: text, ts: now(), attachments: [], account: t.account })
+  t.draft = ''
+  save(); beep('send')
+  return true
 }
 
 /* ================= 启动：主题 + URL hash 深链（用于预览截图） ================= */
@@ -649,3 +745,5 @@ const TAB_NAMES = ['chats', 'contacts', 'discover', 'me']
     if (state.entered) scheduleIncoming()
   } catch (e) {}
 })()
+/* live 模式启动（demo 保持上方同步路径不变） */
+if (getMode() === 'live') bootLive()

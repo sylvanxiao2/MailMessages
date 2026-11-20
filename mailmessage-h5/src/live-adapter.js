@@ -1,0 +1,65 @@
+/* live 模式纯函数适配层：后端 {accounts,threads,contacts} → 现有 store 形状。
+   自包含（不 import store.js，store 依赖 react/浏览器全局，会破坏 node:test 纯函数测试）。 */
+
+// mirrors store.js AV_COLORS
+export const AV_COLORS = ['#0A8F5B', '#4C7DFF', '#E08900', '#8B5CF6', '#0EA5A5', '#D9534F', '#2C7BE5', '#C2571B', '#5B8C2A', '#B04A98']
+
+/**
+ * hydrate(old, data) → {accounts, threads, contacts}
+ * - accounts：{id,email,provider,primary:i===0,color:AV_COLORS[i%10]}
+ * - threads：以服务端为准，按 thread.id 从旧 state 保留 overlay（pinned/muted/draft/draftData/draftTs）；
+ *   消息 from 为绑定邮箱本人时映射为 'me'（视图零重构）；补 account 字段。
+ * - contacts：按 address 合并去重，已存联系人（saved:true）不被陌生人（saved:false）覆盖；
+ *   归一为 store 形状（id=address，视图按 contact(id) 查找）。
+ */
+export function hydrate(old, data) {
+  const accounts = (data.accounts || []).map((a, i) => ({ id: a.id, email: a.email, provider: a.provider, primary: i === 0, color: AV_COLORS[i % 10] }))
+  const own = new Set(accounts.map(a => String(a.email || '').toLowerCase()))
+  const prevThreads = new Map((old.threads || []).map(t => [t.id, t]))
+  const threads = (data.threads || []).map(t => {
+    const p = prevThreads.get(t.id) || {}
+    const account = t.account || String(t.id).slice(0, String(t.id).indexOf(':'))
+    const messages = (t.messages || []).map(m => ({ ...m, account, from: m.from && own.has(String(m.from).toLowerCase()) ? 'me' : m.from }))
+    // 乐观已发未回显保留：后端增量仅 INBOX，Sent 副本回显滞后；
+    // 本地追加的 me 消息按 messageId 去重保留，服务端回显到达后以服务端版本为准
+    const ids = new Set(messages.map(m => m.id))
+    const pending = (p.messages || []).filter(m => m.from === 'me' && !ids.has(m.id))
+    const out = {
+      ...t,
+      account,
+      pinned: !!p.pinned,
+      muted: !!p.muted,
+      unread: t.unread || 0,
+      draft: p.draft || '',
+      messages: [...messages, ...pending],
+    }
+    if (p.draftData) out.draftData = p.draftData
+    if (p.draftTs) out.draftTs = p.draftTs
+    return out
+  })
+  const byAddr = new Map()
+  for (const c of old.contacts || []) {
+    const a = String(c.address || c.email || '').toLowerCase()
+    if (a) byAddr.set(a, c)
+  }
+  for (const c of data.contacts || []) {
+    const a = String(c.address || c.email || '').toLowerCase()
+    if (!a) continue
+    const p = byAddr.get(a)
+    if (p && p.saved && !c.saved) continue // 已存联系人不被陌生人覆盖
+    byAddr.set(a, { ...p, ...c })
+  }
+  const acctOfAddr = a => {
+    const t = threads.find(x => x.type === 'single' ? x.peer === a : (x.members || []).includes(a))
+    return t ? t.account : (accounts[0] ? accounts[0].id : undefined)
+  }
+  const contacts = [...byAddr.entries()].map(([a, c], i) => ({
+    tag: '', star: false, note: '', ...c,
+    id: a, address: a, email: c.email || a,
+    name: c.name || a.split('@')[0],
+    color: c.color || AV_COLORS[i % 10],
+    saved: !!c.saved,
+    account: accounts.some(x => x.id === c.account) ? c.account : acctOfAddr(a),
+  }))
+  return { accounts, threads, contacts }
+}

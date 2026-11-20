@@ -1,0 +1,23 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { hydrate } from './live-adapter.js'
+test('hydrate 保留 overlay + accounts 映射 + contacts 去重', () => {
+  const old = { accounts: [], threads: [{ id: 'a1:<m1@x>', pinned: true, muted: false, draftData: { subject: 'D' }, messages: [] }], contacts: [{ address: 'peer@x.com', name: '旧名', saved: true }] }
+  const out = hydrate(old, { accounts: [{ id: 'a1', email: 'me@x.com', provider: 'mock' }], threads: [{ id: 'a1:<m1@x>', type: 'single', peer: 'peer@x.com', messages: [{ id: '<m1@x>' }], unread: 1 }], contacts: [{ address: 'peer@x.com', name: '新名', saved: false }, { address: 'b@x.com', name: 'B', saved: false }] })
+  assert.equal(out.threads[0].pinned, true)
+  assert.deepEqual(out.threads[0].draftData, { subject: 'D' })
+  assert.equal(out.accounts[0].primary, true)
+  assert.equal(out.contacts.find(c => c.address === 'peer@x.com').saved, true) // 已存联系人不被陌生人覆盖
+  assert.equal(out.contacts.length, 2)
+})
+test('hydrate 保留未回显的乐观已发消息，回显后按 id 去重', () => {
+  const old = { accounts: [], threads: [{ id: 'a1:<m1@x>', messages: [{ id: '<m1@x>', from: 'peer@x.com' }, { id: '<sent9@x>', from: 'me', subject: 'Re: Hi', body: '乐观追加', ts: 99 }] }], contacts: [] }
+  const data = { accounts: [{ id: 'a1', email: 'me@x.com', provider: 'mock' }], threads: [{ id: 'a1:<m1@x>', type: 'single', peer: 'peer@x.com', messages: [{ id: '<m1@x>', from: 'peer@x.com' }], unread: 0 }], contacts: [] }
+  const out = hydrate(old, data)
+  assert.equal(out.threads[0].messages.length, 2) // 服务端未回显 Sent 副本前，乐观消息不丢
+  assert.equal(out.threads[0].messages[1].id, '<sent9@x>')
+  const echoed = { ...data, threads: [{ ...data.threads[0], messages: [{ id: '<m1@x>', from: 'peer@x.com' }, { id: '<sent9@x>', from: 'me@x.com', subject: 'Re: Hi', body: '乐观追加', ts: 100 }] }] }
+  const out2 = hydrate(out, echoed)
+  assert.equal(out2.threads[0].messages.length, 2) // 回显到达 → 按 messageId 去重，服务端版本为准
+  assert.equal(out2.threads[0].messages[1].ts, 100)
+})
