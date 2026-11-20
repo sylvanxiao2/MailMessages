@@ -3,3 +3,6 @@ node_modules/
 Thumbs.db
 .DS_Store
 *.log
+.superpowers/
+mailmessage-h5/server/data/
+mailmessage-h5/server/node_modules/
