@@ -13,6 +13,7 @@ process.env.MAILMSG_MOCK_IMAP_PORT = String(mock.imapPort)
 const vault = await import('../vault.mjs')
 const { PRESETS } = await import('../providers.mjs')
 const { createSync } = await import('../sync.mjs')
+const { ImapFlow } = await import('imapflow')
 const { once } = await import('node:events')
 
 // 挂起保护：超时即失败，而不是拖死整个测试进程（同 mock.test.mjs）
@@ -163,4 +164,56 @@ test('运行中服务端断开→close→offline→退避重连恢复', async t 
   assert.equal(eng.status(rec.id), 'ready')
   assert.equal(eng.rawOf(rec.id).length, 4) // 水位增量：不重复拉旧邮件
   eng.stop(rec.id); await m2.close()
+})
+
+// 回归缺陷 1：EXPUNGE 后 seq≠uid，水位派生区间必须走 UID FETCH（fetch 第三参 {uid:true}），
+// 否则 `lastUid+1:*` 被解释为序号区间 → 漏拉新邮件。用 stop/start 触发增量 pull，
+// 与 IDLE 推送解耦（缺陷 2 单独覆盖），RED 时精确暴露 seq 区间落空而非推送超时。
+test('EXPUNGE 后 seq≠uid：增量 UID FETCH 拉到新邮件且不重拉旧邮件', async t => {
+  const m = await startMock({}); PRESETS.mock.imap.port = m.imapPort
+  const rec = addAccount()
+  const eng = createSync()
+  const raw = new ImapFlow({ ...PRESETS.mock.imap, auth: { user: 'me@x.com', pass: 'any' }, logger: false })
+  raw.on('error', () => {})
+  t.after(async () => { eng.stop(rec.id); raw.close(); await m.close() })
+  await withTimeout(eng.start(rec.id), 8000, 'start')
+  assert.equal(eng.rawOf(rec.id).length, 4) // 水位 INBOX.lastUid=3
+  await raw.connect()
+  const lock = await raw.getMailboxLock('INBOX')
+  await raw.messageDelete('2', { uid: true }) // uid2 置 \Deleted 并 EXPUNGE（mock 无 UIDPLUS → 裸 EXPUNGE）
+  lock.release()
+  await raw.logout()
+  // 现 INBOX：uid1(seq1)、uid3(seq2)；注入 uid4(seq3) → seq 区间 4:* 落空，UID 区间 4:* 命中
+  m.inject(rawMsg('<m4@x>', 'After expunge'))
+  eng.stop(rec.id)
+  const p = once(eng, 'changed')
+  await eng.start(rec.id) // 复用 state 水位 lastUid=3 → 增量 pull
+  await withTimeout(p, 8000, 'incremental pull after expunge')
+  const inbox = eng.rawOf(rec.id).filter(x => x.folder === 'INBOX')
+  assert.ok(inbox.some(x => x.messageId === '<m4@x>'), 'uid4 必须被拉到（seq 解释下 4:* 在 max seq=3 时为空）')
+  assert.equal(inbox.length, 1) // uid1/uid3 低于水位，不得重拉
+  eng.stop(rec.id); await m.close()
+})
+
+// 回归缺陷 2：真实服务商仅对选中 mailbox 的连接推送 EXISTS。connect 最后 pull 的是 Sent，
+// 若不选回 INBOX 就 IDLE，INBOX 新邮件永远收不到推送（mock 已改为定向推送以暴露此缺陷）。
+test('IDLE 必须落在 INBOX：inject INBOX 触发推送，inject Sent 不触发', async t => {
+  const m = await startMock({}); PRESETS.mock.imap.port = m.imapPort
+  const rec = addAccount()
+  const eng = createSync()
+  t.after(async () => { eng.stop(rec.id); await m.close() })
+  await withTimeout(eng.start(rec.id), 8000, 'start')
+  assert.equal(eng.status(rec.id), 'ready')
+  const p = once(eng, 'changed')
+  m.inject(rawMsg('<m9@x>', 'Push to INBOX'))
+  await withTimeout(p, 8000, 'INBOX inject push while idle')
+  assert.ok(eng.rawOf(rec.id).some(x => x.messageId === '<m9@x>'))
+  let fired = false
+  const h = () => { fired = true }
+  eng.on('changed', h)
+  m.inject(rawMsg('<s2@x>', 'Sent only'), 'Sent') // sanity：Sent 注入不应惊动 INBOX IDLE
+  await new Promise(r => setTimeout(r, 500))
+  eng.off('changed', h)
+  assert.equal(fired, false)
+  eng.stop(rec.id); await m.close()
 })

@@ -25,7 +25,7 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
   })
   const imap = net.createServer(sock => {
     track(sock)
-    sock.on('close', () => idleSockets.delete(sock)) // IDLE 客户端断开即清理，inject 不再写死 socket
+    sock.on('close', () => { idleSockets.delete(sock); sock.selected = null }) // IDLE 客户端断开即清理，inject 不再写死 socket
     let box = null, buf = ''
     const send = s => sock.write(s + '\r\n')
     send('* OK [CAPABILITY IMAP4rev1 IDLE] mock ready')
@@ -42,7 +42,9 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
         if (cmd === 'CAPABILITY') { send('* CAPABILITY IMAP4rev1 IDLE'); send(`${tag} OK`) }
         else if (cmd === 'LOGIN') { if (failAuth) { failAuth = false; send(`${tag} NO auth failed`) } else send(`${tag} OK`) }
         else if (cmd === 'SELECT') {
-          box = boxes[args.replace(/"/g, '')] || boxes.INBOX
+          const name = args.replace(/"/g, '')
+          box = boxes[name] || boxes.INBOX
+          sock.selected = boxes[name] ? name : 'INBOX' // 真实服务商仅对选中 mailbox 的连接推送 EXISTS
           send(`* ${box.length} EXISTS`); send('* 0 RECENT')
           send(`* OK [UIDVALIDITY ${uidValidity}]`); send(`* OK [UIDNEXT ${Math.max(...box.map(x => x.uid)) + 1}]`)
           send(`${tag} OK [READ-WRITE]`)
@@ -71,8 +73,15 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
           }
           send(`${tag} OK`)
         }
+        else if (cmd === 'EXPUNGE') {
+          if (!box) { send(`${tag} NO no mailbox selected`); continue }
+          for (let idx = box.length - 1; idx >= 0; idx--) { // RFC 3501：按 seq 降序逐条应答
+            if (box[idx].flags.has('\\Deleted')) { box.splice(idx, 1); send(`* ${idx + 1} EXPUNGE`) }
+          }
+          send(`${tag} OK`)
+        }
         else if (cmd === 'IDLE') { idleTag = tag; idleSockets.add(sock); send('+ idling') }
-        else if (cmd === 'LOGOUT') { send('* BYE'); send(`${tag} OK`); sock.end() }
+        else if (cmd === 'LOGOUT') { sock.selected = null; send('* BYE'); send(`${tag} OK`); sock.end() }
         else send(`${tag} OK`)
       }
     })
@@ -100,7 +109,12 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
   })
   return new Promise(res => imap.listen(imapPort, '127.0.0.1', () => smtp.listen(smtpPort, '127.0.0.1', () => res({
     imapPort: imap.address().port, smtpPort: smtp.address().port, sent, storeLog,
-    inject(raw) { boxes.INBOX.push({ uid: Math.max(...boxes.INBOX.map(x => x.uid)) + 1, flags: new Set(), raw }); for (const s of idleSockets) if (!s.destroyed && s.writable) s.write(`* ${boxes.INBOX.length} EXISTS\r\n`) },
+    inject(raw, folder = 'INBOX') {
+      const name = boxes[folder] ? folder : 'INBOX'
+      const b = boxes[name]
+      b.push({ uid: Math.max(...b.map(x => x.uid)) + 1, flags: new Set(), raw })
+      for (const s of idleSockets) if (s.selected === name && !s.destroyed && s.writable) s.write(`* ${b.length} EXISTS\r\n`) // 仅选中该 mailbox 的 IDLE 连接
+    },
     resetUidValidity() { uidValidity = 2 },
     failNextAuth() { failAuth = true },
     close: () => new Promise(r => { for (const s of sockets) s.destroy(); imap.close(() => smtp.close(r)) }),

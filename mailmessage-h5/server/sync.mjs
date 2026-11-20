@@ -44,7 +44,9 @@ export function createSync() {
       if (w.uidValidity !== uidValidity) { w.uidValidity = uidValidity; w.lastUid = 0; run.raw = run.raw.filter(m => m.folder !== folder) }
       const cutoff = Date.now() - 30 * 864e5
       const range = w.lastUid ? `${w.lastUid + 1}:*` : '1:*'
-      for await (const m of run.client.fetch(range, { uid: true, flags: true, source: true })) {
+      // 缺陷修正：水位是 UID，区间必须走 UID FETCH（第三参 {uid:true}）；
+      // 第二参是查询字段（uid:true 仅表示响应含 UID）。按 seq 解释时 EXPUNGE 后 seq≠uid → 漏拉/重拉
+      for await (const m of run.client.fetch(range, { uid: true, flags: true, source: true }, { uid: true })) {
         if (m.uid <= w.lastUid) continue
         const p = parse(m.source)
         const h = p.headers
@@ -87,6 +89,7 @@ export function createSync() {
     await run.client.connect()
     run.status = 'syncing'; eng.emit('status', rec.id, 'syncing')
     for (const f of FOLDERS) await pull(run, rec, f)
+    await run.client.mailboxOpen('INBOX') // 缺陷修正：FOLDERS 末位是 Sent；真实服务商仅对选中 mailbox 推送 EXISTS，IDLE 必须落在 INBOX
     run.client.on('exists', async () => { try { await pull(run, rec, 'INBOX'); await reidle(run); eng.emit('changed', rec.id) } catch { /* close 事件接管重连 */ } })
     await reidle(run) // 偏差修正：IDLE 建立后再发 ready/changed（原 brief 在 idle() 前 emit，注入竞态丢 EXISTS）
     run.status = 'ready'; eng.emit('status', rec.id, 'ready')

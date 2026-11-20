@@ -183,6 +183,49 @@ test('半条命令后客户端 RST 服务器存活', async t => {
   fresh.sock.destroy()
 })
 
+// 回归 h：EXPUNGE 移除 \Deleted 消息，按 seq 降序回 EXPUNGE（RFC 3501），uid 与 seq 解耦
+test('EXPUNGE 按 seq 降序删除 \\Deleted 消息且 uid 不变', async t => {
+  const mock = await startMock({})
+  t.after(() => mock.close())
+  const { sock, waitFor, buf } = rawImap(mock.imapPort)
+  await waitFor(/^\* OK/m)
+  sock.write('e1 SELECT INBOX\r\n')
+  await waitFor(/^e1 OK/m)
+  sock.write('e2 STORE 1,3 +FLAGS (\\Deleted)\r\n')
+  await waitFor(/^e2 OK/m)
+  sock.write('e3 EXPUNGE\r\n')
+  await waitFor(/^e3 OK/m)
+  const b = buf()
+  assert.ok(b.includes('* 3 EXPUNGE'), 'seq 3 的 EXPUNGE 应答')
+  assert.ok(b.includes('* 1 EXPUNGE'), 'seq 1 的 EXPUNGE 应答')
+  assert.ok(b.indexOf('* 3 EXPUNGE') < b.indexOf('* 1 EXPUNGE'), '必须按 seq 降序')
+  sock.write('e4 FETCH 1:* (UID)\r\n')
+  await waitFor(/^e4 OK/m)
+  const uids = [...buf().matchAll(/^\* \d+ FETCH \(UID (\d+)/gm)].map(x => Number(x[1]))
+  assert.deepEqual(uids, [2]) // 剩 uid2 占 seq1：uid 与 seq 解耦
+  sock.destroy()
+})
+
+// 回归 i：inject 定向推送——仅向选中目标 mailbox 的 IDLE socket 发 EXISTS（真实服务商行为）
+test('inject 仅向选中对应 mailbox 的 IDLE 连接推送 EXISTS', async t => {
+  const mock = await startMock({})
+  t.after(() => mock.close())
+  const a = rawImap(mock.imapPort), b = rawImap(mock.imapPort)
+  await a.waitFor(/^\* OK/m); await b.waitFor(/^\* OK/m)
+  a.sock.write('a1 SELECT INBOX\r\n'); await a.waitFor(/^a1 OK/m)
+  b.sock.write('b1 SELECT Sent\r\n'); await b.waitFor(/^b1 OK/m)
+  a.sock.write('a2 IDLE\r\n'); await a.waitFor(/^\+ idling/m)
+  b.sock.write('b2 IDLE\r\n'); await b.waitFor(/^\+ idling/m)
+  mock.inject('From: n@x.com\r\nTo: me@x.com\r\nSubject: INBOX-ONLY\r\nMessage-ID: <i1@x>\r\n\r\nx\r\n') // 默认 INBOX
+  await a.waitFor(/^\* 4 EXISTS/m)
+  mock.inject('From: n@x.com\r\nTo: me@x.com\r\nSubject: SENT-ONLY\r\nMessage-ID: <i2@x>\r\n\r\ny\r\n', 'Sent')
+  await b.waitFor(/^\* 2 EXISTS/m)
+  await new Promise(r => setTimeout(r, 200)) // 给错误广播留出到达窗口
+  assert.equal((a.buf().match(/EXISTS/g) || []).length, 2) // SELECT 3 + INBOX inject 4；无 Sent 推送
+  assert.equal((b.buf().match(/EXISTS/g) || []).length, 2) // SELECT 1 + Sent inject 2；无 INBOX 推送
+  a.sock.destroy(); b.sock.destroy()
+})
+
 // 回归 g：STORE 缺 op/flags → BAD 而非 TypeError 崩溃，服务器存活
 test('STORE 缺 op 返回 BAD 且服务器存活', async t => {
   const mock = await startMock({ imapPort: 0, smtpPort: 0 })
