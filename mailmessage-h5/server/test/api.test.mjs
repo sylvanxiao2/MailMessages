@@ -1,0 +1,146 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+process.env.MAILMSG_DATA_DIR = mkdtempSync(join(tmpdir(), 'api-'))
+process.env.MAILMSG_MOCK = '1'
+const { startMock } = await import('./mock-mail-server.mjs')
+// 偏差（brief 修正，同 T4 模式）：PRESETS.mock 在模块加载时读 env 端口，
+// 必须先起 mock、设 env，再动态 import sync/api（brief 原序在 import 之后设 env → 端口落默认 1143/1025）
+const mock = await startMock({})
+process.env.MAILMSG_MOCK_IMAP_PORT = String(mock.imapPort)
+process.env.MAILMSG_MOCK_SMTP_PORT = String(mock.smtpPort)
+const { createSync } = await import('../sync.mjs')
+const { createApp } = await import('../api.mjs')
+const { PRESETS } = await import('../providers.mjs')
+const vault = await import('../vault.mjs')
+
+// 挂起保护（同 sync.test.mjs）：超时即失败，而不是拖死整个测试进程
+const withTimeout = (p, ms, label) => {
+  let t
+  return Promise.race([
+    p,
+    new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`timeout(${ms}ms): ${label}`)), ms) }),
+  ]).finally(() => clearTimeout(t))
+}
+
+test('绑定→线程→发信→已读→SSE 全链路 + 错误归一 + mock 门禁', async t => {
+  const engine = createSync()
+  const app = createApp({ engine })
+  const srv = app.listen(0, '127.0.0.1')
+  let acc
+  // 偏差补充：失败路径也清理——停 engine（防退避重连定时器拖住进程）、强关 srv 全部连接
+  // （断言失败时 SSE reader 未 cancel，srv.close 会一直等开放连接）、关 mock
+  t.after(async () => { if (acc) engine.stop(acc); if (srv.listening) { srv.close(); srv.closeAllConnections() } await mock.close() })
+  await new Promise(r => srv.once('listening', r)) // 偏差补充：listen 异步，address() 须待 listening（brief 原样取 null.port 会崩）
+  const base = `http://127.0.0.1:${srv.address().port}`
+  const J = (p, o) => fetch(base + p, { headers: { 'Content-Type': 'application/json' }, ...o }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  let r = await J('/api/accounts', { method: 'POST', body: JSON.stringify({ provider: 'qq', email: 'me@x.com', kind: 'authcode', secret: 'x' }) })
+  assert.equal(r.status, 400); assert.ok(['AUTH_FAILED', 'NETWORK'].includes(r.body.code)) // qq 真 host 不可达→NETWORK；凭据错→AUTH_FAILED
+  r = await J('/api/accounts', { method: 'POST', body: JSON.stringify({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' }) })
+  assert.equal(r.status, 201)
+  acc = r.body.id
+  r = await J('/api/threads?account=' + acc)
+  // 偏差（brief 断言修正）：实测 mock 夹具经 mapper 主题回退合并 Sent <s1@x>（Re: Hi）入 <m1@x> 线程，
+  // 线程数为 2（single m1+m2+s1 / group m3）而非 brief 的 3；mapper 行为有独立测试覆盖，不改上游
+  assert.equal(r.body.threads.length, 2)
+  const t2 = r.body.threads.find(x => x.type === 'group')
+  assert.ok(t2)
+  r = await J('/api/send', { method: 'POST', body: JSON.stringify({ account: acc, to: ['peer@x.com'], cc: [], subject: 'T', body: 'B' }) })
+  assert.equal(r.status, 200); assert.match(r.body.messageId, /@/)
+  assert.equal(mock.sent.length, 1)
+  r = await J(`/api/threads/${encodeURIComponent(t2.id)}/read`, { method: 'POST' })
+  assert.equal(r.status, 200)
+  const ev = fetch(base + '/api/events')
+  const reader = (await ev).body.getReader()
+  mock.inject('From: peer@x.com\r\nTo: me@x.com\r\nSubject: Push\r\nMessage-ID: <p1@x>\r\nDate: Thu, 19 Nov 2026 04:00:00 +0000\r\n\r\npush\r\n')
+  const { value } = await withTimeout(reader.read(), 8000, 'SSE mail-new') // 偏差补充：挂起保护
+  assert.match(new TextDecoder().decode(value), /mail-new/)
+  reader.cancel()
+  delete process.env.MAILMSG_MOCK
+  r = await J('/api/accounts', { method: 'POST', body: JSON.stringify({ provider: 'mock', email: 'z@x.com', kind: 'authcode', secret: 'x' }) })
+  assert.equal(r.body.code, 'VALIDATION')
+  process.env.MAILMSG_MOCK = '1'
+  srv.close(); await mock.close()
+})
+
+// 本地可测面（控制器裁定 6）：oauth/start 仅构造 URL 不发网络；callback 只测坏 state（不触真实 token 端点）
+test('OAuth start 形状/坏 state、列表凭据红线、线程消息、解绑、未运行 404、CORS', async t => {
+  const m = await startMock({})
+  PRESETS.mock.imap.port = m.imapPort // 既有直接覆写 PRESETS 模式（第二实例端口）
+  PRESETS.mock.smtp.port = m.smtpPort
+  const engine = createSync()
+  const app = createApp({ engine })
+  const srv = app.listen(0, '127.0.0.1')
+  const accs = []
+  t.after(async () => { for (const id of accs) engine.stop(id); if (srv.listening) { srv.close(); srv.closeAllConnections() } await m.close() })
+  await new Promise(r => srv.once('listening', r)) // 同上：待 listening 再取端口
+  const base = `http://127.0.0.1:${srv.address().port}`
+  const J = (p, o) => fetch(base + p, { headers: { 'Content-Type': 'application/json' }, ...o }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  // health
+  let r = await J('/api/health')
+  assert.equal(r.status, 200); assert.equal(r.body.mode, 'live')
+  // oauth/start：url 参数形状 + state；redirect_uri 固定 8787（即使本测试 listen 随机端口）
+  r = await J('/api/oauth/start', { method: 'POST', body: JSON.stringify({ provider: 'gmail', clientId: 'cid-1', email: 'me@gmail.com' }) })
+  assert.equal(r.status, 200)
+  assert.ok(typeof r.body.state === 'string' && r.body.state.length > 0)
+  const u = new URL(r.body.url)
+  assert.equal(u.origin + u.pathname, 'https://accounts.google.com/o/oauth2/v2/auth')
+  assert.equal(u.searchParams.get('client_id'), 'cid-1')
+  assert.equal(u.searchParams.get('redirect_uri'), 'http://127.0.0.1:8787/api/oauth/callback')
+  assert.equal(u.searchParams.get('code_challenge_method'), 'S256')
+  assert.ok(u.searchParams.get('code_challenge'))
+  assert.equal(u.searchParams.get('state'), r.body.state)
+  // callback 坏 state → 400 VALIDATION（state 校验先于换 token，不触真实端点）
+  r = await J('/api/oauth/callback?state=bogus&code=x')
+  assert.equal(r.status, 400); assert.equal(r.body.code, 'VALIDATION')
+  // 无 oauth 能力的服务商 → VALIDATION
+  r = await J('/api/oauth/start', { method: 'POST', body: JSON.stringify({ provider: 'qq', clientId: 'c' }) })
+  assert.equal(r.status, 400); assert.equal(r.body.code, 'VALIDATION')
+  // 未知账户 → 404 NOT_FOUND + 中文 hint
+  r = await J('/api/threads?account=nope')
+  assert.equal(r.status, 404); assert.equal(r.body.code, 'NOT_FOUND'); assert.ok(r.body.hint)
+  r = await J('/api/send', { method: 'POST', body: JSON.stringify({ account: 'nope', to: ['a@x.com'] }) })
+  assert.equal(r.status, 404); assert.equal(r.body.code, 'NOT_FOUND')
+  // 绑定 mock → 201 响应仅白名单字段（凭据红线：vault.add 返回含密文的全量记录，不得直出）
+  r = await J('/api/accounts', { method: 'POST', body: JSON.stringify({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' }) })
+  assert.equal(r.status, 201)
+  assert.deepEqual(Object.keys(r.body).sort(), ['createdAt', 'email', 'id', 'kind', 'provider'])
+  const acc = r.body.id; accs.push(acc)
+  // 列表带状态、无任何凭据字段
+  r = await J('/api/accounts')
+  assert.equal(r.status, 200)
+  const mine = r.body.find(a => a.id === acc)
+  assert.ok(mine && mine.status)
+  for (const k of ['secret', 'secretEnc', 'oauth', 'clientId']) assert.ok(!(k in mine), `列表不得含 ${k}`)
+  // 线程消息（express 对 :id 解码一次，id 含 ':' 与 '<>'）
+  r = await J('/api/threads?account=' + acc)
+  const th = r.body.threads.find(x => x.type === 'group')
+  r = await J('/api/threads/' + encodeURIComponent(th.id) + '/messages')
+  assert.equal(r.status, 200)
+  assert.ok(r.body.messages.length >= 1)
+  assert.ok(r.body.messages.every(x => x.id && x.from))
+  // send 空收件人 → VALIDATION
+  r = await J('/api/send', { method: 'POST', body: JSON.stringify({ account: acc, to: [], subject: 's', body: 'b' }) })
+  assert.equal(r.status, 400); assert.equal(r.body.code, 'VALIDATION')
+  // 已落库但未运行 sync 的账户 read → 404（markRead 对非运行账户抛 TypeError，须前置守卫）
+  const idle = vault.add({ provider: 'mock', email: 'idle@x.com', kind: 'authcode', secret: 'any' })
+  r = await J(`/api/threads/${encodeURIComponent(idle.id + ':<m1@x>')}/read`, { method: 'POST' })
+  assert.equal(r.status, 404); assert.equal(r.body.code, 'NOT_FOUND')
+  vault.remove(idle.id)
+  // 解绑 → 200，vault 记录即删（密文不留残），随后线程 404
+  r = await J('/api/accounts/' + acc, { method: 'DELETE' })
+  assert.equal(r.status, 200)
+  assert.ok(!vault.list().some(a => a.id === acc))
+  r = await J('/api/threads?account=' + acc)
+  assert.equal(r.status, 404)
+  // CORS：仅 loopback 源放行；预检 204
+  let res = await fetch(base + '/api/health', { headers: { Origin: 'http://localhost:5173' } })
+  assert.equal(res.headers.get('access-control-allow-origin'), 'http://localhost:5173')
+  res = await fetch(base + '/api/health', { headers: { Origin: 'http://evil.example' } })
+  assert.equal(res.headers.get('access-control-allow-origin'), null)
+  res = await fetch(base + '/api/accounts', { method: 'OPTIONS', headers: { Origin: 'http://127.0.0.1:5173', 'Access-Control-Request-Method': 'POST' } })
+  assert.equal(res.status, 204)
+  assert.equal(res.headers.get('access-control-allow-origin'), 'http://127.0.0.1:5173')
+})
