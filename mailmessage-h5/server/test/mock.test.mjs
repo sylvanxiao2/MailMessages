@@ -1,8 +1,35 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import net from 'node:net'
 import { ImapFlow } from 'imapflow'
 import nodemailer from 'nodemailer'
 import { startMock } from './mock-mail-server.mjs'
+
+// 挂起保护：超时即失败，而不是拖死整个测试进程
+const withTimeout = (p, ms, label) => {
+  let t
+  return Promise.race([
+    p,
+    new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`timeout(${ms}ms): ${label}`)), ms) }),
+  ]).finally(() => clearTimeout(t))
+}
+const mkClient = port => {
+  const c = new ImapFlow({ host: '127.0.0.1', port, secure: false, auth: { user: 'me@x.com', pass: 'any' }, logger: false })
+  c.on('error', () => {}) // 服务端 destroy socket 时避免未处理 error 事件
+  return c
+}
+// raw IMAP 连接：imapflow 会在客户端过滤不存在的 uid（resolveRange 返回 false 不发命令），
+// 非法 STORE / SELECT 前 FETCH 这类协议级回归用裸 socket 直发
+const rawImap = port => {
+  const sock = net.connect(port, '127.0.0.1')
+  let buf = ''
+  sock.on('data', d => { buf += d.toString('utf8') })
+  const waitFor = re => withTimeout(new Promise(res => {
+    const check = () => { const m = buf.match(re); if (m) { sock.off('data', check); res(m) } }
+    sock.on('data', check); check()
+  }), 3000, `raw wait ${re}`)
+  return { sock, waitFor, buf: () => buf }
+}
 test('imapflow 能登录/拉取/STORE；nodemailer 能发', async () => {
   const mock = await startMock({ imapPort: 0, smtpPort: 0 })
   const client = new ImapFlow({ host: '127.0.0.1', port: mock.imapPort, secure: false, auth: { user: 'me@x.com', pass: 'any' }, logger: false })
@@ -19,5 +46,93 @@ test('imapflow 能登录/拉取/STORE；nodemailer 能发', async () => {
   const info = await tx.sendMail({ from: 'me@x.com', to: 'peer@x.com', subject: 'T', text: 'B' })
   assert.match(info.messageId, /@/)
   assert.equal(mock.sent.length, 1)
+  await mock.close()
+})
+
+// 回归 a1：存活非 IDLE 连接（login+select+fetch，不 logout）时 close() 必须能完成
+test('close() 在存活非 IDLE 客户端连接下仍能 resolve', async () => {
+  const mock = await startMock({ imapPort: 0, smtpPort: 0 })
+  const client = mkClient(mock.imapPort)
+  await client.connect()
+  const lock = await client.getMailboxLock('INBOX')
+  for await (const m of client.fetch('1:*', { uid: true })) void m
+  lock.release() // 不 logout：底层 socket 仍存活
+  try {
+    await withTimeout(mock.close(), 3000, 'mock.close() with live non-IDLE socket')
+  } finally {
+    client.close()
+  }
+})
+
+// 回归 a2：failNextAuth 拒绝后遗留的 socket 不应阻塞 close()
+test('close() 在 failNextAuth 拒绝后仍能 resolve', async () => {
+  const mock = await startMock({ imapPort: 0, smtpPort: 0 })
+  mock.failNextAuth()
+  const bad = mkClient(mock.imapPort)
+  await assert.rejects(bad.connect())
+  try {
+    await withTimeout(mock.close(), 3000, 'mock.close() after failNextAuth rejection')
+  } finally {
+    bad.close()
+  }
+})
+
+// 回归 b：inject 后 UID FETCH `${maxUid+1}:*` 增量区间 + n:m / 逗号集合 / n>max 空结果
+test('UID FETCH 增量区间 4:* 与 n:m 集合', async () => {
+  const mock = await startMock({ imapPort: 0, smtpPort: 0 })
+  const client = mkClient(mock.imapPort)
+  await client.connect()
+  const lock = await client.getMailboxLock('INBOX')
+  mock.inject('From: n@x.com\r\nTo: me@x.com\r\nSubject: NEW-MSG\r\nMessage-ID: <m4@x>\r\n\r\nnew body\r\n')
+  const inc = []
+  for await (const m of client.fetch('4:*', { uid: true, source: true }, { uid: true })) inc.push(m)
+  assert.equal(inc.length, 1)
+  assert.equal(inc[0].uid, 4)
+  assert.match(inc[0].source.toString(), /NEW-MSG/)
+  const rng = []
+  for await (const m of client.fetch('2:3', { uid: true }, { uid: true })) rng.push(m)
+  assert.deepEqual(rng.map(m => m.uid), [2, 3])
+  const seqs = [] // 无 UID 前缀 → 按 1-based 序号匹配
+  for await (const m of client.fetch('1,3', { uid: true })) seqs.push(m)
+  assert.deepEqual(seqs.map(m => m.uid), [1, 3])
+  const empty = [] // n > max 时 n:* 为空（IMAP 语义）
+  for await (const m of client.fetch('5:*', { uid: true }, { uid: true })) empty.push(m)
+  assert.equal(empty.length, 0)
+  lock.release()
+  await client.logout()
+  await mock.close()
+})
+
+// 回归 c：STORE 不存在的 uid → 干净 NO，服务器存活可继续服务；seq STORE 按序号匹配
+test('STORE 不存在 uid 返回 NO 且服务器存活', async () => {
+  const mock = await startMock({ imapPort: 0, smtpPort: 0 })
+  const { sock, waitFor, buf } = rawImap(mock.imapPort)
+  await waitFor(/^\* OK/m)
+  sock.write('s1 SELECT INBOX\r\n')
+  await waitFor(/^s1 OK/m)
+  sock.write('s2 UID STORE 999 +FLAGS (\\Seen)\r\n')
+  assert.ok(await waitFor(/^s2 NO/m))
+  sock.write('s3 UID FETCH 1:* (UID FLAGS)\r\n') // 后续命令仍正常
+  await waitFor(/^s3 OK/m)
+  assert.equal((buf().match(/^\* \d+ FETCH/gm) || []).length, 3)
+  sock.write('s4 STORE 2 +FLAGS (\\Flagged)\r\n') // 无 UID 前缀 → 序号 2
+  await waitFor(/^s4 OK/m)
+  assert.ok(mock.storeLog.some(e => e.uid === 2 && e.add === true && e.fl.includes('\\Flagged')))
+  sock.destroy()
+  await mock.close()
+})
+
+// 回归 d：SELECT 前 FETCH → NO 而非崩溃（raw socket）
+test('SELECT 前 FETCH 返回 NO 不崩溃', async () => {
+  const mock = await startMock({ imapPort: 0, smtpPort: 0 })
+  const { sock, waitFor } = rawImap(mock.imapPort)
+  await waitFor(/^\* OK/m)
+  sock.write('a1 UID FETCH 1:* (UID FLAGS)\r\n')
+  assert.ok(await waitFor(/^a1 NO/m))
+  sock.write('a2 SELECT INBOX\r\n')
+  await waitFor(/^a2 OK/m)
+  sock.write('a3 FETCH 1 (UID)\r\n')
+  await waitFor(/^a3 OK/m)
+  sock.destroy()
   await mock.close()
 })

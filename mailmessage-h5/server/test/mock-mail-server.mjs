@@ -11,8 +11,20 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
     Sent: [{ uid: 1, flags: new Set(['\\Seen']), raw: mail({ from: 'me@x.com', to: 'peer@x.com', subject: 'Re: Hi', mid: '<s1@x>' }) }],
   }
   let uidValidity = 1, failAuth = false, idleTag = 'idle'
-  const sent = [], storeLog = [], idleSockets = new Set()
+  const sent = [], storeLog = [], idleSockets = new Set(), sockets = new Set()
+  const track = sock => { sockets.add(sock); sock.on('close', () => sockets.delete(sock)) }
+  // IMAP sequence-set：逗号分隔，每项 n / n:m / n:* / *；n:* 为 n..max（n>max 时为空）
+  const matchSeq = (set, val, max) => set.split(',').some(item => {
+    if (item === '*') return val === max
+    const [a, b] = item.split(':')
+    const n = a === '*' ? max : Number(a)
+    if (b === undefined) return val === n
+    if (b === '*') return val >= n && val <= max
+    const m = Number(b)
+    return val >= Math.min(n, m) && val <= Math.max(n, m)
+  })
   const imap = net.createServer(sock => {
+    track(sock)
     let box = null, buf = ''
     const send = s => sock.write(s + '\r\n')
     send('* OK [CAPABILITY IMAP4rev1 IDLE] mock ready')
@@ -35,19 +47,27 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
           send(`${tag} OK [READ-WRITE]`)
         }
         else if (cmd === 'FETCH') {
+          if (!box) { send(`${tag} NO no mailbox selected`); continue }
           const seq = args.split(' ')[0]
-          const items = box.map((mm, idx) => ({ mm, idx })).filter(({ mm, idx }) => seq === '1:*' || (uidPrefix ? String(mm.uid) === seq : String(idx + 1) === seq))
+          const max = uidPrefix ? Math.max(...box.map(x => x.uid)) : box.length
+          const items = box.map((mm, idx) => ({ mm, idx })).filter(({ mm, idx }) => matchSeq(seq, uidPrefix ? mm.uid : idx + 1, max))
           for (const { mm, idx } of items) send(`* ${idx + 1} FETCH (UID ${mm.uid} FLAGS (${[...mm.flags].join(' ')}) BODY[] {${Buffer.byteLength(mm.raw)}}\r\n${mm.raw})`)
           send(`${tag} OK`)
         }
         else if (cmd === 'STORE') {
+          if (!box) { send(`${tag} NO no mailbox selected`); continue }
           const [seq, op, ...fl] = args.split(' ')
           const add = op.toUpperCase().includes('+')
           const flags = fl.join(' ').replace(/[()]/g, '').split(' ').filter(Boolean)
-          const mm = box.find(x => String(x.uid) === seq)
-          for (const f of flags) add ? mm.flags.add(f) : mm.flags.delete(f)
-          storeLog.push({ uid: mm.uid, add, fl: flags })
-          send(`* ${box.indexOf(mm) + 1} FETCH (FLAGS (${[...mm.flags].join(' ')}))`); send(`${tag} OK`)
+          const max = uidPrefix ? Math.max(...box.map(x => x.uid)) : box.length
+          const targets = box.filter((mm, idx) => matchSeq(seq, uidPrefix ? mm.uid : idx + 1, max))
+          if (!targets.length) { send(`${tag} NO no matching messages`); continue }
+          for (const mm of targets) {
+            for (const f of flags) add ? mm.flags.add(f) : mm.flags.delete(f)
+            storeLog.push({ uid: mm.uid, add, fl: flags })
+            send(`* ${box.indexOf(mm) + 1} FETCH (FLAGS (${[...mm.flags].join(' ')}))`)
+          }
+          send(`${tag} OK`)
         }
         else if (cmd === 'IDLE') { idleTag = tag; idleSockets.add(sock); send('+ idling') }
         else if (cmd === 'LOGOUT') { send('* BYE'); send(`${tag} OK`); sock.end() }
@@ -56,6 +76,7 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
     })
   })
   const smtp = net.createServer(sock => {
+    track(sock)
     let inData = false, data = ''
     sock.write('220 mock smtp\r\n')
     sock.on('data', d => {
@@ -80,6 +101,6 @@ export function startMock({ imapPort = 0, smtpPort = 0 } = {}) {
     inject(raw) { boxes.INBOX.push({ uid: Math.max(...boxes.INBOX.map(x => x.uid)) + 1, flags: new Set(), raw }); for (const s of idleSockets) s.write(`* ${boxes.INBOX.length} EXISTS\r\n`) },
     resetUidValidity() { uidValidity = 2 },
     failNextAuth() { failAuth = true },
-    close: () => new Promise(r => { for (const s of idleSockets) s.destroy(); imap.close(() => smtp.close(r)) }),
+    close: () => new Promise(r => { for (const s of sockets) s.destroy(); imap.close(() => smtp.close(r)) }),
   }))))
 }
