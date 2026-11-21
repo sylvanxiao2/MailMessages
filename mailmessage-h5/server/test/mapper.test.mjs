@@ -51,3 +51,27 @@ test('线程 root 取最早消息（非时序输入）', () => {
   assert.equal(r2.threads[0].id, 'a1:<m1@x>')
   assert.equal(r2.threads[0].messages[0].ts, 1000)
 })
+// 回归（Task 7 浏览器实测暴露）：真实服务商中文邮件几乎必带 RFC 2047 encoded-word 头
+// 与 base64/QP 正文；不解码则气泡显示原始编码串
+test('RFC 2047 头解码：B/Q 编码、相邻词空白忽略、发件人名', () => {
+  const raw = 'Subject: =?UTF-8?B?57Sn5oCl6YCa55+l?=\r\nFrom: =?UTF-8?Q?=E5=BC=A0=E4=B8=89?= <z@x.com>\r\n\r\nx'
+  const p = parse(raw)
+  assert.equal(p.headers.get('subject'), '紧急通知')
+  assert.equal(p.headers.get('from'), '张三 <z@x.com>')
+  const split = 'Subject: =?UTF-8?B?57Sn5oCl?=\r\n =?UTF-8?B?6YCa55+l?=\r\n\r\nx'
+  assert.equal(parse(split).headers.get('subject'), '紧急通知')
+})
+test('正文 CTE 解码：base64 / quoted-printable / charset', () => {
+  const b64 = 'Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n' + Buffer.from('你好，世界').toString('base64') + '\r\n'
+  assert.equal(parse(b64).text, '你好，世界')
+  const qp = 'Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=E4=BD=A0=E5=A5=BD=\r\nsoft\r\n'
+  assert.equal(parse(qp).text, '你好soft')
+  const gbk = 'Content-Type: text/plain; charset=gbk\r\nContent-Transfer-Encoding: base64\r\n\r\n' + Buffer.from([0xc4, 0xe3, 0xba, 0xc3]).toString('base64')
+  assert.equal(parse(gbk).text, '你好')
+})
+test('multipart 内 base64 正文与编码附件名', () => {
+  const raw = 'Content-Type: multipart/mixed; boundary="BB"\r\n\r\n--BB\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n' + Buffer.from('正文').toString('base64') + '\r\n--BB\r\nContent-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="=?UTF-8?B?5oql5ZGKLnBkZg==?="\r\n\r\n' + Buffer.from('PDFBYTES').toString('base64') + '\r\n--BB--\r\n'
+  const p = parse(raw)
+  assert.equal(p.text, '正文')
+  assert.deepEqual(p.attachments, [{ name: '报告.pdf', size: 8 }])
+})

@@ -54,7 +54,8 @@ export function createApp({ engine }) {
   })
   app.use(express.json())
 
-  app.get('/api/health', (req, res) => res.json({ ok: true, mode: 'live', version: '0.1.0' }))
+  // mock 标志仅供绑定页决定是否展示 Mock 预设；不暴露任何凭据信息
+  app.get('/api/health', (req, res) => res.json({ ok: true, mode: 'live', version: '0.1.0', mock: process.env.MAILMSG_MOCK === '1' }))
 
   // 列表：vault.list() 白名单形状 + 运行状态，无任何凭据字段
   app.get('/api/accounts', (req, res) => res.json(vault.list().map(r => ({ ...r, status: engine.status(r.id) }))))
@@ -74,7 +75,7 @@ export function createApp({ engine }) {
   app.delete('/api/accounts/:id', wrap(async (req, res) => {
     const { id } = req.params
     if (!vault.list().some(r => r.id === id)) throw err('NOT_FOUND', '账户不存在或已解绑')
-    engine.stop(id)
+    engine.forget(id) // 停引擎并删除该账户水位（state.json 不留解绑账户数据）
     vault.remove(id) // 解绑即删密文记录，无回收站
     res.json({ ok: true })
   }))

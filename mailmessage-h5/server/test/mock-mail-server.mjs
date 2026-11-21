@@ -78,7 +78,12 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
         else if (cmd === 'EXPUNGE') {
           if (!box) { send(`${tag} NO no mailbox selected`); continue }
           for (let idx = box.length - 1; idx >= 0; idx--) { // RFC 3501：按 seq 降序逐条应答
-            if (box[idx].flags.has('\\Deleted')) { box.splice(idx, 1); send(`* ${idx + 1} EXPUNGE`) }
+            if (box[idx].flags.has('\\Deleted')) {
+              box.splice(idx, 1)
+              // RFC 3501：untagged EXPUNGE 必须广播给所有选中该 mailbox 的连接（含 IDLE 中的），
+              // 否则其他客户端计数不更新，后续 EXISTS 与旧计数相同 → 不触发 exists 事件
+              for (const s of sockets) if (s.selected === sock.selected && !s.destroyed && s.writable) s.write(`* ${idx + 1} EXPUNGE\r\n`)
+            }
           }
           send(`${tag} OK`)
         }

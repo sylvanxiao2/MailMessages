@@ -35,7 +35,9 @@ export function createSync() {
     }
     return { user: rec.email, accessToken: o.access }
   }
-  const pull = async (run, rec, folder) => {
+  // fresh=true（connect/重连首拉）：raw 仅内存态，进程重启/重连后必须按窗口全量重建该文件夹，
+  // 否则水位挡住重拉、历史会话全丢；水位仅用于 IDLE 增量（exists）
+  const pull = async (run, rec, folder, fresh = false) => {
     const lock = await run.client.getMailboxLock(folder)
     try {
       // 偏差修正：getMailboxLock 同路径走快路径不重 SELECT，UIDVALIDITY 变更必须强制重 SELECT 才可见
@@ -43,13 +45,14 @@ export function createSync() {
       const uidValidity = Number(mb.uidValidity) // 偏差修正：imapflow 返回 BigInt，JSON.stringify 无法序列化
       const w = ((state[rec.id] ||= {})[folder] ||= { uidValidity, lastUid: 0 })
       if (w.uidValidity !== uidValidity) { w.uidValidity = uidValidity; w.lastUid = 0; run.raw = run.raw.filter(m => m.folder !== folder) }
-      const initial = w.lastUid === 0 // 缺陷修正：必须在重置分支之后取值，否则 UIDVALIDITY 变更后的全量重拉绕过 30 天窗口
+      if (fresh) run.raw = run.raw.filter(m => m.folder !== folder)
+      const initial = fresh || w.lastUid === 0 // 缺陷修正：必须在重置分支之后取值，否则 UIDVALIDITY 变更后的全量重拉绕过 30 天窗口
       const cutoff = Date.now() - 30 * 864e5
-      const range = w.lastUid ? `${w.lastUid + 1}:*` : '1:*'
+      const range = !fresh && w.lastUid ? `${w.lastUid + 1}:*` : '1:*'
       // 缺陷修正：水位是 UID，区间必须走 UID FETCH（第三参 {uid:true}）；
       // 第二参是查询字段（uid:true 仅表示响应含 UID）。按 seq 解释时 EXPUNGE 后 seq≠uid → 漏拉/重拉
       for await (const m of run.client.fetch(range, { uid: true, flags: true, source: true }, { uid: true })) {
-        if (m.uid <= w.lastUid) continue
+        if (!fresh && m.uid <= w.lastUid) continue
         const p = parse(m.source)
         const h = p.headers
         const date = Date.parse(h.get('date') || '') || Date.now()
@@ -94,7 +97,7 @@ export function createSync() {
     await client.connect()
     run.status = 'syncing'; eng.emit('status', rec.id, 'syncing')
     try {
-      for (const f of FOLDERS) await pull(run, rec, f)
+      for (const f of FOLDERS) await pull(run, rec, f, true)
     } catch (e) {
       await dispose(client) // 缺陷修正：pull 失败不伴随 close，不处置则 run.client 被重连替换后旧 socket 泄漏
       throw e
@@ -127,6 +130,11 @@ export function createSync() {
     run.client?.logout().catch(() => {})
     runs.delete(accountId)
   }
+  // 解绑清理：stop 保留水位（供重启/重连复用），forget 才删 state.json 条目，不留孤儿数据
+  const forget = accountId => {
+    stop(accountId)
+    if (state[accountId]) { delete state[accountId]; saveState(state) }
+  }
   const markRead = async (accountId, messageIds) => {
     const run = runs.get(accountId)
     const uids = run.raw.filter(m => m.folder === 'INBOX' && messageIds.includes(m.messageId) && !m.flags.includes('\\Seen')).map(m => m.uid)
@@ -137,5 +145,5 @@ export function createSync() {
     await reidle(run) // 偏差修正：STORE 打断 IDLE，恢复并待建立后再通知，继续接收 EXISTS 推送
     eng.emit('changed', accountId)
   }
-  return Object.assign(eng, { start, stop, markRead, rawOf: id => runs.get(id)?.raw || [], status: id => runs.get(id)?.status || 'offline' })
+  return Object.assign(eng, { start, stop, forget, markRead, rawOf: id => runs.get(id)?.raw || [], status: id => runs.get(id)?.status || 'offline' })
 }

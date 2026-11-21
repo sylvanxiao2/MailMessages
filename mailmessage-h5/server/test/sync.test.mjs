@@ -163,13 +163,13 @@ test('运行中服务端断开→close→offline→退避重连恢复', async t 
   t.after(() => m2.close())
   await withTimeout(once(eng, 'changed'), 12000, 'reconnect after server restart')
   assert.equal(eng.status(rec.id), 'ready')
-  assert.equal(eng.rawOf(rec.id).length, 4) // 水位增量：不重复拉旧邮件
+  assert.equal(eng.rawOf(rec.id).length, 4) // 重连窗口重建：不丢不重
   eng.stop(rec.id); await m2.close()
 })
 
 // 回归缺陷 1：EXPUNGE 后 seq≠uid，水位派生区间必须走 UID FETCH（fetch 第三参 {uid:true}），
-// 否则 `lastUid+1:*` 被解释为序号区间 → 漏拉新邮件。用 stop/start 触发增量 pull，
-// 与 IDLE 推送解耦（缺陷 2 单独覆盖），RED 时精确暴露 seq 区间落空而非推送超时。
+// 否则 `lastUid+1:*` 被解释为序号区间 → 漏拉新邮件。经 IDLE 推送触发增量 pull（connect 首拉为窗口重建，
+// 不经过水位区间），并断言旧消息仍在缓存，证明走的是增量而非全量。
 test('EXPUNGE 后 seq≠uid：增量 UID FETCH 拉到新邮件且不重拉旧邮件', async t => {
   const m = await startMock({}); PRESETS.mock.imap.port = m.imapPort
   const rec = addAccount()
@@ -185,15 +185,32 @@ test('EXPUNGE 后 seq≠uid：增量 UID FETCH 拉到新邮件且不重拉旧邮
   lock.release()
   await raw.logout()
   // 现 INBOX：uid1(seq1)、uid3(seq2)；注入 uid4(seq3) → seq 区间 4:* 落空，UID 区间 4:* 命中
-  m.inject(rawMsg('<m4@x>', 'After expunge'))
-  eng.stop(rec.id)
   const p = once(eng, 'changed')
-  await eng.start(rec.id) // 复用 state 水位 lastUid=3 → 增量 pull
+  m.inject(rawMsg('<m4@x>', 'After expunge'))
   await withTimeout(p, 8000, 'incremental pull after expunge')
   const inbox = eng.rawOf(rec.id).filter(x => x.folder === 'INBOX')
   assert.ok(inbox.some(x => x.messageId === '<m4@x>'), 'uid4 必须被拉到（seq 解释下 4:* 在 max seq=3 时为空）')
-  assert.equal(inbox.length, 1) // uid1/uid3 低于水位，不得重拉
+  assert.ok(inbox.some(x => x.messageId === '<m2@x>'), '增量路径不清缓存：已 EXPUNGE 的 m2 仍保留（全量重建才会丢）')
+  assert.equal(new Set(inbox.map(x => x.messageId)).size, inbox.length, '不得重复拉旧邮件')
   eng.stop(rec.id); await m.close()
+})
+
+// 回归缺陷（Task 7 浏览器实测暴露）：raw 仅内存态，进程重启后水位挡住重拉 → 历史会话全丢。
+// connect 首拉必须按窗口全量重建（fresh），水位仅用于 IDLE 增量。
+test('进程重启（新引擎实例复用 state 水位）按窗口重建历史，不丢不重', async t => {
+  const m = await startMock({}); PRESETS.mock.imap.port = m.imapPort
+  const rec = addAccount()
+  const eng1 = createSync()
+  await withTimeout(eng1.start(rec.id), 8000, 'first start')
+  assert.equal(eng1.rawOf(rec.id).length, 4)
+  eng1.stop(rec.id)
+  const eng2 = createSync() // 模拟进程重启：raw 空、state.json 水位已推进
+  t.after(async () => { eng2.stop(rec.id); await m.close() })
+  await withTimeout(eng2.start(rec.id), 8000, 'restart start')
+  const raw = eng2.rawOf(rec.id)
+  assert.equal(raw.length, 4)
+  assert.equal(new Set(raw.map(x => x.messageId)).size, 4)
+  eng2.stop(rec.id); await m.close()
 })
 
 // 回归缺陷 2：真实服务商仅对选中 mailbox 的连接推送 EXISTS。connect 最后 pull 的是 Sent，

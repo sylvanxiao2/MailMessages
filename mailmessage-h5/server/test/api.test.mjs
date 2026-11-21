@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 process.env.MAILMSG_DATA_DIR = mkdtempSync(join(tmpdir(), 'api-'))
@@ -133,6 +133,8 @@ test('OAuth start 形状/坏 state、列表凭据红线、线程消息、解绑�
   r = await J('/api/accounts/' + acc, { method: 'DELETE' })
   assert.equal(r.status, 200)
   assert.ok(!vault.list().some(a => a.id === acc))
+  // 解绑不留孤儿水位：state.json 中该账户条目必须随凭据一并删除
+  assert.ok(!(acc in JSON.parse(readFileSync(join(process.env.MAILMSG_DATA_DIR, 'state.json'), 'utf8'))))
   r = await J('/api/threads?account=' + acc)
   assert.equal(r.status, 404)
   // CORS：仅 loopback 源放行；预检 204
