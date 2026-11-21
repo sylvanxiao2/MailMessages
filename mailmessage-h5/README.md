@@ -1,8 +1,9 @@
 # 邮信 MailMessage H5
 
-「以邮件为消息」的微信式 H5 演示应用：每封邮件是一条聊天气泡，群发邮件自动成为群聊。
+「以邮件为消息」的微信式 H5 应用：每封邮件是一条聊天气泡，群发邮件自动成为群聊。
 由 `prototype/index.html` 完整移植并视觉重设计，React 18 + Ant Design Mobile 5 + Vite 7，
-**完全离线**：无 CDN、无运行时网络请求，`dist/` 已随仓库构建好，可直接静态托管或双击本地服务查看。
+**demo 模式完全离线**：无 CDN、无运行时网络请求，`dist/` 已随仓库构建好，可直接静态托管或双击本地服务查看。
+可选的 **live 模式**接一个只监听本机的 Node 服务收发真实邮件（见下）。
 
 ## 运行
 
@@ -15,6 +16,29 @@ npm run preview    # 预览构建产物 http://localhost:4173（strictPort）
 ```
 
 不装依赖也可直接用任意静态服务器托管 `dist/`，例如 `npx serve dist`。
+
+## live 真实邮件模式（可选）
+
+默认是 **demo 模式**（本地种子、完全离线）。应用内置一个可选的 **live 模式**：接一个只监听本机的 Node 服务，用真实 IMAP/SMTP 收发邮件，仍映射成同样的聊天气泡。demo 与 live 共用同一套视图，互不干扰（各自独立 localStorage）。
+
+```bash
+# 1) 起本机服务（Node ≥22）
+cd mailmessage-h5/server
+npm install                 # 运行时依赖仅 express / imapflow / nodemailer / html-to-text
+node index.mjs              # 生产：http://127.0.0.1:8787（同时托管 dist 静态站与 /api）
+
+# 演示级真协议（无需真实账号）：内置明文 mock IMAP/SMTP，仅测试模式可用
+MAILMSG_MOCK=1 node index.mjs
+
+# 2) 浏览器打开 http://127.0.0.1:8787/ （或前端 npm run dev 后访问 5173，/api 走代理）
+#    我 → 设置 → 数据模式 → 切到 live → 我 → 绑定邮箱 → 绑定新邮箱
+```
+
+- **凭据红线**：授权码/密码/OAuth Client ID 只在绑定页提交到本机服务并加密保管，接口/页面/日志永不回显；`server/data/` 不入包。
+- **服务只绑 `127.0.0.1`**，CORS 仅放行 localhost/127.0.0.1；前端永不渲染邮件 HTML（仅纯文本）。
+- **首拉近 30 天、每文件夹（INBOX+Sent）最多 200 封**；IDLE 实时推送、断线指数退避重连、已读双向同步、UIDVALIDITY 变更全量重建。
+- 真实服务商（QQ/网易/Gmail/Outlook）逐项手动验证见 **`docs/real-provider-checklists.md`**。
+- 端到端自检（需先 `npm run build`）：`node test/e2e-live.mjs`（自起 mock+服务+headless Chrome，退出码 0=全过）。
 
 ## 三种外观（设置 → 外观风格）
 
@@ -66,8 +90,10 @@ src/
 preview/              15 张无头 Chrome 截图（login、main-paper/night/candy、chat、chat-night、
                       compose、contacts、discover、discover-night、me、settings-candy、games-night、desktop 1280x900、edge-notfound）
 dist/                 已构建产物（离线可用）
-DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态/走查与验收）
-verification.json     v2 浏览器实测记录（31 项检查 + 截图与产物 sha256 + 局限说明）
+server/               live 模式本机服务（Node ≥22）：index/api/sync/mapper/mime/providers/vault + test/（mock IMAP/SMTP + 单测集成）
+test/e2e-live.mjs     live 端到端自检（headless Chrome CDP，自起 mock+服务）
+DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态/走查验收/live 模式）
+verification.json     浏览器实测记录（37 项检查：demo 31 + live C32–C37，含产物 sha256 与局限说明）
 ```
 
 ## 实现说明

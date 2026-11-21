@@ -1,8 +1,8 @@
 {
   "skill": "verification",
-  "project": "MailMessage 邮信 · v2 H5 重设计 + QA 轮 + 异常态 edge 轮 + 设计走查 check 轮",
+  "project": "MailMessage 邮信 · v2 H5 重设计 + QA/edge/check 轮 + live 真实邮件闭环",
   "artifact": "mailmessage-h5/（React 18.3.1 + antd-mobile 5.43 + Vite 7，dist 离线托管）",
-  "checked_at": "2026-11-19T01:40:00+08:00",
+  "checked_at": "2026-11-21T10:30:00+08:00",
   "baseline": "prototype/index.html（v1 单文件原型，冻结不改）；设计契约 mailmessage-h5/DESIGN.md",
   "environment": {
     "server": "python -m http.server 4173 --directory dist（本地静态托管）",
@@ -15,9 +15,9 @@
     "deep_link": "#/?entered=1&tab=<chats|contacts|discover|me>&theme=<paper|night|candy>&view=<chat|compose|settings|games|…>&id=&fid=&aid=&scope="
   },
   "build_sha256": {
-    "dist/index.html": "126116aa0fd4fc7eab25797baac17ab45e2c10221602b3cb31548c10f016d659",
-    "dist/assets/index-5jxJxa2u.js": "ca76e5dbb7786e777672b3b3cc5996802dc5af1b2e66d41c5c411e59dada5aae",
-    "dist/assets/index-Cq7qwy5e.css": "2b552001a977c006d66dc000715724babc32089e171ea47875dea735f10969b8"
+    "dist/index.html": "2158b461d49c60a50dded025092f0b233888a821e1ebc3d75a4a68a210a44ef9",
+    "dist/assets/index-CDMtcFQy.js": "4ce082344c6f7a6043ab6544cd246a67e4d3280213cda64966285a0342f01372",
+    "dist/assets/index-MdDiwALr.css": "8d0d5007386566faccc6340c5d145bd16839fa3514ac1ef84dc28943ce7f6b7f"
   },
   "checks": [
     {
@@ -236,6 +236,48 @@
       "method": "live computed 复核 .nav-title/.tname/.ctitle/.mbody/.msubject/徽标/Tab 字号字重；DESIGN §2 字阶表按定稿实测修订、§9 白名单补录 sanctioned 常量",
       "result": "pass",
       "evidence": ".nav-title 16.5/600、.tname/.ctitle 15.5/500、.mbody 15px=--msg-font、.msubject 14/700、徽标 11/600、Tab 11；DESIGN §2 改「标题 16.5–20 / 主行 15.5」并注明对齐；§9 补录头像兜底 #9AA69E（mix62% 黑）、默认图标白、邮戳章、swatch 预览、种子品牌色、color-mix #000、#4A2E00"
+    },
+    {
+      "id": "C32",
+      "name": "live·服务端单测全绿（vault/mapper/mime/sync/api）",
+      "method": "cd server && node --test test/*.test.mjs（vault 加解密往返/脱敏、mapper 线程与 refs 归并、mime RFC2047 头+base64/QP/charset 正文、sync 首拉窗口/水位/IDLE 增量/已读/UIDVALIDITY 重置/退避重连/断开恢复/解绑清水位、api 集成）",
+      "result": "pass",
+      "evidence": "42 tests / 0 fail；含 EXPUNGE 后 seq≠uid 走 UID FETCH、进程重启按窗口重建历史、oauth2 REAUTH_NEEDED 不退避、pull 失败处置连接无泄漏无 churn 四组回归"
+    },
+    {
+      "id": "C33",
+      "name": "live·mock 全链路 API 断言 + 错误归一 + 凭据红线",
+      "method": "api.test.mjs：绑定→线程 hydrate→发信→已读→SSE mail-new→mock 门禁（非测试模式拒 mock）→CORS 仅 loopback→解绑→state.json 水位随之删除",
+      "result": "pass",
+      "evidence": "绑定 201 只出白名单形状无凭据；未运行账户 read→404；解绑后 vault 记录与 state.json 条目均清空；线程数=2（single m1+m2+s1 / group m3）"
+    },
+    {
+      "id": "C34",
+      "name": "live·浏览器端到端六条 GWT + demo 回归",
+      "method": "node test/e2e-live.mjs（自起 mock+后端 serves dist+headless Chrome CDP，node 内置 WebSocket）：绑定→列表/群判定→compose 真输入发信→断网离线横幅+发送禁用→恢复退避重连 IDLE 续拉→切 demo 种子回归",
+      "result": "pass",
+      "evidence": "7/7 通过（连跑两次稳定）：G1 201+2 线程、G2 周末徒步 group/2 成员、G3 mock.sent=1+气泡、G4 banner=true disabled=true、G5 E2E 推送上屏、G6 demo thread=10"
+    },
+    {
+      "id": "C35",
+      "name": "live·edge 态截图清单",
+      "method": "headless Chrome CDP 逐屏截图（spark-output/qa/shoot-live.mjs）：会话列表/会话详情/账号页/绑定页/写信页 + demo 列表",
+      "result": "pass",
+      "evidence": "live-chats/live-chat/live-accounts/live-bind/live-compose/demo-chats.png；离线横幅与发送禁用由 C34 实时 DOM 断言为证据（隐藏视口截图非必需）"
+    },
+    {
+      "id": "C36",
+      "name": "live 改造后 demo 模式零回归复核",
+      "method": "切 demo reload 复核：种子 10 会话、三主题、草稿横幅、写信模拟回信文案不变；live 与 demo 用独立 localStorage key",
+      "result": "pass",
+      "evidence": "demo-chats.png 种子列表逐字不变；G6 thread=10；写信正文占位 live 改「经本地服务真实发送」、demo 保留「模拟回信」"
+    },
+    {
+      "id": "C37",
+      "name": "live·真实服务商连接（QQ/163/Gmail/Outlook）",
+      "method": "按 docs/real-provider-checklists.md 逐项：开通 IMAP/SMTP 或创建 OAuth client→绑定页凭据→收/发/已读/IDLE 推送/失败 hint",
+      "result": "not_run",
+      "evidence": "需用户提供真实凭据后执行；开发期以 mock 服务商覆盖同构路径。红线复核：凭据仅经绑定页→localhost，日志 [redacted]，服务只绑 127.0.0.1，OAuth 回调固定 8787"
     }
   ],
   "screenshots_sha256": {
@@ -274,9 +316,9 @@
   ],
   "package": {
     "file": "mailmessage-h5.zip（项目根目录）",
-    "entries": 40,
-    "integrity": "zipfile.testzip() = None；不含 node_modules / .shot-tmp；zip 的 sha256 见交付回复与项目记忆（避免自指哈希）",
-    "contents": "src/ dist/ preview/ index.html package.json package-lock.json vite.config.js README.md DESIGN.md verification.json"
+    "entries": 60,
+    "integrity": "zipfile.testzip() = None；不含 node_modules / server/data / .shot-tmp；zip 内 sha256 仅写入回复与项目记忆（不在包内自指哈希）",
+    "contents": "src/ dist/ preview/ server/ test/e2e-live.mjs index.html package.json package-lock.json vite.config.js README.md DESIGN.md verification.json"
   },
-  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决"
+  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决；live 轮 C32–C37：服务端 42 单测全绿、mock 全链路 API、浏览器 e2e 六条 GWT+demo 回归 7/7 稳定、edge 截图清单、真连接 not_run 待凭据"
 }

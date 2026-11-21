@@ -104,7 +104,7 @@ v1 的 `prototype/index.html`、`prototype/verification.json`、根 `DESIGN.md` 
 - **发件人 read-only 跟随范围**：写信页发件人为单一不可点 chip，严格等于当前邮箱范围（全部范围=主账号），下方 11px 说明文案解释规则；移除手动账号 chips。
 - **空态细分**：待办首次「还没有待办 / {scope}还没有待办」+ 添加引导；广告区分「广告都被你划走了 / 世界清净了」与「{scope}暂无广告 / 该邮箱暂时没有赞助商邮件」。
 - **边界**：主题/回复 maxLength 60、群名 20、备注 40、待办 60；主题 break-all、正文 break-word、待办 anywhere；汇率负数/非法钳制 ≥0（¥0.00）；未读/陌生/发现/通讯录 tab 徽标 99+ 上限。
-- **N/A-by-design**：loading-initial/refresh/fetch-more、error-network/server/rate-limit、offline 三态、权限分级——因零网络离线本地同步原型而不适用；接入真实 IMAP/后端/同步后转 must（矩阵已注明条件）。
+- **N/A-by-design**：loading-initial/refresh/fetch-more、error-network/server/rate-limit、offline 三态、权限分级——因零网络离线本地同步原型而不适用；接入真实 IMAP/后端/同步后转 must（矩阵已注明条件）。**live 模式（§11）落地后，本节 loading/离线/错误态已在 live 路径转 must 并实现**（骨架屏、离线横幅、重授权、发送禁用）；demo 路径维持 N/A。
 
 新增元素三主题对比度实测：compose-note 5.56/5.93/5.67、sender-chip 5.52/6.27/5.33、e-title 5.38/9.62/5.66、e-desc 4.92/6.56/5.01（candy 按渐变最不利端色）、e-act 13.56/14.94/12.85，均 ≥4.5:1；e-act 与 sender-chip ≥44px。
 
@@ -138,3 +138,19 @@ draft-bar 三主题对比度（固定位复测）：文字 5.24 / 9.16 / 5.61，
 
 响应式四断点实测（headless CDP）：900×700 / 1280×800 / 320×568 / 667×375 横屏均无横向溢出、手机框与 TabBar 完整、10 会话渲染。
 check 轮 13 findings 复核维持全解决（13/13）。预览：games-night 重拍、discover-night 新增。
+
+## 11. live 真实邮件模式（2026-11-20/21）
+
+设计契约不变（主题/字阶/布局/组件全部复用），live 只是把「邮件即消息」的数据源从本地种子换成真实 IMAP/SMTP，经一个仅监听 `127.0.0.1:8787` 的本机 Node 服务收发。demo 与 live 共用同一套视图，零视觉分叉。
+
+- **模式开关**：「我 → 设置 → 数据模式」切换 live↔demo，切换即 `location.reload()`。两模式独立 localStorage key（`mailmessage-h5-v1` / `mailmessage-h5-live-v1`），互不污染；live 首启只保留「我/设置」，业务集合由后端 hydrate。
+- **绑定页**：`BindLive` 服务商预设（QQ/网易/Gmail/Outlook，测试模式追加 mock）× 凭据类型约束、试连失败内联 `message + hint`、OAuth 引导跳转。凭据只提交到本机服务，页面与接口永不回显。
+- **同步状态**：顶栏范围 pill 副标 +「我 → 绑定邮箱」账号状态（已同步/同步中/离线/需重新授权）；SSE `sync-status`/`mail-new`/`reauth-needed` 驱动，无需轮询。
+- **edge must 态**（与 §8 异常态一脉相承）：
+  - 同步中且无会话 → 骨架屏（`Skeleton`，shimmer 受 reduced-motion 关停）。
+  - 离线 → 顶部 `Banner`「与本地邮件服务断开，已缓存内容可阅读」+「重试」；缓存可读、发送钮 disabled。
+  - 需重新授权 → 红调 `Banner` +「去重新授权」。
+  - 发送中 → 发送钮 disabled + spinner（`ui.sending`）。
+  - 无账号 → `EmptyBox` CTA 引导绑定。
+- **安全红线**（设计层约束，非运行时才可改）：服务只绑 loopback；CORS 仅 `localhost/127.0.0.1`；日志 secret/token 一律 `[redacted]`；`server/data/` 不入包；前端永不渲染邮件 HTML（仅 text/plain 或 html-to-text 结果）；首拉近 30 天、每文件夹 200 封。
+- **验收**：verification C32–C37（服务端 42 单测、mock 全链路 API、浏览器 e2e 六条 GWT + demo 回归 7/7、edge 截图、真连接 not_run）。真服务商逐项手动验证见 `docs/real-provider-checklists.md`。

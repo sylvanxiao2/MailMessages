@@ -1,0 +1,202 @@
+// live 模式端到端：自起 mock IMAP/SMTP + 后端（serves dist）+ headless Chrome（CDP via node 内置 WebSocket）。
+// 断言 spec §9 八条 GWT 中浏览器可验六条 + demo 回归。退出码 0=全过，非 0=有失败（不改断言迁就实现）。
+// 运行：cd mailmessage-h5 && npm run build && node test/e2e-live.mjs
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import net from 'node:net'
+import { tmpdir } from 'node:os'
+import { join, dirname } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const ROOT = join(HERE, '..') // mailmessage-h5
+const SERVER = join(ROOT, 'server')
+const { startMock } = await import(pathToFileURL(join(SERVER, 'test', 'mock-mail-server.mjs')).href)
+
+const CHROME_CANDIDATES = [
+  process.env.CHROME_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+].filter(Boolean)
+const findChrome = () => CHROME_CANDIDATES.find(p => existsSync(p))
+
+const freePort = () => new Promise((res, rej) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => res(p)) }).on('error', rej) })
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const results = []
+const record = (name, ok, detail) => { results.push({ name, ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`) }
+
+const chromePath = findChrome()
+if (!chromePath) { console.error('找不到 Chrome/Edge，设 CHROME_PATH 后重试'); process.exit(2) }
+if (!existsSync(join(ROOT, 'dist', 'index.html'))) { console.error('dist 未构建，先 npm run build'); process.exit(2) }
+
+const ports = { backend: await freePort(), imap: await freePort(), smtp: await freePort(), cdp: await freePort() }
+const dataDir = mkdtempSync(join(tmpdir(), 'e2e-live-'))
+const profile = mkdtempSync(join(tmpdir(), 'e2e-chrome-'))
+const ORIGIN = `http://127.0.0.1:${ports.backend}`
+let mock, backend, chrome, ws, msgId = 0
+const pending = new Map()
+
+async function cleanup() {
+  try { ws?.close() } catch {}
+  try { chrome?.kill() } catch {}
+  try { backend?.kill() } catch {}
+  try { await mock?.close() } catch {}
+  await sleep(200)
+  for (const d of [profile, dataDir]) { try { rmSync(d, { recursive: true, force: true }) } catch {} }
+}
+
+// ---------- CDP ----------
+const send = (method, params = {}) => new Promise((res, rej) => {
+  const id = ++msgId; pending.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params }))
+  setTimeout(() => { if (pending.has(id)) { pending.delete(id); rej(new Error(`CDP ${method} 超时`)) } }, 30000)
+})
+const evalJs = async expression => {
+  const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+  if (r.exceptionDetails) throw new Error('page eval: ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text))
+  return r.result?.value
+}
+const waitFor = async (expr, ms, label) => {
+  const t0 = Date.now()
+  while (Date.now() - t0 < ms) { if (await evalJs(expr)) return true; await sleep(300) }
+  throw new Error(`waitFor 超时(${ms}ms): ${label}`)
+}
+// 仅改 hash 属同文档导航不触发 bootFromHash；加 ?v= 查询位强制整页重载
+let navN = 0
+const appUrl = hash => `${ORIGIN}/?v=${++navN}${hash}`
+const goto = async hash => { await send('Page.navigate', { url: appUrl(hash) }) }
+
+try {
+  // ---------- 起 mock + 后端 ----------
+  mock = await startMock({ imapPort: ports.imap, smtpPort: ports.smtp })
+  backend = spawn(process.execPath, [join(SERVER, 'index.mjs')], {
+    cwd: SERVER, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, MAILMSG_MOCK: '1', MAILMSG_DATA_DIR: dataDir, PORT: String(ports.backend),
+      MAILMSG_MOCK_IMAP_PORT: String(ports.imap), MAILMSG_MOCK_SMTP_PORT: String(ports.smtp) },
+  })
+  backend.stdout.on('data', d => process.env.E2E_VERBOSE && process.stderr.write('[server] ' + d))
+  backend.stderr.on('data', d => process.env.E2E_VERBOSE && process.stderr.write('[server!] ' + d))
+  await waitForHttp(`${ORIGIN}/api/health`, 15000)
+
+  // ---------- 起 headless Chrome ----------
+  chrome = spawn(chromePath, ['--headless=new', `--remote-debugging-port=${ports.cdp}`, `--user-data-dir=${profile}`,
+    '--no-first-run', '--no-default-browser-check', '--window-size=390,844', 'about:blank'], { stdio: 'ignore' })
+  const target = await waitForTarget(ports.cdp)
+  ws = new WebSocket(target.webSocketDebuggerUrl)
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
+  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result) } }
+  ws.onclose = () => { for (const p of pending.values()) p.rej(new Error('ws closed')); pending.clear() }
+  await send('Page.enable'); await send('Runtime.enable')
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+
+  // 进 live 模式（首载 demo，置 localStorage 后 reload）
+  await goto('#/?entered=1&tab=chats')
+  await sleep(1500)
+  await evalJs(`localStorage.setItem('mailmessage-mode','live'); localStorage.removeItem('mailmessage-h5-live-v1'); 'ok'`)
+
+  // ---------- G1/G2：绑定 mock → hydrate → 线程数 + 群判定 ----------
+  const bind = await evalJs(`(async () => {
+    const r = await fetch('/api/accounts', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' }) })
+    return { status: r.status, body: await r.json() }
+  })()`)
+  record('G1 绑定 mock 账户 201', bind.status === 201 && !!bind.body.id, JSON.stringify(bind.body))
+  await goto('#/?entered=1&tab=chats') // reload → bootLive → liveRefresh
+  await waitFor(`document.querySelectorAll('.thread').length >= 2`, 12000, 'live 线程渲染')
+  const threads = await evalJs(`(async () => {
+    const a = await (await fetch('/api/accounts')).json()
+    const t = await (await fetch('/api/threads?account=' + a[0].id)).json()
+    return { count: t.threads.length, group: t.threads.find(x => x.type === 'group'), single: t.threads.find(x => x.type === 'single') }
+  })()`)
+  record('G1 会话列表 hydrate（2 线程）', threads.count === 2, `count=${threads.count}`)
+  record('G2 群发→群聊判定（周末徒步 2 成员）',
+    threads.group?.name === '周末徒步' && threads.group?.members?.length === 2 && !!threads.single,
+    `group=${threads.group?.name}/${threads.group?.members?.length} single=${threads.single?.peer}`)
+
+  // ---------- G3：compose 真实输入发信 → 气泡 + 后端 SMTP 收到 ----------
+  await goto('#/?entered=1&tab=chats&view=compose')
+  await waitFor(`!!document.querySelector('.rcpt-input')`, 12000, 'compose 表单就绪')
+  await evalJs(`(() => {
+    const setV = (el, v) => { const s = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value').set; s.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })) }
+    const rc = document.querySelector('.rcpt-input'); setV(rc, 'newpeer@x.com')
+    rc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    const subj = document.querySelector('.compose-row:nth-of-type(4) input') || [...document.querySelectorAll('input')].find(i => i.placeholder?.includes('主题'))
+    setV(subj, 'E2E 出站')
+    const body = document.querySelector('textarea'); setV(body, 'e2e compose body')
+    return { chips: document.querySelectorAll('.chip').length }
+  })()`)
+  await waitFor(`[...document.querySelectorAll('input')].some(i => i.value === 'E2E 出站') && document.querySelector('textarea').value.length > 0`, 6000, 'compose 输入回显')
+  await evalJs(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '发送'); b.click(); return 'sent' })()`)
+  await waitFor(`document.body.innerText.includes('e2e compose body')`, 10000, '发信后气泡')
+  const sentOk = await evalJs(`(async () => { const s = await (await fetch('/api/accounts')).json(); return s.length > 0 })()`) // 保活 fetch 触发时序
+  const smtpRecv = mock.sent.length
+  record('G3 compose 发信→气泡 + SMTP 落信', smtpRecv === 1 && sentOk, `mock.sent=${smtpRecv}`)
+
+  // ---------- G4：断网 → 离线横幅 + 发送禁用 ----------
+  await mock.close()
+  await goto('#/?entered=1&tab=chats') // 回会话列表看横幅（reload 后 bootLive 拉状态=offline）
+  await waitFor(`document.body.innerText.includes('与本地邮件服务断开')`, 12000, '离线横幅')
+  const offlineDom = await evalJs(`(() => {
+    const banner = !!document.querySelector('[role=status]')
+    return { banner, text: document.body.innerText.slice(0, 400) }
+  })()`)
+  // 进 compose 断言发送禁用
+  await goto('#/?entered=1&tab=chats&view=compose')
+  await waitFor(`!!document.querySelector('.rcpt-input')`, 12000, 'compose 表单就绪(offline)')
+  await evalJs(`(() => {
+    const setV = (el, v) => { const s = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value').set; s.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })) }
+    const rc = document.querySelector('.rcpt-input'); setV(rc, 'x@y.com'); rc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    const body = document.querySelector('textarea'); setV(body, 'offline try')
+    return 'ok'
+  })()`)
+  // rcpt-input 出现早于 liveRefresh 末尾的 liveSyncUi；等 ui.sync 落定为 offline 再断言禁用
+  await waitFor(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '发送'); return b && b.disabled })()`, 8000, '发送禁用(offline)')
+  const sendDisabled = await evalJs(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '发送'); return b.disabled })()`)
+  record('G4 断网→离线横幅 + 发送禁用', offlineDom.banner && sendDisabled === true, `banner=${offlineDom.banner} disabled=${sendDisabled}`)
+
+  // ---------- G5：服务恢复 → 退避重连 → 续拉新邮件 ----------
+  mock = await startMock({ imapPort: ports.imap, smtpPort: ports.smtp }) // 同端口重启（fixtures 复位）
+  await waitFor(`(async () => { const a = await (await fetch('/api/accounts')).json(); return a[0] && a[0].status === 'ready' })()`, 20000, '重连恢复 ready')
+  await goto('#/?entered=1&tab=chats')
+  await sleep(800)
+  mock.inject('From: Pusher <pusher@x.com>\r\nTo: me@x.com\r\nSubject: E2E 推送\r\nMessage-ID: <e2epush@x>\r\nDate: Fri, 20 Nov 2026 09:00:00 +0000\r\n\r\npushed via idle\r\n')
+  await waitFor(`document.body.innerText.includes('E2E 推送')`, 15000, '续拉新邮件')
+  record('G5 恢复→退避重连→IDLE 续拉新邮件', true, 'E2E 推送 已上屏')
+
+  // ---------- G6：切 demo → 种子数据回归 ----------
+  await evalJs(`localStorage.setItem('mailmessage-mode','demo'); 'ok'`)
+  await goto('#/?entered=1&tab=chats')
+  await sleep(1500)
+  const demoCount = await evalJs(`document.querySelectorAll('.thread').length`)
+  record('G6 切 demo→种子回归（10 会话）', demoCount === 10, `thread=${demoCount}`)
+} catch (e) {
+  record('e2e 执行异常', false, e.message)
+} finally {
+  await cleanup()
+}
+
+const failed = results.filter(r => !r.ok)
+console.log(`\n==== e2e-live: ${results.length - failed.length}/${results.length} 通过 ====`)
+process.exit(failed.length ? 1 : 0)
+
+// ---------- 工具：等待 http / cdp target ----------
+async function waitForHttp(url, ms) {
+  const t0 = Date.now()
+  while (Date.now() - t0 < ms) {
+    try { const r = await fetch(url); if (r.ok) return } catch {}
+    await sleep(200)
+  }
+  throw new Error('服务未就绪: ' + url)
+}
+async function waitForTarget(port) {
+  const t0 = Date.now()
+  while (Date.now() - t0 < 20000) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+      const p = list.find(t => t.type === 'page')
+      if (p) return p
+    } catch {}
+    await sleep(300)
+  }
+  throw new Error('Chrome devtools target 未就绪')
+}
