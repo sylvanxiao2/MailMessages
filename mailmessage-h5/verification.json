@@ -2,7 +2,7 @@
   "skill": "verification",
   "project": "MailMessage 邮信 · v2 H5 重设计 + QA/edge/check 轮 + live 真实邮件闭环 + 三方接入抽象层",
   "artifact": "mailmessage-h5/（React 18.3.1 + antd-mobile 5.43 + Vite 7，dist 离线托管）",
-  "checked_at": "2026-11-21T17:35:00+08:00",
+  "checked_at": "2026-11-21T20:50:00+08:00",
   "baseline": "prototype/index.html（v1 单文件原型，冻结不改）；设计契约 mailmessage-h5/DESIGN.md",
   "environment": {
     "server": "python -m http.server 4173 --directory dist（本地静态托管）",
@@ -275,9 +275,9 @@
     {
       "id": "C37",
       "name": "live·真实服务商连接（QQ/163/Gmail/Outlook）",
-      "method": "按 docs/real-provider-checklists.md 逐项：开通 IMAP/SMTP 或创建 OAuth client→绑定页凭据→收/发/已读/IDLE 推送/失败 hint",
-      "result": "not_run",
-      "evidence": "需用户提供真实凭据后执行；开发期以 mock 服务商覆盖同构路径。红线复核：凭据仅经绑定页→localhost，日志 [redacted]，服务只绑 127.0.0.1，OAuth 回调固定 8787"
+      "method": "按 docs/real-provider-checklists.md 逐项：开通 IMAP/SMTP 或创建 OAuth client→绑定页凭据→收/发/已读/IDLE 推送/失败 hint（用户真机执行，凭据不入库不入包）",
+      "result": "partial",
+      "evidence": "网易 163（授权码）2026-11-21 真机实测：绑定成功并转「已同步」、近 30 天会话与中文主题正常列出、回复邮件已发出（用户回报）。本轮暴露并修复两处真实缺陷：① 已发送文件夹名不是 Sent，硬编码 SELECT NO 曾连带整条连接抛错→引擎永久 offline→前端发送禁用（症状即「回复不了」），现按 SPECIAL-USE + 候选名逐个探测且已发送失败不打离线；② 发信后不补拉已发送→新会话在服务端无回显、一次增量刷新整条消失，现 /api/send 成功后 syncSent 补拉。163 仍未逐条回报：IDLE 推送实时性、已读双向同步、回复是否并入原会话与 Sent 副本、163「已发送」的真实文件夹名（引擎已不依赖命中）。QQ / Gmail / Outlook 未连过（not_run）。红线复核：凭据仅经绑定页→localhost，日志 [redacted]，服务只绑 127.0.0.1，OAuth 回调固定 8787"
     },
     {
       "id": "C38",
@@ -336,5 +336,5 @@
     "integrity": "zipfile.testzip() = None；不含 node_modules / server/data / .shot-tmp；zip 内 sha256 仅写入回复与项目记忆（不在包内自指哈希）",
     "contents": "src/ dist/ preview/ server/ test/e2e-live.mjs test/e2e-adapters.mjs index.html package.json package-lock.json vite.config.js README.md DESIGN.md verification.json"
   },
-  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决；live 轮 C32–C37：服务端 42 单测全绿、mock 全链路 API、浏览器 e2e 六条 GWT+demo 回归 7/7 稳定、edge 截图清单、真连接 not_run 待凭据。三方接入层 C38：抽象层 9 单测 + 微信签名 6 单测 + 浏览器端到端 15/15，未接联盟时 demo 三页 DOM/文案/内联样式逐字不变且零远端请求（共 38 项检查）。合并前审阅 C39：安全红线九项复核全 PASS，修复 live 发信后新会话被增量抹掉、意外错误回显底层文本、mock 不留已发送副本、SSE 建连空窗丢推送不自愈四项，四层测试 src 12 / server 52 / e2e-live 7（G3 加强）/ e2e-adapters 15 全绿（共 39 项检查）"
+  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决；live 轮 C32–C37：服务端 42 单测全绿、mock 全链路 API、浏览器 e2e 六条 GWT+demo 回归 7/7 稳定、edge 截图清单、真连接 not_run 待凭据。三方接入层 C38：抽象层 9 单测 + 微信签名 6 单测 + 浏览器端到端 15/15，未接联盟时 demo 三页 DOM/文案/内联样式逐字不变且零远端请求（共 38 项检查）。合并前审阅 C39：安全红线九项复核全 PASS，修复 live 发信后新会话被增量抹掉、意外错误回显底层文本、mock 不留已发送副本、SSE 建连空窗丢推送不自愈四项，四层测试 src 12 / server 52 / e2e-live 7（G3 加强）/ e2e-adapters 15 全绿（共 39 项检查；C37 真机 163 已 partial：绑定/收信/回复发送实测通过，IDLE·已读·Sent 副本待回报，QQ/Gmail/Outlook 未验）"
 }

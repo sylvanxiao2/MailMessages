@@ -37,7 +37,8 @@ MAILMSG_MOCK=1 node index.mjs
 - **凭据红线**：授权码/密码/OAuth Client ID 只在绑定页提交到本机服务并加密保管，接口/页面/日志永不回显；`server/data/` 不入包。
 - **服务只绑 `127.0.0.1`**，CORS 仅放行 localhost/127.0.0.1；前端永不渲染邮件 HTML（仅纯文本）。
 - **首拉近 30 天、每文件夹（INBOX+Sent）最多 200 封**；IDLE 实时推送、断线指数退避重连、已读双向同步、UIDVALIDITY 变更全量重建。
-- 真实服务商（QQ/网易/Gmail/Outlook）逐项手动验证见 **`docs/real-provider-checklists.md`**。
+- 真实服务商（QQ/网易/Gmail/Outlook）逐项手动验证见 **`docs/real-provider-checklists.md`**。其中**网易 163（授权码）已真机实测**：绑定转「已同步」、近 30 天会话与中文主题正常、回复已发出；
+  该轮暴露的「已发送文件夹名不是 Sent → 引擎永久离线 → 回复发不出去」已修复（该文件文末有实测记录）。IDLE 实时性、已读同步、Sent 副本尚待逐项回报，QQ/Gmail/Outlook 未连过。
 - 端到端自检（需先 `npm run build`）：`node test/e2e-live.mjs`（自起 mock+服务+headless Chrome，退出码 0=全过）。
 
 ## 三方接入（广告 / 游戏 / 小程序，可选）
