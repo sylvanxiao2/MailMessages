@@ -1,8 +1,8 @@
 {
   "skill": "verification",
-  "project": "MailMessage 邮信 · v2 H5 重设计 + QA/edge/check 轮 + live 真实邮件闭环",
+  "project": "MailMessage 邮信 · v2 H5 重设计 + QA/edge/check 轮 + live 真实邮件闭环 + 三方接入抽象层",
   "artifact": "mailmessage-h5/（React 18.3.1 + antd-mobile 5.43 + Vite 7，dist 离线托管）",
-  "checked_at": "2026-11-21T10:30:00+08:00",
+  "checked_at": "2026-11-21T21:50:00+08:00",
   "baseline": "prototype/index.html（v1 单文件原型，冻结不改）；设计契约 mailmessage-h5/DESIGN.md",
   "environment": {
     "server": "python -m http.server 4173 --directory dist（本地静态托管）",
@@ -15,9 +15,9 @@
     "deep_link": "#/?entered=1&tab=<chats|contacts|discover|me>&theme=<paper|night|candy>&view=<chat|compose|settings|games|…>&id=&fid=&aid=&scope="
   },
   "build_sha256": {
-    "dist/index.html": "2158b461d49c60a50dded025092f0b233888a821e1ebc3d75a4a68a210a44ef9",
-    "dist/assets/index-CDMtcFQy.js": "4ce082344c6f7a6043ab6544cd246a67e4d3280213cda64966285a0342f01372",
-    "dist/assets/index-MdDiwALr.css": "8d0d5007386566faccc6340c5d145bd16839fa3514ac1ef84dc28943ce7f6b7f"
+    "dist/index.html": "ab03530bfdebbb49d7ee2401c768149d1905a00f4562c8d7167924162d333c52",
+    "dist/assets/index-DJpgWjO_.js": "2c9930b22b8740acc5fd894ecd36d2f578aea85ecd27161554e980f303fc6782",
+    "dist/assets/index-DhduEfwY.css": "720cbca6e4d8d60e43606438fcf810e1e518619f1b6aa60614e960d46c92aa47"
   },
   "checks": [
     {
@@ -240,9 +240,9 @@
     {
       "id": "C32",
       "name": "live·服务端单测全绿（vault/mapper/mime/sync/api）",
-      "method": "cd server && node --test test/*.test.mjs（vault 加解密往返/脱敏、mapper 线程与 refs 归并、mime RFC2047 头+base64/QP/charset 正文、sync 首拉窗口/水位/IDLE 增量/已读/UIDVALIDITY 重置/退避重连/断开恢复/解绑清水位、api 集成）",
+      "method": "cd mailmessage-h5/server && node --test test/*.test.mjs（vault 加解密/归一、mapper 线程与 refs 归并、mime RFC2047+base64/QP/charset、sync 水位/IDLE/已读/UIDVALIDITY/退避/断开恢复、wechat 签名与缓存、api 集成）",
       "result": "pass",
-      "evidence": "42 tests / 0 fail；含 EXPUNGE 后 seq≠uid 走 UID FETCH、进程重启按窗口重建历史、oauth2 REAUTH_NEEDED 不退避、pull 失败处置连接无泄漏无 churn 四组回归"
+      "evidence": "49 tests / 0 fail（含 EXPUNGE 后 seq≠uid 的 UID FETCH、进程重启按窗口重建历史、oauth2 REAUTH_NEEDED 不退避、pull 失败处置连接无泄漏无 churn、已发送文件夹缺失/别名不再打离线）"
     },
     {
       "id": "C33",
@@ -278,6 +278,13 @@
       "method": "按 docs/real-provider-checklists.md 逐项：开通 IMAP/SMTP 或创建 OAuth client→绑定页凭据→收/发/已读/IDLE 推送/失败 hint",
       "result": "not_run",
       "evidence": "需用户提供真实凭据后执行；开发期以 mock 服务商覆盖同构路径。红线复核：凭据仅经绑定页→localhost，日志 [redacted]，服务只绑 127.0.0.1，OAuth 回调固定 8787"
+    },
+    {
+      "id": "C38",
+      "name": "三方接入抽象层（广告 / 游戏 / 小程序 provider）",
+      "method": "三层同测：① node --test src/adapters.test.mjs（provider 契约、素材映射逐条丢弃、https 白名单、postMessage 成绩协议、开放标签可用性与模板转义、上报缺件不发请求）；② server/test/wechat.test.mjs（sha1 字典序签名复核、ticket 缓存与并发单飞、errcode 归一不含 appsecret、非 http(s) url 拒绝、/api/wechat/config 透传与未配置 ready:false）；③ node test/e2e-adapters.mjs：假联盟素材站（ACAO:*）+ 后端 serves dist + headless Chrome CDP，先 demo 三页逐字回归，再置 mailmessage-h5-adapters-v1 切远端逐项验；微信路径用 Network.setUserAgentOverride 覆写 MicroMessenger UA 验降级",
+      "result": "pass",
+      "evidence": "抽象层 9/9 + 服务端 6/6 + 端到端 15/15。A1–A3：demo 广告/游戏/小程序三页 h4/p/.gplay/.micon 文本与 getAttribute('style') 内联串逐字相等，performance resource 列表中 FEED 源计数 0；A4–A6：3 条素材丢 1 条坏料剩 2 张、.adtag 恒为「广告」、落地页 a[rel=noopener noreferrer]、曝光各一次 ?e=impression&pid=p1|p2、不感兴趣后剩 1 张并上报 e=dislike；A7–A9：http 游戏被拒只剩 1 款、iframe sandbox=allow-scripts allow-same-origin allow-popups（无 allow-top-navigation）+ referrerPolicy=no-referrer、postMessage 后 toast 且返回显示「本邮箱最佳 120 分 →」；A10–A12：非微信 UA 无 wx-open-launch-weapp（0 个）点按出「在微信中打开」引导，微信 UA + 签名未就绪时列原因且不渲染开放标签；A13：/api/wechat/config → 200 {ready:false,reason:NOT_CONFIGURED,hint}，响应不含 secret；A14–A15：删配置切回本地，三封赞助商邮件回归、FEED 源请求数 0、游戏两张内置卡文案复原"
     }
   ],
   "screenshots_sha256": {
@@ -312,13 +319,14 @@
     "check 轮截图改走 headless Chrome CDP（node 内置 WebSocket 驱动 Page/Emulation/Runtime）：草稿预览以真实 compose 输入→返回流在纯净 profile 内生成 fixture（非手改 localStorage），320×568 九屏与修复前后天气滚动条截图存 spark-output/check/shots/；CDP profile 与脚本属测试 scratch，不入 zip",
     "check 轮撤销类断言（解绑→撤销）须在单次 evaluate 内紧时序完成：toast 撤销窗 5s，跨 MCP 调用间隔曾致窗口过期（首次尝试 undoFound=false 为时序假象，重跑单脚本通过）",
     "check 轮发现并修复：草稿横幅初版置于滚动区内被自动滚底推出视口（复验截图暴露），改为固定于导航栏与滚动区之间后重拍复验",
-    "qa 验收轮响应式与预览截图走 headless CDP（9222 常驻 profile）；paper 入口渐变以 computed backgroundImage 与修复前字面量逐字比对确认零视觉变化；night/candy 新渐变对比度按端色 node 计算（渐变底文字探针口径同 C13）"
+    "qa 验收轮响应式与预览截图走 headless CDP（9222 常驻 profile）；paper 入口渐变以 computed backgroundImage 与修复前字面量逐字比对确认零视觉变化；night/candy 新渐变对比度按端色 node 计算（渐变底文字探针口径同 C13）",
+    "三方接入抽象层默认全部走本地 provider：未接真实广告联盟/游戏平台，远端路径以本地假素材站端到端验证（e2e-adapters 15/15）；wx-open-launch-weapp 真机跳转需认证服务号 + JS 接口安全域名，本机仅有签名服务参考实现与降级路径验证"
   ],
   "package": {
     "file": "mailmessage-h5.zip（项目根目录）",
-    "entries": 60,
+    "entries": 65,
     "integrity": "zipfile.testzip() = None；不含 node_modules / server/data / .shot-tmp；zip 内 sha256 仅写入回复与项目记忆（不在包内自指哈希）",
-    "contents": "src/ dist/ preview/ server/ test/e2e-live.mjs index.html package.json package-lock.json vite.config.js README.md DESIGN.md verification.json"
+    "contents": "src/ dist/ preview/ server/ test/e2e-live.mjs test/e2e-adapters.mjs index.html package.json package-lock.json vite.config.js README.md DESIGN.md verification.json"
   },
-  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决；live 轮 C32–C37：服务端 42 单测全绿、mock 全链路 API、浏览器 e2e 六条 GWT+demo 回归 7/7 稳定、edge 截图清单、真连接 not_run 待凭据"
+  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决；live 轮 C32–C37：服务端 42 单测全绿、mock 全链路 API、浏览器 e2e 六条 GWT+demo 回归 7/7 稳定、edge 截图清单、真连接 not_run 待凭据。三方接入层 C38：抽象层 9 单测 + 微信签名 6 单测 + 浏览器端到端 15/15，未接联盟时 demo 三页 DOM/文案/内联样式逐字不变且零远端请求（共 38 项检查）"
 }

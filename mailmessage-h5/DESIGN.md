@@ -153,4 +153,18 @@ check 轮 13 findings 复核维持全解决（13/13）。预览：games-night �
   - 发送中 → 发送钮 disabled + spinner（`ui.sending`）。
   - 无账号 → `EmptyBox` CTA 引导绑定。
 - **安全红线**（设计层约束，非运行时才可改）：服务只绑 loopback；CORS 仅 `localhost/127.0.0.1`；日志 secret/token 一律 `[redacted]`；`server/data/` 不入包；前端永不渲染邮件 HTML（仅 text/plain 或 html-to-text 结果）；首拉近 30 天、每文件夹 200 封。
-- **验收**：verification C32–C37（服务端 42 单测、mock 全链路 API、浏览器 e2e 六条 GWT + demo 回归 7/7、edge 截图、真连接 not_run）。真服务商逐项手动验证见 `docs/real-provider-checklists.md`。
+- **验收**：verification C32–C37（服务端 49 单测、mock 全链路 API、浏览器 e2e 六条 GWT + demo 回归 7/7、edge 截图、真连接 not_run）。真服务商逐项手动验证见 `docs/real-provider-checklists.md`。
+
+## 12. 三方接入抽象层（2026-11-21）
+
+发现页的「广告 / 游戏 / 小程序」三类内容原本硬编码在视图里，现统一走 `src/adapters.js` 的 provider 契约。默认 provider 仍是**本地内置**：三页 DOM、文案、内联样式逐字不变（e2e-adapters A1–A3 用 `getAttribute('style')` 与文本全串锁死），零网络请求。
+
+- **契约**：`provider = { id, label, list(ctx) }`，`ctx = { state, scoped, remote }`——本地读按邮箱过滤后的种子，远端读已映射数组。广告另有两个副作用位 `report(event, ad)` / `dismiss(ad)`。映射器 `mapRemoteAd/Game/Mini` 是纯函数：字段不齐**逐条丢弃**而不是整批失败（宁可不展示，也不渲染半截广告）。
+- **视觉**：远端素材复用同一套 `.ad-card / .game-card / .mini-item` 与 `--grad-*` 令牌，仅新增 `.ad-note`（加载/错误一行提示）与 `.game-frame`（内嵌游戏）。远端广告不归属邮箱 → 不渲染来源色标签（`SrcTags` 传 null 自然为空）。
+- **合规与不可覆盖项**：广告标识由渲染层固定为 `AD_TAG`「广告」，素材字段无法去掉；落地页 `<a target="_blank" rel="noopener noreferrer">`；上报走 `no-cors` GET，失败静默——广告永远不能挡住读信。
+- **内嵌游戏**：只接受 `https` 素材；iframe `sandbox="allow-scripts allow-same-origin allow-popups"` + `referrerPolicy="no-referrer"`，不给 `allow-top-navigation`。成绩回传协议 `postMessage({ source:'mailgame', game, score })`，非本协议/非在册游戏一律忽略；最佳成绩与内置游戏同构，按「邮箱范围 + 游戏」存 `state.bestGame`。
+- **微信小程序**：`wx-open-launch-weapp` 三要件（微信内 UA + 认证服务号 JS-SDK 签名 + JS 接口安全域名）任一不满足就退化成可点按按钮 + 引导文案，**不留按不动的死按钮**。模板 HTML 由 `weappTemplate()` 生成，素材字段进模板前转义（那里是字符串拼接，不转义即 XSS）。
+- **签名服务**：`server/wechat.mjs` 做 `access_token → jsapi_ticket → sha1`，凭据只从 `MAILMSG_WX_APPID/MAILMSG_WX_APPSECRET` 读，ticket 缓存 + 并发单飞，`GET /api/wechat/config?url=` 仅回传 `appId/timestamp/nonceStr/signature`；未配置时 `200 + ready:false + hint`。响应与错误文本都不含 appsecret/ticket。
+- **配置存储**：接入参数独立存 `mailmessage-h5-adapters-v1`，与业务快照 `mailmessage-h5-v1` 分离——参数写坏不污染会话数据；远端素材只存内存（`ui.remote`），不落盘以免陈旧投放复发。
+- **入口**：我 → 设置 → 三方接入（`Adapters` 视图）逐项选来源、填接口、看错误。接入步骤与前置条件见 `docs/third-party-integration.md`。
+- **验收**：verification C38（`src/adapters.test.mjs` 9 项 + `server/test/wechat.test.mjs` 6 项 + `node test/e2e-adapters.mjs` 15/15，含 demo 三页逐字回归）。

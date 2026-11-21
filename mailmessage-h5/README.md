@@ -40,6 +40,20 @@ MAILMSG_MOCK=1 node index.mjs
 - 真实服务商（QQ/网易/Gmail/Outlook）逐项手动验证见 **`docs/real-provider-checklists.md`**。
 - 端到端自检（需先 `npm run build`）：`node test/e2e-live.mjs`（自起 mock+服务+headless Chrome，退出码 0=全过）。
 
+## 三方接入（广告 / 游戏 / 小程序，可选）
+
+发现页的广告、游戏、小程序三类内容走统一的 provider 抽象层（`src/adapters.js`）。**默认全部是本地内置数据源，页面零网络请求**；开通广告联盟 / H5 游戏平台 / 微信认证服务号后，在 **我 → 设置 → 三方接入** 填接口地址即可切换，视图与样式不用改。
+
+```bash
+# 微信开放标签跳小程序所需的签名服务（本机参考实现，凭据只走环境变量）
+cd mailmessage-h5/server
+MAILMSG_WX_APPID=wx… MAILMSG_WX_APPSECRET=… node index.mjs
+# GET /api/wechat/config?url=<不含 # 的页面地址> → { ready, appId, timestamp, nonceStr, signature }
+```
+
+- 接入步骤、素材字段规范、游戏成绩回传协议、微信三要件与降级矩阵、以及「哪些红线不能靠配置绕过」见 **`docs/third-party-integration.md`**。
+- 自检：`node test/e2e-adapters.mjs`（假联盟站 + headless Chrome，15 项：demo 三页逐字不变 + 远端素材丢弃/沙箱/降级）。
+
 ## 三种外观（设置 → 外观风格）
 
 根节点 `data-theme` 切换，持久化于 localStorage：
@@ -65,6 +79,7 @@ MAILMSG_MOCK=1 node index.mjs
 - **通讯录**：字母索引 + 侧轨跳转、陌生发件人（存入/忽略+撤销/按地址添加）、群聊、标签、联系人详情（备注/星标/**标签编辑**/发邮件/建群）。
 - **发现**：RSS 订阅（按范围过滤、文章阅读标记、订阅归入当前邮箱）、广告（详情/不感兴趣+撤销）、
   游戏（邮票翻翻乐 8 对、眼疾手快；最佳成绩**按邮箱范围**记录）、小程序（邮件待办按邮箱增删改+撤销；汇率换算/今日天气全邮箱通用）。
+  三类内容均可切换为第三方 provider（广告联盟 / H5 游戏平台 / 微信小程序），默认本地内置，见「三方接入」。
 - **我**：资料（邮信号/昵称/签名/头像色+图案）、绑定邮箱（统计/查看=切范围跳邮件/设主/解绑确认+撤销并转移孤儿会话/绑定新邮箱）、
   设置（通知/声音开关整行可点、三主题切换、聊天字号 5 档、签名、导出 JSON 下载、退出登录清存储）、关于。
 - **全局**：toast + 每动作独立撤销、视图 push/pop 200ms 滑入淡出（尊重 `prefers-reduced-motion`）、
@@ -81,6 +96,8 @@ MAILMSG_MOCK=1 node index.mjs
 ```
 src/
   store.js            种子数据 + 全部业务动作 + useSyncExternalStore + hash boot
+  adapters.js         三方接入抽象层：广告/游戏/小程序 provider 契约 + 素材映射 + 微信开放标签判定
+  adapters.test.mjs   抽象层纯函数单测（node --test）
   icons.jsx           全部功能图标为内联 SVG（emoji 仅作内容：记忆卡面/头像图案）
   ui.jsx              Avatar/Cell/Empty/PageNav/Dialog/ActionSheet/ToastHost 等共享件
   theme.css           三主题 tokens + antd-mobile 变量覆写 + 全部布局样式
@@ -90,10 +107,11 @@ src/
 preview/              15 张无头 Chrome 截图（login、main-paper/night/candy、chat、chat-night、
                       compose、contacts、discover、discover-night、me、settings-candy、games-night、desktop 1280x900、edge-notfound）
 dist/                 已构建产物（离线可用）
-server/               live 模式本机服务（Node ≥22）：index/api/sync/mapper/mime/providers/vault + test/（mock IMAP/SMTP + 单测集成）
+server/               live 模式本机服务（Node ≥22）：index/api/sync/mapper/mime/providers/vault/wechat + test/（mock IMAP/SMTP + 单测集成）
 test/e2e-live.mjs     live 端到端自检（headless Chrome CDP，自起 mock+服务）
+test/e2e-adapters.mjs 三方接入端到端自检（假联盟素材站 + headless Chrome）
 DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态/走查验收/live 模式）
-verification.json     浏览器实测记录（37 项检查：demo 31 + live C32–C37，含产物 sha256 与局限说明）
+verification.json     浏览器实测记录（38 项检查：demo 31 + live C32–C37 + 三方接入 C38，含产物 sha256 与局限说明）
 ```
 
 ## 实现说明
@@ -108,6 +126,7 @@ verification.json     浏览器实测记录（37 项检查：demo 31 + live C32�
 - 主触控目标 ≥ 44px（含输入链/小按钮/选择器项）；小图标热区 `::after` 外扩 10px 并经 elementFromPoint 验证；
   Switch 热区外扩 45×54 且整行可点（防双触发）；字母索引轨 24px 满足 WCAG 2.5.8 最小目标。
 - 键盘 focus-visible 统一 2px primary 描边；转场 200ms，尊重 `prefers-reduced-motion`；运行时零网络请求。
+- 三方接入（C38）：抽象层 9 单测 + 微信签名 6 单测 + 浏览器 15 项端到端；未接联盟时 demo 三页 DOM/文案/内联样式逐字不变且零远端请求。
 - 15 张预览截图逐张目视无溢出/裁切/不可读；桌面与移动布局均验证；QA 轮全视图 × 三主题对比度/几何复扫零失败（verification.json C13–C16）。
 - 异常态 edge 轮（C17–C21）：发件人 read-only 跟随邮箱范围；搜索/待办/广告空态区分并可恢复；5 详情视图 not-found 带返回出口（修复 lastMsg 空安全启动崩溃）；汇率负数钳制与输入长度上限；新增元素三主题对比度 ≥4.5:1。六态矩阵 14 屏 47 态见 `spark-output/edge/mailmessage.md`。
 - 设计走查 check 轮（C22–C27）：13 项发现全修复复验——草稿无损闭环（固定草稿横幅+继续编辑）、抄送成为群成员、深链白名单、发现徽标 99+、反应游戏定时器清理、裸输入地址跨页保留、标签编辑落地、待办 aria 动态、下拉 Escape、解绑撤销恢复范围、签名去重、天气横向滚动条主题化；320×568 九屏无溢出；draft-bar 三主题对比度 5.24/9.16/5.61。
