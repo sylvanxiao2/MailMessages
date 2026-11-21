@@ -30,10 +30,16 @@ red=未读徽标/危险；blue/purple/teal=来源标签与功能入口图标（1
 **on-primary / on-red** 保证「亮底深字、深底白字」：night 的亮绿气泡用 #06251A 深字，paper/candy 用白字。
 账号色文字一律 `color-mix(in srgb, <账号色> 60%, var(--ink))`，随明暗主题自动适配（QA 轮由 70% 收紧到 60%，三主题实测 ≥4.78:1）。
 
+**功能入口渐变令牌 `--grad-*`（2026-11-19 QA 轮新增）**：inbox / tag / rss / ads / games / settings / about / memory / reaction / fx / weather 共 11 个，
+通讯录·发现·我·游戏·小程序的入口图标与游戏卡全部引用，不再裸写 hex。paper 值与原实现逐字相同（预览不变）；
+night/candy 按主题色系重配，两端色对图标/卡片文字对比度全配对达标（白字 ≥4.5:1 卡片正文、图形 ≥3:1，深字 #4A2E00 配 amber 系）。
+amber 系入口图标固定深字 #4A2E00（sanctioned，三主题通用）；todo 小程序图标字色改 `var(--on-primary)`（night 亮绿底深字）。
+
 ## 2. 字阶与字体
 
 系统字栈（-apple-system / PingFang SC / Microsoft YaHei / Segoe UI）。
-标题 17–20px/600；列表主行 15px/500；次行 12.5–13px ink-2/ink-3；徽标 10–11px；Tab 标题 11px。
+标题 16.5–20px/600；列表主行 15.5px/500；次行 12.5–13px ink-2/ink-3；徽标 10–11px；Tab 标题 11px。
+（2026-11-19 QA 轮文档对齐：原写「标题 17–20 / 主行 15」，实测导航标题 16.5、会话/联系人主行 15.5 为定稿值，按实现修订字阶表，不改视觉。）
 主题卡「使用中」徽标 11px/700 `var(--primary-deep)`（三主题实测 6.03/6.6/6.5:1）。
 聊天正文 `--msg-font` 五档：13.5 / 15 / 16.5 / 18 / 19.5px（设置 → 聊天字号，实时作用于气泡）。
 登录/桌面侧栏品牌标题加 letter-spacing 展示感；邮戳/齿孔 motif 仅 paper 登录页。
@@ -115,6 +121,20 @@ v1 的 `prototype/index.html`、`prototype/verification.json`、根 `DESIGN.md` 
 - **签名去重（major）**：邮件详情对我方新发邮件不再二次追加签名（`body.endsWith(signature)` 判定），空签名不再留悬空分隔线。
 - **横向滚动条（minor）**：`.wx-days` 补主题化细滚动条（见 §4）。
 - **装饰色白名单（minor，文档化不改视觉）**：以下固定 hex 为 sanctioned 装饰/设备/游戏语义色，不随主题切换——桌面舞台渐变 #0C1D15/#10281C/#0B1A13 与侧栏文字 #DCEAE1/#8FB4A2/#A9C4B6/#6E9480、手机边框 #101915/#2A3A31、candy 页面渐变端 #FFF6EC/#F6EEFA、品牌章 candy #FF7FA5/#E8447A、登录琥珀钮 #FFC24D+#3A2600、反应区 idle #2F6FE0/#6247D6·wait #B4432F·early #7A3B2E、天气 hero #2F6FE0/#6247D6/#8A4A9E、胜利横幅 #FF8A3D+#4A2E00、night 撤销字 #8F5400；其上文字均经 C13 全视图×三主题对比度复扫（fails=[]）。
+  2026-11-19 QA 轮补录：头像兜底色 #9AA69E（使用前经 color-mix 62% #000 压暗，白字达标）、Cell/.cicon/.micon 默认图标白 #fff、品牌邮戳章 #fff/#FFB020/#3A2600、主题卡 swatch 预览渐变（按各主题色板字面量预览，属内容而非样式）、种子品牌色 #D71920/#4C7DFF/#12B76A（订阅源/广告主标识）、color-mix 压暗操作数 #000、amber 系入口图标深字 #4A2E00。
 
 draft-bar 三主题对比度（固定位复测）：文字 5.24 / 9.16 / 5.61，「继续编辑」钮白字对渐变端 4.87–5.98 / 8.85–6.34 / 4.62–6.48，钮高 44px。
 320×568（iPhone SE 档）九屏目视无溢出：main/contacts/chat/compose/chatInfo/weather/settings/contactDetail/chat+draft-bar；天气日卡为有意横向滚动（滚动条已主题化）。
+
+## 10. 设计验收 qa 轮（2026-11-19）
+
+9 维度还原度核查（对照本文件 + flow-mobile + edge 矩阵 + check findings），5 项 deviations（0 blocker / 2 major / 3 minor）全部修复并复验（verification C28–C31）：
+
+- **入口渐变令牌化（major）**：通讯录/发现/我/游戏/小程序 12 处入口原先裸写 paper 字面量渐变，night/candy 下不随主题——新增 11 个 `--grad-*` 令牌×3 主题（见 §1），全部入口改引用；paper 值逐字不变（computed 比对 match=true），night/candy 按主题色系重配且 36 对比度配对 fails=[]（图形 ≥3:1 最低 3.28、游戏卡白字 ≥4.5:1 最低 4.87）。
+- **night todo 图标对比度（major）**：小程序待办图标原为白字压 night 亮绿 primary 渐变（1.75:1 不达标）——改 `var(--on-primary)`，night 实测 6.34–8.85:1；其余 primary 渐变面（气泡/发送钮/mm-btn/翻牌背）本就使用 on-primary，无同类遗漏。
+- **写信发送 disabled（minor）**：写信页发送钮补齐与 Chat 回复钮一致的 disabled 态（空收件人且无裸输入 → opacity .4 不可点；输入即恢复），toast 校验保留兜底。
+- **字阶文档对齐（minor，不改视觉）**：§2 字阶表按定稿实测修订（标题 16.5–20 / 列表主行 15.5），披露于 §2 注。
+- **白名单补录（minor，不改视觉）**：§9 补录头像兜底/默认图标白/邮戳章/swatch 预览/种子品牌色/color-mix 操作数/#4A2E00 等 sanctioned 常量。
+
+响应式四断点实测（headless CDP）：900×700 / 1280×800 / 320×568 / 667×375 横屏均无横向溢出、手机框与 TabBar 完整、10 会话渲染。
+check 轮 13 findings 复核维持全解决（13/13）。预览：games-night 重拍、discover-night 新增。

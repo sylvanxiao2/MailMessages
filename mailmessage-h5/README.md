@@ -63,11 +63,11 @@ src/
   App.jsx             视图栈路由 + 手机框 + 状态栏 + 桌面侧栏
   views/              Login / Main / Chat / Compose / Picker / ChatInfo /
                       ContactsViews / DiscoverViews / MeViews
-preview/              14 张无头 Chrome 截图（login、main-paper/night/candy、chat、chat-night、
-                      compose、contacts、discover、me、settings-candy、games-night、desktop 1280x900、edge-notfound）
+preview/              15 张无头 Chrome 截图（login、main-paper/night/candy、chat、chat-night、
+                      compose、contacts、discover、discover-night、me、settings-candy、games-night、desktop 1280x900、edge-notfound）
 dist/                 已构建产物（离线可用）
-DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态）
-verification.json     v2 浏览器实测记录（27 项检查 + 截图与产物 sha256 + 局限说明）
+DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态/走查与验收）
+verification.json     v2 浏览器实测记录（31 项检查 + 截图与产物 sha256 + 局限说明）
 ```
 
 ## 实现说明
@@ -82,6 +82,7 @@ verification.json     v2 浏览器实测记录（27 项检查 + 截图与产物 
 - 主触控目标 ≥ 44px（含输入链/小按钮/选择器项）；小图标热区 `::after` 外扩 10px 并经 elementFromPoint 验证；
   Switch 热区外扩 45×54 且整行可点（防双触发）；字母索引轨 24px 满足 WCAG 2.5.8 最小目标。
 - 键盘 focus-visible 统一 2px primary 描边；转场 200ms，尊重 `prefers-reduced-motion`；运行时零网络请求。
-- 14 张预览截图逐张目视无溢出/裁切/不可读；桌面与移动布局均验证；QA 轮全视图 × 三主题对比度/几何复扫零失败（verification.json C13–C16）。
+- 15 张预览截图逐张目视无溢出/裁切/不可读；桌面与移动布局均验证；QA 轮全视图 × 三主题对比度/几何复扫零失败（verification.json C13–C16）。
 - 异常态 edge 轮（C17–C21）：发件人 read-only 跟随邮箱范围；搜索/待办/广告空态区分并可恢复；5 详情视图 not-found 带返回出口（修复 lastMsg 空安全启动崩溃）；汇率负数钳制与输入长度上限；新增元素三主题对比度 ≥4.5:1。六态矩阵 14 屏 47 态见 `spark-output/edge/mailmessage.md`。
 - 设计走查 check 轮（C22–C27）：13 项发现全修复复验——草稿无损闭环（固定草稿横幅+继续编辑）、抄送成为群成员、深链白名单、发现徽标 99+、反应游戏定时器清理、裸输入地址跨页保留、标签编辑落地、待办 aria 动态、下拉 Escape、解绑撤销恢复范围、签名去重、天气横向滚动条主题化；320×568 九屏无溢出；draft-bar 三主题对比度 5.24/9.16/5.61。
+- 设计验收 qa 轮（C28–C31）：9 维度 5 项 deviations 全修复复验——11 个 `--grad-*` 入口渐变令牌×3 主题（paper 逐字不变、36 对比度配对零失败）、night todo 图标 on-primary、写信发送 disabled 态、字阶/白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；check 13 findings 复核 13/13 解决。

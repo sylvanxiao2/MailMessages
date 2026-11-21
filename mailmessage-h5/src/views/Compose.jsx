@@ -35,7 +35,7 @@ export default function Compose() {
   }
   return (
     <>
-      <PageNav title="写邮件" right={<NavTextBtn onClick={handleSend}>发送</NavTextBtn>} />
+      <PageNav title="写邮件" right={<NavTextBtn onClick={handleSend} disabled={!draft.to.length && !raw.trim()}>发送</NavTextBtn>} />
       <div className="scroll">
         <div className="mm-card" style={{ marginTop: 10 }}>
           <div className="compose-row">

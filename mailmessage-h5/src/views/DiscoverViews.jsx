@@ -119,13 +119,13 @@ export function Games() {
     <>
       <PageNav title="游戏" sub={S.scopeLabel() + ' · 附件里的小世界'} />
       <div className="scroll">
-        <button className="game-card" style={{ background: 'linear-gradient(135deg,#07824F,#0B7A7A)', marginTop: 12 }} onClick={S.startMemory}>
+        <button className="game-card" style={{ background: 'var(--grad-memory)', marginTop: 12 }} onClick={S.startMemory}>
           <Icon name="stamp" size={40} className="gicon" />
           <h4>邮票翻翻乐</h4>
           <p>16 张盖着邮戳的卡片，翻开找出 8 对相同的邮票。考验记忆力的时候到了。</p>
           <span className="gplay">{bm ? `本邮箱最佳 ${bm.moves} 次 · ${bm.time} →` : '开始游戏 →'}</span>
         </button>
-        <button className="game-card" style={{ background: 'linear-gradient(135deg,#3B5BDB,#6741D9)' }} onClick={() => S.push('reaction')}>
+        <button className="game-card" style={{ background: 'var(--grad-reaction)' }} onClick={() => S.push('reaction')}>
           <Icon name="bolt" size={40} className="gicon" />
           <h4>眼疾手快</h4>
           <p>屏幕变绿的一瞬间立刻点击！测测你的反应速度，和邮件投递比一比谁更快。</p>
@@ -213,15 +213,15 @@ export function Minis() {
       <div className="scroll">
         <div className="mini-grid">
           <button className="mini-item" onClick={() => S.push('todo')}>
-            <span className="micon" style={{ background: 'linear-gradient(135deg,var(--primary),var(--primary-deep))' }}><Icon name="todo" size={22} /></span>
+            <span className="micon" style={{ background: 'linear-gradient(135deg,var(--primary),var(--primary-deep))', color: 'var(--on-primary)' }}><Icon name="todo" size={22} /></span>
             <div className="mname">邮件待办</div><div className="mdesc">把邮件变成任务 · 按邮箱</div>
           </button>
           <button className="mini-item" onClick={() => S.push('fx')}>
-            <span className="micon" style={{ background: 'linear-gradient(135deg,#4C7DFF,#2C5FD9)' }}><Icon name="fx" size={22} /></span>
+            <span className="micon" style={{ background: 'var(--grad-fx)' }}><Icon name="fx" size={22} /></span>
             <div className="mname">汇率换算</div><div className="mdesc">海淘附件必备 · 通用</div>
           </button>
           <button className="mini-item" onClick={() => S.push('weather')}>
-            <span className="micon" style={{ background: 'linear-gradient(135deg,#FFB020,#FF8A3D)', color: '#4A2E00' }}><Icon name="weather" size={22} /></span>
+            <span className="micon" style={{ background: 'var(--grad-weather)', color: '#4A2E00' }}><Icon name="weather" size={22} /></span>
             <div className="mname">今日天气</div><div className="mdesc">决定要不要徒步 · 通用</div>
           </button>
         </div>

@@ -127,8 +127,8 @@ export function PageNav({ title, sub, right, onBack }) {
     </NavBar>
   )
 }
-export function NavTextBtn({ children, onClick, danger }) {
-  return <button className={'nav-text-btn' + (danger ? ' danger' : '')} onClick={onClick}>{children}</button>
+export function NavTextBtn({ children, onClick, danger, disabled }) {
+  return <button className={'nav-text-btn' + (danger ? ' danger' : '')} disabled={disabled} onClick={onClick}>{children}</button>
 }
 
 /* ---------- 弹层助手（容器限定在手机框内） ---------- */

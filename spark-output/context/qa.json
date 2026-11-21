@@ -1,0 +1,146 @@
+{
+  "skill": "qa",
+  "generated_at": "2026-11-19T01:55:00+08:00",
+  "project_name": "邮信 MailMessage H5",
+  "target": "mailmessage-h5 v2（14 屏 × 三主题）对照 DESIGN.md + flow-mobile + edge 矩阵 + check findings",
+  "review_mode": "auto",
+  "deviations": [
+    {
+      "id": "qa-1",
+      "dimension": "color",
+      "severity": "major",
+      "design_source": "DESIGN.md §1 色彩语义：blue/purple/teal=功能入口图标，令牌随三主题切换",
+      "implementation": "Main.jsx 通讯录/发现/我 8 处入口 + DiscoverViews.jsx 游戏卡×2 + fx/weather 圆标×2 的 iconBg/background 裸写 paper 字面量渐变，night/candy 下不随主题（mini 入口已令牌化形成对照）",
+      "delta": "night discover 实测 rss=#FF8A3D→#E08900、ads=#FA5151→#C22B2B、games=#8B5CF6→#5B2FD9（均为 paper 值）",
+      "suggestion": "新增 11 个 --grad-* 入口渐变令牌×3 主题并全部改引用；paper 值逐字不变、night/candy 主题系重配且对比度全达标（已实施，C28）",
+      "location": "mailmessage-h5/src/views/Main.jsx:109,112,142-144,179,181,182；DiscoverViews.jsx:122,128,220,224；theme.css 令牌块",
+      "relates_to_check_finding": null
+    },
+    {
+      "id": "qa-2",
+      "dimension": "typography",
+      "severity": "minor",
+      "design_source": "DESIGN.md §2 字阶原文「标题 17–20px/600；列表主行 15px/500」",
+      "implementation": ".nav-title 16.5px/600、.tname/.ctitle 15.5px/500 为定稿实测值",
+      "delta": "16.5 落在 17–20 区间外；15.5 ≠ 15",
+      "suggestion": "文档对齐：§2 修订为「标题 16.5–20 / 列表主行 15.5」并披露对齐说明，不改视觉（已实施，C31）",
+      "location": "mailmessage-h5/src/theme.css:229,296,261；DESIGN.md §2",
+      "relates_to_check_finding": null
+    },
+    {
+      "id": "qa-3",
+      "dimension": "color",
+      "severity": "minor",
+      "design_source": "DESIGN.md §9 装饰色白名单（check 轮 F-11 建立）",
+      "implementation": "头像兜底 #9AA69E、Cell/.cicon/.micon 默认图标白 #fff、品牌邮戳章 #fff/#FFB020/#3A2600、主题卡 swatch 预览字面量、种子品牌色 #D71920/#4C7DFF/#12B76A、color-mix 压暗操作数 #000、amber 系图标深字 #4A2E00 未在册",
+      "delta": "白名单缺 7 组 sanctioned 常量",
+      "suggestion": "§9 补录上述常量并注明使用约束（头像兜底先 mix62% 黑）（已实施，C31）",
+      "location": "mailmessage-h5/src/ui.jsx:14,19,65；icons.jsx:70-74；MeViews.jsx:130-132；store.js:114-124,235-240",
+      "relates_to_check_finding": "F-11"
+    },
+    {
+      "id": "qa-4",
+      "dimension": "interaction-states",
+      "severity": "minor",
+      "design_source": "DESIGN.md §4 组件规范；Chat 回复 sendbtn:disabled opacity .4 的既有 disabled 语言",
+      "implementation": "Compose 发送 NavTextBtn 无 disabled 态，空收件人仍可点击（仅 sendMail toast 校验兜底）",
+      "delta": "Chat 发送有 disabled / Compose 发送无",
+      "suggestion": "NavTextBtn 增 disabled prop + .nav-text-btn:disabled{opacity:.4} + Compose 条件 !to.length && !raw.trim()（已实施，C29 实测 0.4→1）",
+      "location": "mailmessage-h5/src/ui.jsx:130；Compose.jsx:38；theme.css:229",
+      "relates_to_check_finding": null
+    },
+    {
+      "id": "qa-5",
+      "dimension": "accessibility",
+      "severity": "major",
+      "design_source": "DESIGN.md §1 on-primary「亮底深字」规则 + §5 图形对象 ≥3:1",
+      "implementation": "night 小程序待办 .micon 白图标压 primary 亮绿渐变（#2BD98A→#17B877）",
+      "delta": "实测 1.75–2.58:1 < 3:1",
+      "suggestion": "todo 圆标字色改 var(--on-primary)（已实施，night 实测 6.34–8.85:1，C28）",
+      "location": "mailmessage-h5/src/views/DiscoverViews.jsx:216；theme.css:437",
+      "relates_to_check_finding": null
+    }
+  ],
+  "check_finding_status": [
+    {
+      "id": "F-01",
+      "status": "resolved",
+      "verification": "C22"
+    },
+    {
+      "id": "F-02",
+      "status": "resolved",
+      "verification": "C23"
+    },
+    {
+      "id": "F-03",
+      "status": "resolved",
+      "verification": "C24"
+    },
+    {
+      "id": "F-04",
+      "status": "resolved",
+      "verification": "C25"
+    },
+    {
+      "id": "F-05",
+      "status": "resolved",
+      "verification": "C25"
+    },
+    {
+      "id": "F-06",
+      "status": "resolved",
+      "verification": "C25"
+    },
+    {
+      "id": "F-07",
+      "status": "resolved",
+      "verification": "C26"
+    },
+    {
+      "id": "F-08",
+      "status": "resolved",
+      "verification": "C26"
+    },
+    {
+      "id": "F-09",
+      "status": "resolved",
+      "verification": "C26"
+    },
+    {
+      "id": "F-10",
+      "status": "resolved",
+      "verification": "C25"
+    },
+    {
+      "id": "F-11",
+      "status": "resolved",
+      "verification": "C13/§9"
+    },
+    {
+      "id": "F-12",
+      "status": "resolved",
+      "verification": "C27"
+    },
+    {
+      "id": "F-13",
+      "status": "resolved",
+      "verification": "C24"
+    }
+  ],
+  "summary": {
+    "total": 5,
+    "blocker": 0,
+    "major": 2,
+    "minor": 3,
+    "pass_dimensions": [
+      "spacing",
+      "radius-shadow",
+      "assets",
+      "state-coverage",
+      "responsive"
+    ],
+    "check_findings_resolved": 13,
+    "check_findings_unresolved": 0
+  }
+}

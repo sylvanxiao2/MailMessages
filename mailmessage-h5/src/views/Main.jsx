@@ -106,10 +106,10 @@ function ContactsTab() {
     <div style={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div className="scroll">
         <Card style={{ marginTop: 10 }}>
-          <Cell icon={<Icon name="inbox" size={20} />} iconBg="linear-gradient(135deg,#FFB020,#E08900)" iconColor="#4A2E00" title="陌生发件人" sub="有地址就能通信 · 存入通讯录便于查找"
+          <Cell icon={<Icon name="inbox" size={20} />} iconBg="var(--grad-inbox)" iconColor="#4A2E00" title="陌生发件人" sub="有地址就能通信 · 存入通讯录便于查找"
             extra={st ? <Badge content={st > 99 ? '99+' : st} /> : null} onClick={() => S.push('newFriends')} />
           <Cell icon={<Icon name="group" size={20} />} iconBg="linear-gradient(135deg,var(--primary),var(--primary-deep))" iconColor="var(--on-primary)" title="群聊" sub={'群发邮件形成的会话 · ' + S.scopeLabel()} onClick={() => S.push('groups')} />
-          <Cell icon={<Icon name="tag" size={20} />} iconBg="linear-gradient(135deg,#3B5BDB,#2C5FD9)" title="标签" sub="按标签与星标分组" onClick={() => S.push('tags')} />
+          <Cell icon={<Icon name="tag" size={20} />} iconBg="var(--grad-tag)" title="标签" sub="按标签与星标分组" onClick={() => S.push('tags')} />
         </Card>
         {letters.length ? letters.map(L => (
           <React.Fragment key={L}>
@@ -139,9 +139,9 @@ function ContactsTab() {
 /* ---------- 发现 ---------- */
 function DiscoverTab() {
   const cells = [
-    ['rss', 'rss', 'RSS 订阅', '把订阅源变成你的朋友圈', 'linear-gradient(135deg,#FF8A3D,#E08900)', S.rssUnread(), '#4A2E00'],
-    ['ads', 'ad', '广告', '按邮箱投递的赞助商邮件', 'linear-gradient(135deg,#FA5151,#C22B2B)', 0],
-    ['games', 'game', '游戏', '翻邮票、拼手速 · 成绩按邮箱', 'linear-gradient(135deg,#8B5CF6,#5B2FD9)', 0],
+    ['rss', 'rss', 'RSS 订阅', '把订阅源变成你的朋友圈', 'var(--grad-rss)', S.rssUnread(), '#4A2E00'],
+    ['ads', 'ad', '广告', '按邮箱投递的赞助商邮件', 'var(--grad-ads)', 0],
+    ['games', 'game', '游戏', '翻邮票、拼手速 · 成绩按邮箱', 'var(--grad-games)', 0],
     ['minis', 'mini', '小程序', '轻工具 · 待办按邮箱记录', 'linear-gradient(135deg,var(--primary),var(--primary-deep))', 0, 'var(--on-primary)'],
   ]
   return (
@@ -176,10 +176,10 @@ function MeTab() {
         </div>
       </Card>
       <Card>
-        <Cell icon={<Icon name="mail" size={20} />} iconBg="linear-gradient(135deg,#3B5BDB,#2C5FD9)" title="绑定邮箱"
+        <Cell icon={<Icon name="mail" size={20} />} iconBg="var(--grad-tag)" title="绑定邮箱"
           sub={`${state.accounts.length} 个账号 · 主账号 ${state.accounts.find(a => a.primary)?.email || '未设置'}`} onClick={() => S.push('accounts')} />
-        <Cell icon={<Icon name="gear" size={20} />} iconBg="linear-gradient(135deg,#5C6B64,#2E3B34)" title="设置" sub="通知 · 外观风格 · 字号 · 签名" onClick={() => S.push('settings')} />
-        <Cell icon={<Icon name="info" size={20} />} iconBg="linear-gradient(135deg,var(--amber),#E08900)" iconColor="#4A2E00" title="关于邮信" onClick={() => S.push('about')} />
+        <Cell icon={<Icon name="gear" size={20} />} iconBg="var(--grad-settings)" title="设置" sub="通知 · 外观风格 · 字号 · 签名" onClick={() => S.push('settings')} />
+        <Cell icon={<Icon name="info" size={20} />} iconBg="var(--grad-about)" iconColor="#4A2E00" title="关于邮信" onClick={() => S.push('about')} />
       </Card>
     </>
   )
