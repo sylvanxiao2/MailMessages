@@ -58,7 +58,7 @@ export function createApp({ engine }) {
   app.get('/api/health', (req, res) => res.json({ ok: true, mode: 'live', version: '0.1.0', mock: process.env.MAILMSG_MOCK === '1' }))
 
   // 列表：vault.list() 白名单形状 + 运行状态，无任何凭据字段
-  app.get('/api/accounts', (req, res) => res.json(vault.list().map(r => ({ ...r, status: engine.status(r.id) }))))
+  app.get('/api/accounts', (req, res) => res.json(vault.list().map(r => ({ ...r, status: engine.status(r.id), error: engine.errorOf(r.id) }))))
 
   app.post('/api/accounts', wrap(async (req, res) => {
     const { provider, email, kind, secret } = req.body || {}

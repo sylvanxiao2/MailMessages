@@ -10,7 +10,10 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
     ],
     Sent: [{ uid: 1, flags: new Set(['\\Seen']), raw: mail({ from: 'me@x.com', to: 'peer@x.com', subject: 'Re: Hi', mid: '<s1@x>' }) }],
   }
-  const boxes = Object.fromEntries(Object.entries(all).filter(([name]) => folders.includes(name))) // folders 选项：仅暴露列出的 mailbox
+  // folders 选项：仅暴露列出的 mailbox；非 INBOX 的名字视为「已发送」的别名（真实服务商各异：Sent / Sent Messages / 已发送）
+  const sentName = folders.find(f => f !== 'INBOX')
+  const boxes = { ...(folders.includes('INBOX') ? { INBOX: all.INBOX } : {}) }
+  if (sentName) boxes[sentName] = all.Sent
   let uidValidity = 1, failAuth = false, idleTag = 'idle'
   const sent = [], storeLog = [], idleSockets = new Set(), sockets = new Set()
   const track = sock => { sockets.add(sock); sock.on('error', () => {}); sock.on('close', () => sockets.delete(sock)) }

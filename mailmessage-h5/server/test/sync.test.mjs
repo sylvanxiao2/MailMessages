@@ -287,11 +287,11 @@ test('UIDVALIDITY 重置后的全量重拉仍受 30 天窗口约束', async t =>
   eng.stop(rec.id); await m.close()
 })
 
-// 回归评审 F3：connect 成功但 pull Sent 失败（mailbox 不存在 → SELECT NO）必须处置当前连接；
-// close 处理器须校验 client 身份，否则泄漏 socket 的迟到 close 会把后续健康 run 打离线（churn）。
-test('pull 失败处置连接不留泄漏；服务恢复后无 churn', async t => {
+// 真连缺陷（163 实测）：已发送文件夹名不是 'Sent' → SELECT NO 曾连带整条 connect 抛错，
+// 引擎永久停在 offline、前端发送被禁用。契约修正：已发送是次要文件夹，缺失/拉取失败只丢副本，不得打离线。
+test('无已发送文件夹仍达 ready 且不进 offline（INBOX 不受连带）', async t => {
   const port = await freePort()
-  const m = await startMock({ imapPort: port, folders: ['INBOX'] }) // 无 Sent → pull Sent 必败
+  const m = await startMock({ imapPort: port, folders: ['INBOX'] }) // 仅暴露 INBOX
   PRESETS.mock.imap.port = port
   const rec = addAccount()
   const eng = createSync()
@@ -299,23 +299,32 @@ test('pull 失败处置连接不留泄漏；服务恢复后无 churn', async t =
   t.after(() => m.close())
   const statuses = []
   eng.on('status', (id, s) => statuses.push(s))
-  const off = waitStatus(eng, 'offline', 8000)
-  await eng.start(rec.id) // INBOX pull 成功，SELECT Sent NO → 非认证失败 → offline
-  await off
-  await new Promise(r => setTimeout(r, 500)) // 首次退避重连（≥2s）之前：失败连接必须已被处置
-  assert.equal(m.connectionCount(), 0, 'pull 失败后不得残留泄漏 socket')
-  assert.notEqual(eng.status(rec.id), 'ready')
-  await m.close()
-  const m2 = await startMock({ imapPort: port }) // Sent 恢复（默认 folders）
-  t.after(() => m2.close())
-  await withTimeout(once(eng, 'changed'), 15000, 'reconnect after Sent restored')
+  const changed = once(eng, 'changed')
+  await eng.start(rec.id)
+  await withTimeout(changed, 8000, 'ready without Sent')
   assert.equal(eng.status(rec.id), 'ready')
-  assert.equal(eng.rawOf(rec.id).length, 4)
-  const readyCount = statuses.filter(s => s === 'ready').length
-  // 观察窗：泄漏 socket 的迟到 close 不得把健康 run 再次打离线（ready 计数稳定、连接数恒 1）
-  await new Promise(r => setTimeout(r, 3000))
-  assert.equal(statuses.filter(s => s === 'ready').length, readyCount)
+  assert.ok(!statuses.includes('offline'), `不得因缺 Sent 打离线：${statuses.join(',')}`)
+  assert.equal(eng.rawOf(rec.id).length, 3)   // 只有 INBOX 三封
+  assert.equal(eng.errorOf(rec.id), '')
+  assert.equal(m.connectionCount(), 1, '健康连接应恰为一条')
+  eng.stop(rec.id); await m.close()
+})
+
+// 已发送名不叫 'Sent'（QQ 实为 Sent Messages）：候选名 SELECT 验证必须命中真实文件夹名并拉到副本
+test('已发送别名经候选名解析后副本入箱', async t => {
+  const port = await freePort()
+  const m = await startMock({ imapPort: port, folders: ['INBOX', 'Sent Messages'] })
+  PRESETS.mock.imap.port = port
+  const rec = addAccount()
+  const eng = createSync()
+  t.after(() => eng.stop(rec.id))
+  t.after(() => m.close())
+  const changed = once(eng, 'changed')
+  await eng.start(rec.id)
+  await withTimeout(changed, 8000, 'ready with aliased Sent')
   assert.equal(eng.status(rec.id), 'ready')
-  assert.equal(m2.connectionCount(), 1)
-  eng.stop(rec.id); await m2.close()
+  assert.equal(eng.rawOf(rec.id).length, 4, 'INBOX 3 + 已发送别名 1')
+  assert.ok(eng.rawOf(rec.id).some(x => x.folder === 'Sent Messages'))
+  assert.equal(m.connectionCount(), 1)
+  eng.stop(rec.id); await m.close()
 })

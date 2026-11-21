@@ -13,13 +13,32 @@ export const parseAddrList = v => String(v || '').split(',').map(s => s.trim()).
   const m = s.match(/^(?:"?([^"<]*)"?\s*)?<([^>]+)>$/)
   return m ? { address: m[2].trim().toLowerCase(), name: (m[1] || '').trim() } : { address: s.toLowerCase(), name: '' }
 })
-const FOLDERS = ['INBOX', 'Sent']
+// 缺陷修正：已发送文件夹名各服务商不同（163=已发送、QQ=Sent Messages、Gmail=[Gmail]/Sent Mail），
+// 硬编码 'Sent' 在真实 163 上 SELECT 直接 NO → 首拉抛错 → 引擎永久停在 offline、发送被禁用。
+const SENT_CANDIDATES = ['Sent', 'Sent Messages', '已发送', '[Gmail]/Sent Mail']
+// 候选顺序：SPECIAL-USE 解析出的 path / 服务端原样列名 → 预设候选名；逐个试 SELECT 取首个可用的
+// （imapflow 对含空格的顶层路径会推出 "Sent Messages/Sent Messages" 这类拼接名，真实 QQ 即此形态，故不可盲信解析结果）
+const resolveSent = async client => {
+  const wanted = []
+  if (client.capabilities.has('SPECIAL-USE') || client.capabilities.has('LIST-EXTENDED')) {
+    try {
+      for (const b of await client.list()) if (b.specialUse === '\\Sent') wanted.push(b.path, b.pathAsListed)
+    } catch { /* LIST 失败回落候选名 */ }
+  }
+  for (const name of [...wanted, ...SENT_CANDIDATES]) {
+    if (!name) continue
+    try { await client.mailboxOpen(name); return name } catch { /* 换下一个候选 */ }
+  }
+  return null
+}
 // 缺陷修正：oauth2 刷新失败的规范错误 message 为中文（无 'auth' 子串），必须按 code 识别，
 // 否则 REAUTH_NEEDED/AUTH_FAILED 落退避重连反复打 token 端点，reauth 永不发出
 const isAuthErr = e => e.authenticationFailed || e.code === 'REAUTH_NEEDED' || e.code === 'AUTH_FAILED' || /authenticationfailed|invalid credentials|auth/i.test(e.message || '')
 // 偏差修正：imapflow 无公开的 IDLE 就绪事件；重启 IDLE 后留短暂建立窗口，
 // 避免 changed/ready 刚发出时注入的 EXISTS 因服务端尚未登记 IDLE 而丢失
 const reidle = async run => { Promise.resolve(run.client.idle()).catch(() => {}); await new Promise(r => setTimeout(r, 50)) }
+// 失败原因需可见：真实服务商排障时「一直 offline」而无任何线索是不可接受的（凭据不会出现在这些 error 里）
+const why = e => String(e?.response || e?.message || e || '').replace(/\s+/g, ' ').trim().slice(0, 200)
 
 export function createSync() {
   const eng = new EventEmitter()
@@ -77,14 +96,15 @@ export function createSync() {
       saveState(state)
     } finally { lock.release() }
   }
-  const scheduleReconnect = (rec, run) => {
+  const scheduleReconnect = (rec, run, e) => {
     if (run.stopped) return
     clearTimeout(run.timer) // 偏差修正：连接失败时 close 事件与 connect catch 先后各调一次，清旧定时器防重复重连
+    if (e) run.error = why(e)
     run.status = 'offline'; eng.emit('status', rec.id, 'offline')
     run.delay = Math.min((run.delay || 1000) * 2, 60000)
     run.timer = setTimeout(async () => {
       try { await connect(rec, run); run.delay = 1000 }
-      catch (e) { if (isAuthErr(e)) { run.status = 'reauth'; eng.emit('status', rec.id, 'reauth'); eng.emit('reauth', rec.id) } else scheduleReconnect(rec, run) }
+      catch (err) { if (isAuthErr(err)) { run.status = 'reauth'; run.error = why(err); eng.emit('status', rec.id, 'reauth'); eng.emit('reauth', rec.id) } else scheduleReconnect(rec, run, err) }
     }, run.delay)
   }
   // 缺陷修正：失败路径主动处置连接（logout 优先，异常时强关），避免泄漏 socket 滞留
@@ -97,31 +117,35 @@ export function createSync() {
     await client.connect()
     run.status = 'syncing'; eng.emit('status', rec.id, 'syncing')
     try {
-      for (const f of FOLDERS) await pull(run, rec, f, true)
+      await pull(run, rec, 'INBOX', true) // INBOX 拉不动是硬故障：抛错走退避重连
+      run.sent = await resolveSent(client)
+      // 缺陷修正：已发送只是副本来源，SELECT/拉取失败不得连带推翻收信连接（旧实现整箱文件夹串行失败即抛）
+      if (run.sent) { try { await pull(run, rec, run.sent, true) } catch (e) { run.sentError = why(e) } }
     } catch (e) {
+      run.error = why(e)
       await dispose(client) // 缺陷修正：pull 失败不伴随 close，不处置则 run.client 被重连替换后旧 socket 泄漏
       throw e
     }
-    await run.client.mailboxOpen('INBOX') // 缺陷修正：FOLDERS 末位是 Sent；真实服务商仅对选中 mailbox 推送 EXISTS，IDLE 必须落在 INBOX
+    await run.client.mailboxOpen('INBOX') // 缺陷修正：resolveSent 的探测会把选中态留在已发送；真实服务商仅对选中 mailbox 推送 EXISTS，IDLE 必须落在 INBOX
     client.on('exists', async () => {
       if (run.client !== client) return // 过期连接的推送不参与当前 run
       try { await pull(run, rec, 'INBOX'); await reidle(run); eng.emit('changed', rec.id) }
       catch (e) { // 缺陷修正：pull 失败未必有 close 跟随，吞错会 IDLE 死掉而状态滞留 ready；走 connect 失败同款恢复路径
         await dispose(client)
-        if (isAuthErr(e)) { run.status = 'reauth'; eng.emit('status', rec.id, 'reauth'); eng.emit('reauth', rec.id) }
-        else scheduleReconnect(rec, run)
+        if (isAuthErr(e)) { run.status = 'reauth'; run.error = why(e); eng.emit('status', rec.id, 'reauth'); eng.emit('reauth', rec.id) }
+        else scheduleReconnect(rec, run, e)
       }
     })
     await reidle(run) // 偏差修正：IDLE 建立后再发 ready/changed（原 brief 在 idle() 前 emit，注入竞态丢 EXISTS）
-    run.status = 'ready'; eng.emit('status', rec.id, 'ready')
+    run.error = ''; run.status = 'ready'; eng.emit('status', rec.id, 'ready')
     eng.emit('changed', rec.id)
   }
   const start = async accountId => {
     const rec = { ...vault.list().find(r => r.id === accountId), ...vault.getMeta(accountId) }
-    const run = { raw: [], status: 'syncing', stopped: false, delay: 1000 }
+    const run = { raw: [], status: 'syncing', stopped: false, delay: 1000, error: '' }
     runs.set(accountId, run)
     try { await connect(rec, run) }
-    catch (e) { if (isAuthErr(e)) { run.status = 'reauth'; eng.emit('status', accountId, 'reauth'); eng.emit('reauth', accountId) } else scheduleReconnect(rec, run) }
+    catch (e) { if (isAuthErr(e)) { run.status = 'reauth'; run.error = why(e); eng.emit('status', accountId, 'reauth'); eng.emit('reauth', accountId) } else scheduleReconnect(rec, run, e) }
   }
   const stop = accountId => {
     const run = runs.get(accountId)
@@ -145,5 +169,5 @@ export function createSync() {
     await reidle(run) // 偏差修正：STORE 打断 IDLE，恢复并待建立后再通知，继续接收 EXISTS 推送
     eng.emit('changed', accountId)
   }
-  return Object.assign(eng, { start, stop, forget, markRead, rawOf: id => runs.get(id)?.raw || [], status: id => runs.get(id)?.status || 'offline' })
+  return Object.assign(eng, { start, stop, forget, markRead, rawOf: id => runs.get(id)?.raw || [], status: id => runs.get(id)?.status || 'offline', errorOf: id => runs.get(id)?.error || runs.get(id)?.sentError || '' })
 }
