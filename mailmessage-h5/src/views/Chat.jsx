@@ -55,7 +55,7 @@ export default function Chat({ params }) {
   const ac = S.acctOf(t)
   const sub = typing ? '正在输入…' : `${t.type === 'group' ? t.members.length + ' 位成员 · ' : ''}${ac ? S.acctLabel(ac) + ' 邮箱 · ' + ac.email : ''}`
   const unsaved = S.threadMembers(t).map(S.contact).filter(c => c && !c.saved)
-  const send = () => { if (S.sendReply(t.id, subject, body)) setBody('') }
+  const send = async () => { if (S.ui.sending) return; if (await S.sendReply(t.id, subject, body)) setBody('') }
   let lastTs = 0
   return (
     <>
@@ -114,7 +114,7 @@ export default function Chat({ params }) {
         <div className="inputrow">
           <TextArea ref={replyRef} value={body} onChange={setBody} rows={1} autoSize={{ minRows: 1, maxRows: 4 }}
             placeholder={`写邮件回复 ${name}…`} onEnterPress={send} />
-          <button className="sendbtn" disabled={!body.trim()} onClick={send}>发送</button>
+          <button className="sendbtn" disabled={!body.trim() || S.ui.sending || (S.mode() === 'live' && S.ui.sync === 'offline')} onClick={send}>{S.ui.sending ? <span className="mm-spinner" /> : null}{S.ui.sending ? '发送中' : '发送'}</button>
         </div>
       </div>
       <Popup visible={!!detail} onMaskClick={() => setDetail(null)} position="bottom" getContainer={S.getOverlayRoot}

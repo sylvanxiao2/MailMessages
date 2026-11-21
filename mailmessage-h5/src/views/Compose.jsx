@@ -2,7 +2,7 @@ import React, { useRef } from 'react'
 import { Input, TextArea } from 'antd-mobile'
 import * as S from '../store.js'
 import { Icon } from '../icons.jsx'
-import { NavTextBtn, PageNav, rgba } from '../ui.jsx'
+import { EmptyBox, NavTextBtn, PageNav, rgba } from '../ui.jsx'
 
 export default function Compose() {
   S.useStore()
@@ -23,7 +23,7 @@ export default function Compose() {
   const onRawKey = e => {
     if (['Enter', ',', '，', ';', '；'].includes(e.key)) { e.preventDefault(); commitRaw() }
   }
-  const handleSend = () => { if (!commitRaw()) return; S.sendMail() }
+  const handleSend = () => { if (S.ui.sending || !commitRaw()) return; S.sendMail() }
   const chip = (id, field) => {
     const c = S.contact(id)
     return (
@@ -33,9 +33,19 @@ export default function Compose() {
       </span>
     )
   }
+  if (!sendAcct) return (
+    <>
+      <PageNav title="写邮件" />
+      <div className="scroll">
+        <EmptyBox title="尚未绑定邮箱" desc="先绑定一个邮箱，才能选择发件人" action={{ label: '去绑定', onClick: () => S.push('bindLive') }} />
+      </div>
+    </>
+  )
+  const sending = S.ui.sending
+  const offline = S.mode() === 'live' && S.ui.sync === 'offline'
   return (
     <>
-      <PageNav title="写邮件" right={<NavTextBtn onClick={handleSend} disabled={!draft.to.length && !raw.trim()}>发送</NavTextBtn>} />
+      <PageNav title="写邮件" right={<NavTextBtn onClick={handleSend} disabled={sending || offline || (!draft.to.length && !raw.trim())}>{sending && <span className="mm-spinner" />}{sending ? '发送中' : '发送'}</NavTextBtn>} />
       <div className="scroll">
         <div className="mm-card" style={{ marginTop: 10 }}>
           <div className="compose-row">
@@ -93,7 +103,7 @@ export default function Compose() {
         </div>
         <div className="compose-body">
           <TextArea ref={bodyRef} defaultValue={draft.body} onChange={v => draft.body = v} autoSize={{ minRows: 10, maxRows: 20 }}
-            placeholder="写下正文…（演示：发送后对方会模拟回信，签名自动附在末尾）" />
+            placeholder={S.mode() === 'live' ? '写下正文…（签名自动附在末尾，经本地服务真实发送）' : '写下正文…（演示：发送后对方会模拟回信，签名自动附在末尾）'} />
         </div>
       </div>
     </>

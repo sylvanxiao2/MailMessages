@@ -107,6 +107,28 @@ export function EmptyBox({ title, desc, action }) {
   )
 }
 
+/* ---------- live：加载骨架 / 状态横幅 ---------- */
+export function Skeleton({ rows = 4 }) {
+  return (
+    <div className="mm-skeleton" aria-hidden="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div className="sk-row" key={i}>
+          <span className="sk-avatar" />
+          <span className="sk-lines"><span className="sk-line w60" /><span className="sk-line w90" /></span>
+        </div>
+      ))}
+    </div>
+  )
+}
+export function Banner({ text, action, onAction, tone }) {
+  return (
+    <div className={'mm-banner' + (tone === 'err' ? ' err' : '')} role="status">
+      <span className="b-text">{text}</span>
+      {action && <button className="b-act" onClick={onAction}>{action}</button>}
+    </div>
+  )
+}
+
 /* ---------- 资源不存在（带返回出口） ---------- */
 export function NotFound({ what = '内容' }) {
   return (

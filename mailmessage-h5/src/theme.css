@@ -604,3 +604,30 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   outline: 2px solid var(--primary); outline-offset: 2px;
 }
 .adm-tab-bar-item-title { font-size: 11px; }
+
+/* ---------- live 模式：骨架 / 横幅 / spinner / 绑定表单（三主题令牌） ---------- */
+.mm-skeleton { margin: 10px 12px; background: var(--surface); backdrop-filter: var(--glass); border-radius: var(--radius); box-shadow: var(--shadow-card); padding: 6px 16px; }
+.mm-skeleton .sk-row { display: flex; gap: 12px; align-items: center; padding: 13px 0; }
+.mm-skeleton .sk-row + .sk-row { box-shadow: inset 0 1px 0 var(--line); }
+.mm-skeleton .sk-avatar { width: 48px; height: 48px; border-radius: 13px; flex: none; }
+.mm-skeleton .sk-lines { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.mm-skeleton .sk-line { height: 12px; border-radius: 6px; }
+.mm-skeleton .sk-line.w60 { width: 60%; }
+.mm-skeleton .sk-line.w90 { width: 90%; }
+.mm-skeleton .sk-avatar, .mm-skeleton .sk-line {
+  background: linear-gradient(90deg, var(--surface-2) 25%, color-mix(in srgb, var(--ink-3) 16%, var(--surface-2)) 45%, var(--surface-2) 65%);
+  background-size: 220% 100%; animation: mmShimmer 1.3s ease-in-out infinite;
+}
+@keyframes mmShimmer { from { background-position: 130% 0; } to { background-position: -90% 0; } }
+.mm-banner { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; padding: 10px 14px; border-radius: 12px;
+  background: var(--amber-soft); color: var(--amber-deep); font-size: 12.5px; font-weight: 600; }
+.mm-banner .b-text { flex: 1; line-height: 1.5; }
+.mm-banner .b-act { border: none; background: var(--surface); color: var(--ink); border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer; min-height: 32px; flex: none; }
+.mm-banner.err { background: var(--red-soft); color: var(--red); }
+.mm-spinner { display: inline-block; width: 13px; height: 13px; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: mmSpin .7s linear infinite; vertical-align: -2px; margin-right: 5px; }
+@keyframes mmSpin { to { transform: rotate(360deg); } }
+.bind-err { margin: 4px 16px 8px; color: var(--red); font-size: 12.5px; line-height: 1.6; }
+.bind-err .hint { display: block; color: var(--ink-2); }
+@media (prefers-reduced-motion: reduce) {
+  .mm-skeleton .sk-avatar, .mm-skeleton .sk-line, .mm-spinner { animation: none !important; }
+}

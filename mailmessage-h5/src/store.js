@@ -153,12 +153,19 @@ const LIVE_KEY = 'mailmessage-h5-live-v1'
 /* live 与 demo 分库持久化：模式互不污染，demo 数据零变化 */
 const keyFor = () => getMode() === 'live' ? LIVE_KEY : KEY
 let state
-try { const raw = localStorage.getItem(keyFor()); state = raw ? JSON.parse(raw) : seed(); if (state.v !== 1) state = seed() } catch (e) { state = seed() }
+try {
+  const raw = localStorage.getItem(keyFor())
+  state = raw ? JSON.parse(raw) : seed()
+  if (state.v !== 1) state = seed()
+  // live 首启不带 demo 种子业务数据（账号/联系人/会话/订阅等由后端 hydrate），仅保留 me/设置
+  if (!raw && getMode() === 'live') { state.accounts = []; state.contacts = []; state.threads = []; state.feeds = []; state.ads = []; state.todos = []; state.ignored = [] }
+} catch (e) { state = seed() }
 if (!state.settings.theme) state.settings.theme = 'paper'
 
 /* 补齐联系人归属与订阅/广告/待办的来源字段（与 legacy normalizeScope 一致） */
 ;(function normalizeScope() {
   const prim = state.accounts.find(a => a.primary) || state.accounts[0]
+  if (!prim) { state.filter = 'all'; return } // live 可合法零账号（未绑定/全解绑）
   const home = id => state.accounts.some(a => a.id === id) ? id : prim.id
   state.contacts.forEach(c => {
     if (!c.account) {
@@ -199,6 +206,7 @@ export const ui = {
   search: '',
   overlayRoot: null,
   sync: null, // live 同步状态：syncing/ready/offline/reauth（demo 不使用）
+  sending: false, // live 发送中（Compose/Chat 按钮 disabled + spinner）
 }
 export const topView = () => ui.stack[ui.stack.length - 1]
 export const getOverlayRoot = () => ui.overlayRoot || document.body
@@ -363,6 +371,7 @@ export function simulateReply(t, delay) {
 }
 export function openChat(id) {
   const t = thread(id); if (!t) return
+  if (getMode() === 'live' && t.unread) req(`/threads/${encodeURIComponent(id)}/read`, { method: 'POST' }).catch(() => { /* 离线时本地已读，回连后由服务端水位纠正 */ })
   t.unread = 0; save()
   push('chat', { id })
 }
@@ -650,28 +659,37 @@ export function scheduleIncoming(force) {
 let liveEventsClose = null
 const liveStatus = {} // account id → ready/syncing/offline/reauth（来自 GET /accounts 与 SSE）
 const liveAcct = () => scopeAcct() || primaryAcct()
-function liveSyncUi() { const a = liveAcct(); ui.sync = a ? (liveStatus[a.id] || 'syncing') : 'offline' }
+function liveSyncUi() { const a = liveAcct(); ui.sync = a ? (liveStatus[a.id] || 'syncing') : (state.accounts.length ? 'offline' : null) }
 async function liveFetchThreads(accountId) {
   const data = await req(`/threads?account=${encodeURIComponent(accountId)}`)
   const others = state.threads.filter(t => t.account !== accountId) // 保留其他账号已拉取的线程及其 overlay
   Object.assign(state, hydrate(state, { accounts: state.accounts, threads: [...others, ...data.threads], contacts: data.contacts }))
 }
 export function stopLive() { if (liveEventsClose) { liveEventsClose(); liveEventsClose = null } }
-async function bootLive() {
-  ui.sync = 'syncing'; emit()
-  let accounts
-  try { accounts = await req('/accounts') } catch (e) { ui.sync = 'offline'; emit(); return }
+export const liveStatusOf = id => liveStatus[id] || null
+/** 重新拉取账号 + 当前范围线程（绑定/解绑/离线重试后调用）；失败抛给调用方归一 */
+export async function liveRefresh() {
+  const accounts = await req('/accounts')
   accounts.forEach(a => { liveStatus[a.id] = a.status })
   Object.assign(state, hydrate(state, { accounts, threads: [], contacts: [] }))
   if (state.filter !== 'all' && !state.accounts.some(a => a.id === state.filter)) state.filter = 'all'
   const cur = liveAcct()
   if (cur) { try { await liveFetchThreads(cur.id) } catch (e) { liveStatus[cur.id] = 'offline' } }
   liveSyncUi(); save()
+}
+export function liveRetry() {
+  ui.sync = 'syncing'; emit()
+  return liveRefresh().catch(() => { ui.sync = 'offline'; emit() })
+}
+async function bootLive() {
+  ui.sync = 'syncing'; emit()
+  // 先订阅 SSE 再首拉：服务未启动时也能经 sync-status 事件自动恢复
   liveEventsClose = events({
     onMail: async () => { const a = liveAcct(); if (!a) return; try { await liveFetchThreads(a.id); emit() } catch (e) { /* 下次事件再拉 */ } },
     onStatus: s => { if (s && s.account) liveStatus[s.account] = s.status; liveSyncUi(); emit() },
     onReauth: s => { if (s && s.account) liveStatus[s.account] = 'reauth'; liveSyncUi(); emit() },
   })
+  try { await liveRefresh() } catch (e) { ui.sync = 'offline'; emit() }
 }
 async function liveSendMail() {
   const sendAcct = composeAcct()
@@ -682,8 +700,10 @@ async function liveSendMail() {
   const subject = ui.draft.subject.trim() || '(无主题)'
   const body = (ui.draft.body.trim() || '（空正文）') + '\n\n——\n' + state.me.signature
   let r
+  ui.sending = true; emit()
   try { r = await req('/send', { method: 'POST', body: { account: sendAcct.id, to, cc, subject, body } }) }
   catch (e) { toast(e.hint || e.message || '发送失败'); return false } // 草稿保留（ui.draft / t.draftData 不动）
+  finally { ui.sending = false; emit() }
   const t = findOrCreateThread([...new Set([...ui.draft.to, ...ui.draft.cc])], sendAcct.id)
   const src = ui.draft.from ? thread(ui.draft.from) : null
   if (src && src !== t) { src.draft = ''; src.draftData = null }
@@ -707,9 +727,11 @@ async function liveReply(id, subject, body) {
   const subj = subject.trim() || 'Re: (无主题)'
   const text = body.trim() + '\n\n——\n' + state.me.signature
   let r
+  ui.sending = true; emit()
   try {
     r = await req('/send', { method: 'POST', body: { account: t.account, to, cc: [], subject: subj, body: text, ...(last ? { inReplyTo: last.id, references: [last.id] } : {}) } })
   } catch (e) { toast(e.hint || e.message || '发送失败'); return false } // 草稿保留（t.draft 不动）
+  finally { ui.sending = false; emit() }
   t.messages.push({ id: r.messageId, from: 'me', subject: subj, body: text, ts: now(), attachments: [], account: t.account })
   t.draft = ''
   save(); beep('send')
@@ -718,7 +740,7 @@ async function liveReply(id, subject, body) {
 
 /* ================= 启动：主题 + URL hash 深链（用于预览截图） ================= */
 document.documentElement.dataset.theme = state.settings.theme
-const VIEW_NAMES = ['chat', 'compose', 'picker', 'chatInfo', 'contactDetail', 'newFriends', 'groups', 'tags', 'rss', 'feed', 'article', 'ads', 'games', 'memory', 'reaction', 'minis', 'todo', 'fx', 'weather', 'profile', 'editProfile', 'accounts', 'addAccount', 'settings', 'signature', 'about']
+const VIEW_NAMES = ['chat', 'compose', 'picker', 'chatInfo', 'contactDetail', 'newFriends', 'groups', 'tags', 'rss', 'feed', 'article', 'ads', 'games', 'memory', 'reaction', 'minis', 'todo', 'fx', 'weather', 'profile', 'editProfile', 'accounts', 'addAccount', 'bindLive', 'settings', 'signature', 'about']
 const TAB_NAMES = ['chats', 'contacts', 'discover', 'me']
 ;(function bootFromHash() {
   try {

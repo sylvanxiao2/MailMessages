@@ -1,8 +1,9 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Input, Selector, Switch, TextArea } from 'antd-mobile'
 import * as S from '../store.js'
+import { req, setMode } from '../api.js'
 import { BrandLogo, Icon } from '../icons.jsx'
-import { Cell, Card, MeAvatar, NavTextBtn, PageNav, confirmDialog } from '../ui.jsx'
+import { Cell, Card, EmptyBox, MeAvatar, NavTextBtn, PageNav, confirmDialog } from '../ui.jsx'
 
 /* ---------- 个人资料 ---------- */
 export function Profile() {
@@ -70,6 +71,7 @@ export function EditProfile() {
 /* ---------- 绑定邮箱 ---------- */
 export function Accounts() {
   S.useStore()
+  if (S.mode() === 'live') return <AccountsLive />
   const state = S.getState()
   return (
     <>
@@ -119,6 +121,143 @@ export function AddAccount() {
         </div>
         <div className="list-foot" style={{ textAlign: 'left', paddingTop: 4 }}>支持网易 / QQ / Gmail / Outlook / 企业邮箱，将按域名自动识别服务商。</div>
         <button className="mm-btn primary block" onClick={() => S.bindAccount(email, code)}>绑定</button>
+      </div>
+    </>
+  )
+}
+
+/* ---------- live：已绑定账号（真实邮箱） ---------- */
+const LIVE_STATUS = { ready: '已同步', syncing: '同步中…', offline: '离线', reauth: '需重新授权' }
+function AccountsLive() {
+  const state = S.getState()
+  const unbind = async a => {
+    if (!(await confirmDialog({ title: '解绑邮箱？', content: `${a.email} 的凭据将从本机加密库删除，其会话缓存随之移除。`, okText: '解绑', danger: true }))) return
+    try {
+      await req(`/accounts/${encodeURIComponent(a.id)}`, { method: 'DELETE' })
+      await S.liveRefresh()
+      S.toast('已解绑 ' + a.email)
+    } catch (e) { S.toast(e.hint || e.message || '解绑失败') }
+  }
+  return (
+    <>
+      <PageNav title="绑定邮箱" right={<button className="navbtn" aria-label="添加邮箱" onClick={() => S.push('bindLive')}><Icon name="plus" size={21} strokeWidth={2.2} /></button>} />
+      <div className="scroll">
+        {state.accounts.length ? (
+          <Card style={{ marginTop: 10 }}>
+            {state.accounts.map(a => {
+              const st = S.liveStatusOf(a.id)
+              const ts = state.threads.filter(t => t.account === a.id)
+              const un = ts.reduce((s, t) => s + (t.muted ? 0 : t.unread), 0)
+              return (
+                <div className="acct-item" key={a.id}>
+                  <div className="aicon" style={{ background: `color-mix(in srgb, ${a.color} 75%, #000)` }}>{a.provider[0]}</div>
+                  <div className="abody">
+                    <div className="aemail">{a.email}</div>
+                    <div className="aprov">{a.provider} · {LIVE_STATUS[st] || '未知'} · {ts.length} 个会话{un ? <span style={{ color: 'var(--red)', fontWeight: 700 }}> · {un} 未读</span> : null}</div>
+                  </div>
+                  {a.primary ? <span className="primary-tag">主账号</span> : <div className="aacts"><button onClick={() => S.setPrimary(a.id)}>设为主账号</button></div>}
+                  <div className="aacts">
+                    <button onClick={() => S.setScope(a.id)}>查看</button>
+                    <button className="del" onClick={() => unbind(a)}>解绑</button>
+                  </div>
+                </div>
+              )
+            })}
+          </Card>
+        ) : <EmptyBox title="尚未绑定邮箱" desc="绑定后邮件经本地服务真实收发" action={{ label: '绑定第一个邮箱', onClick: () => S.push('bindLive') }} />}
+        <button className="mm-btn primary block" onClick={() => S.push('bindLive')}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="plus" size={15} /> 绑定新邮箱</span>
+        </button>
+        <div className="list-foot" style={{ textAlign: 'left' }}>真实邮箱经本地服务（127.0.0.1:8787）收发：凭据加密保存在本机，绝不回传页面；解绑即删除凭据。首拉近 30 天、每文件夹最多 200 封。</div>
+      </div>
+    </>
+  )
+}
+
+/* ---------- live：绑定表单（预设/kind/凭据/OAuth 引导） ---------- */
+const LIVE_PROVIDERS = [
+  { key: 'qq', name: 'QQ 邮箱', kinds: [{ key: 'authcode', name: '授权码' }] },
+  { key: '163', name: '网易 163', kinds: [{ key: 'authcode', name: '授权码' }] },
+  { key: 'gmail', name: 'Gmail', kinds: [{ key: 'app-password', name: '应用专用密码' }, { key: 'oauth2', name: 'OAuth 授权' }] },
+  { key: 'outlook', name: 'Outlook', kinds: [{ key: 'oauth2', name: 'OAuth 授权' }] },
+]
+const KIND_HINTS = {
+  authcode: '先在邮箱设置中开通 IMAP/SMTP 服务，再获取授权码（不是登录密码）',
+  'app-password': 'Google 账号 → 安全性 → 两步验证 → 应用专用密码；国内网络可能需代理',
+  oauth2: '需先在服务商控制台创建 OAuth 应用，回调地址登记为 http://127.0.0.1:8787/api/oauth/callback',
+}
+export function BindLive() {
+  const [providers, setProviders] = useState(LIVE_PROVIDERS)
+  const [provider, setProvider] = useState('qq')
+  const [kind, setKind] = useState('authcode')
+  const [email, setEmail] = useState('')
+  const [secret, setSecret] = useState('')
+  const [clientId, setClientId] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  useEffect(() => {
+    req('/health').then(h => {
+      if (h.mock) setProviders([...LIVE_PROVIDERS, { key: 'mock', name: 'Mock（测试）', kinds: [{ key: 'authcode', name: '授权码' }] }])
+    }).catch(() => { /* 服务未启动：提交时再报 NETWORK */ })
+  }, [])
+  const preset = providers.find(p => p.key === provider) || providers[0]
+  const pickProvider = k => {
+    setProvider(k)
+    setKind((providers.find(p => p.key === k) || preset).kinds[0].key)
+    setErr(null)
+  }
+  const validEmail = S.isEmail(email.trim())
+  const submit = async () => {
+    setErr(null)
+    if (!validEmail) { setErr({ message: '请输入有效的邮箱地址' }); return }
+    if (!secret.trim()) { setErr({ message: '请填写凭据（授权码 / 应用专用密码）' }); return }
+    setBusy(true)
+    try {
+      await req('/accounts', { method: 'POST', body: { provider, email: email.trim(), kind, secret } })
+      await S.liveRefresh()
+      S.pop(); S.toast(`已绑定 ${preset.name}：${email.trim()}`)
+    } catch (e) { setErr(e) } finally { setBusy(false) }
+  }
+  const oauth = async () => {
+    setErr(null)
+    if (!validEmail) { setErr({ message: '请先填写邮箱地址' }); return }
+    if (!clientId.trim()) { setErr({ message: '请填写 OAuth 应用的 Client ID' }); return }
+    setBusy(true)
+    try {
+      const r = await req('/oauth/start', { method: 'POST', body: { provider, clientId: clientId.trim(), email: email.trim() } })
+      location.assign(r.url) // 跳转服务商授权页，回调后回到应用
+    } catch (e) { setErr(e); setBusy(false) }
+  }
+  return (
+    <>
+      <PageNav title="绑定真实邮箱" />
+      <div className="scroll">
+        <div className="sec-label">服务商</div>
+        <div className="form-block">
+          <div style={{ padding: '10px 0' }}>
+            <Selector value={[provider]} onChange={v => { if (v[0]) pickProvider(v[0]) }}
+              options={providers.map(p => ({ label: p.name, value: p.key }))} />
+          </div>
+        </div>
+        <div className="sec-label">凭据类型</div>
+        <div className="form-block">
+          <div style={{ padding: '10px 0' }}>
+            <Selector value={[kind]} onChange={v => { if (v[0]) { setKind(v[0]); setErr(null) } }}
+              options={preset.kinds.map(k => ({ label: k.name, value: k.key }))} />
+          </div>
+        </div>
+        <div className="form-block">
+          <div className="form-row"><label>邮箱地址</label><Input className="field" value={email} onChange={v => { setEmail(v); setErr(null) }} placeholder="name@example.com" type="email" /></div>
+          {kind === 'oauth2'
+            ? <div className="form-row"><label>Client ID</label><Input className="field" value={clientId} onChange={v => { setClientId(v); setErr(null) }} placeholder="OAuth 应用的客户端 ID" /></div>
+            : <div className="form-row"><label>{kind === 'app-password' ? '专用密码' : '授权码'}</label><Input className="field" value={secret} onChange={v => { setSecret(v); setErr(null) }} placeholder="仅发送到本机服务加密保存" type="password" /></div>}
+        </div>
+        <div className="list-foot" style={{ textAlign: 'left', paddingTop: 4 }}>{KIND_HINTS[kind]}</div>
+        {err && <div className="bind-err" role="alert">{err.message}{err.hint && err.hint !== err.message && <span className="hint">{err.hint}</span>}</div>}
+        {kind === 'oauth2'
+          ? <button className="mm-btn primary block" disabled={busy} onClick={oauth}>{busy && <span className="mm-spinner" />}去授权</button>
+          : <button className="mm-btn primary block" disabled={busy} onClick={submit}>{busy && <span className="mm-spinner" />}{busy ? '验证并绑定…' : '绑定'}</button>}
+        <div className="list-foot" style={{ textAlign: 'left' }}>凭据只经本页提交到本机服务（127.0.0.1:8787）加密保管；页面与接口永不回显凭据。绑定前会先试连 IMAP 验证。</div>
       </div>
     </>
   )
@@ -174,6 +313,10 @@ export function Settings() {
           <Cell title="邮件签名" sub={state.me.signature} onClick={() => S.push('signature')} />
         </Card>
         <div className="sec-label">数据</div>
+        <Card style={{ marginTop: 0 }}>
+          <Cell title="数据模式" sub={S.mode() === 'live' ? '真实邮箱 · 经本地服务收发' : '演示数据 · 本地模拟，不联网'}
+            extra={<Switch checked={S.mode() === 'live'} aria-label="数据模式" onChange={v => { setMode(v ? 'live' : 'demo'); location.hash = '/?entered=1&tab=chats'; location.reload() }} />} />
+        </Card>
         <div className="form-block">
           <div className="form-row"><label>本地占用</label><span className="val">{(JSON.stringify(state).length / 1024).toFixed(1)} KB</span></div>
         </div>

@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react'
 import { Badge, SearchBar, TabBar } from 'antd-mobile'
 import * as S from '../store.js'
 import { Icon } from '../icons.jsx'
-import { Avatar, Cell, Card, EmptyBox, Hint, MeAvatar, SrcTags, ThreadAvatar, showSheet, threadSheet } from '../ui.jsx'
+import { Avatar, Banner, Cell, Card, EmptyBox, Hint, MeAvatar, Skeleton, SrcTags, ThreadAvatar, showSheet, threadSheet } from '../ui.jsx'
 
 /* ---------- 邮箱范围下拉 ---------- */
 function ScopeDD({ anchorRef, rootRef }) {
@@ -84,12 +84,23 @@ function ThreadRow({ t }) {
   )
 }
 function ChatsTab() {
+  const live = S.mode() === 'live'
+  const state = S.getState()
+  const banner = live && state.accounts.length && S.ui.sync === 'offline'
+    ? <Banner text="与本地邮件服务断开，已缓存内容可阅读" action="重试" onAction={S.liveRetry} />
+    : live && state.accounts.length && S.ui.sync === 'reauth'
+      ? <Banner tone="err" text="邮箱授权已过期，新邮件暂停同步" action="去重新授权" onAction={() => S.push('accounts')} />
+      : null
+  if (live && !state.accounts.length) return (
+    <EmptyBox title="尚未绑定邮箱" desc="绑定真实邮箱后，邮件会以会话形式出现在这里" action={{ label: '绑定第一个邮箱', onClick: () => S.push('bindLive') }} />
+  )
+  if (live && S.ui.sync === 'syncing' && !state.threads.length) return <>{banner}<Skeleton /></>
   const q = S.ui.search.trim().toLowerCase()
   const list = S.sortThreads(S.scopedThreads()).filter(t => !q || S.threadName(t).toLowerCase().includes(q) || t.messages.some(m => m.subject.toLowerCase().includes(q) || m.body.toLowerCase().includes(q)))
-  if (!list.length) return q
+  if (!list.length) return <>{banner}{q
     ? <EmptyBox title="没有匹配的会话" desc="换个关键词试试，或清空搜索看看全部会话" action={{ label: '清空搜索', onClick: () => { S.ui.search = ''; S.emit() } }} />
-    : <EmptyBox title={S.getState().filter === 'all' ? '全部邮箱暂无会话' : S.scopeLabel() + '暂无会话'} desc="试试右上角「＋」写一封新邮件" />
-  return <Card style={{ marginTop: 10 }}>{list.map(t => <ThreadRow key={t.id} t={t} />)}</Card>
+    : <EmptyBox title={state.filter === 'all' ? '全部邮箱暂无会话' : S.scopeLabel() + '暂无会话'} desc="试试右上角「＋」写一封新邮件" />}</>
+  return <>{banner}<Card style={{ marginTop: 10 }}>{list.map(t => <ThreadRow key={t.id} t={t} />)}</Card></>
 }
 
 /* ---------- 通讯录 ---------- */
@@ -195,6 +206,7 @@ export default function Main({ params }) {
   const triggerRef = useRef(null)
   const searchRef = useRef(null)
   const titles = { chats: '邮件', contacts: '通讯录', discover: '发现', me: '我' }
+  const syncText = S.mode() === 'live' ? ({ syncing: '同步中', offline: '离线', reauth: '需重新授权' }[S.ui.sync] || '') : ''
   const badges = { chats: S.totalUnread(), contacts: S.scopedStrangers().length, discover: S.rssUnread(), me: 0 }
   const plusMenu = async () => {
     const key = await showSheet('邮件', [
@@ -218,7 +230,7 @@ export default function Main({ params }) {
                 <Icon name="caret" size={13} className="caret" strokeWidth={2.6} />
                 <span className="scope-pill" title={S.scopeLabel()}>
                   <span className="dot" style={{ background: sc ? sc.color : 'linear-gradient(135deg,var(--primary-2),var(--amber))' }} />
-                  <span className="pl">{S.scopeLabel()}</span>
+                  <span className="pl">{S.scopeLabel()}{syncText ? ' · ' + syncText : ''}</span>
                 </span>
               </button>
             )}
