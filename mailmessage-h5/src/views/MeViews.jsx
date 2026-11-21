@@ -314,6 +314,7 @@ export function Settings() {
         </Card>
         <div className="sec-label">数据</div>
         <Card style={{ marginTop: 0 }}>
+          <Cell title="三方接入" sub="广告 / 游戏 / 小程序数据源" onClick={() => S.push('adapters')} />
           <Cell title="数据模式" sub={S.mode() === 'live' ? '真实邮箱 · 经本地服务收发' : '演示数据 · 本地模拟，不联网'}
             extra={<Switch checked={S.mode() === 'live'} aria-label="数据模式" onChange={v => { setMode(v ? 'live' : 'demo'); location.hash = '/?entered=1&tab=chats'; location.reload() }} />} />
         </Card>

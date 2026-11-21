@@ -9,14 +9,14 @@ import Compose from './views/Compose.jsx'
 import Picker from './views/Picker.jsx'
 import ChatInfo from './views/ChatInfo.jsx'
 import { ContactDetail, Strangers, Groups, Tags } from './views/ContactsViews.jsx'
-import { Rss, Feed, Article, Ads, Games, Memory, Reaction, Minis, Todo, Fx, Weather } from './views/DiscoverViews.jsx'
+import { Rss, Feed, Article, Ads, Games, Memory, Reaction, GameFrame, Minis, Todo, Fx, Weather, Adapters } from './views/DiscoverViews.jsx'
 import { Profile, EditProfile, Accounts, AddAccount, BindLive, Settings, Signature, About } from './views/MeViews.jsx'
 
 const VIEWS = {
   login: Login, main: Main, chat: Chat, compose: Compose, picker: Picker, chatInfo: ChatInfo,
   contactDetail: ContactDetail, newFriends: Strangers, groups: Groups, tags: Tags,
-  rss: Rss, feed: Feed, article: Article, ads: Ads, games: Games, memory: Memory, reaction: Reaction,
-  minis: Minis, todo: Todo, fx: Fx, weather: Weather,
+  rss: Rss, feed: Feed, article: Article, ads: Ads, games: Games, memory: Memory, reaction: Reaction, game: GameFrame,
+  minis: Minis, todo: Todo, fx: Fx, weather: Weather, adapters: Adapters,
   profile: Profile, editProfile: EditProfile, accounts: Accounts, addAccount: AddAccount, bindLive: BindLive,
   settings: Settings, signature: Signature, about: About,
 }

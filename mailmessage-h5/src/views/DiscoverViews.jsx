@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Dialog, Input, Selector } from 'antd-mobile'
 import * as S from '../store.js'
+import { AD_TAG, weappPath, weappTemplate } from '../adapters.js'
 import { Icon } from '../icons.jsx'
 import { Cell, Card, EmptyBox, Hint, NavTextBtn, NotFound, PageNav, SrcTags, promptDialog } from '../ui.jsx'
 
@@ -83,27 +84,37 @@ export function Article({ params }) {
 }
 
 /* ---------- 广告 ---------- */
+const seenImpressions = new Set() // 远端曝光按素材去重，一次会话只上报一次
 export function Ads() {
   S.useStore()
-  const state = S.getState()
-  const list = S.scopedAds().filter(a => !state.dismissedAds.includes(a.id))
+  const remote = S.adapterRemote('ads')
+  const list = S.adList()
+  useEffect(() => { if (remote) S.loadRemote('ads') }, [remote])
+  useEffect(() => {
+    if (!remote) return
+    list.forEach(a => { if (!seenImpressions.has(a.id)) { seenImpressions.add(a.id); S.adReport('impression', a) } })
+  })
   return (
     <>
-      <PageNav title="广告" sub={'赞助商邮件 · ' + S.scopeLabel()} />
+      <PageNav title="广告" sub={remote ? `${S.providerLabel('ads')} · ${list.length} 条投放` : '赞助商邮件 · ' + S.scopeLabel()} />
       <div className="scroll">
+        {remote && S.ui.remote.loading === 'ads' && <div className="ad-note">正在拉取投放…</div>}
+        {remote && S.ui.remote.error.ads && !S.ui.remote.loading && <div className="ad-note error">{S.ui.remote.error.ads}</div>}
         {list.length ? list.map(a => (
           <div className="ad-card" key={a.id}>
-            <div className="ad-cover" style={{ background: a.grad }}><span className="adtag">广告</span><span className="adbrand">{a.brand}</span></div>
+            <div className="ad-cover" style={{ background: a.grad }}><span className="adtag">{AD_TAG}</span><span className="adbrand">{a.brand}</span></div>
             <div className="ad-body">
               <h4>{a.title} <SrcTags ids={[a.account]} /></h4>
               <p>{a.desc}</p>
               <div className="ad-acts">
-                <button className="mm-btn primary" onClick={() => Dialog.alert({ title: a.brand + ' · ' + a.title, content: <div className="hint-full">{a.detail}</div>, confirmText: '知道了', getContainer: S.getOverlayRoot })}>{a.cta}</button>
+                {a.landing
+                  ? <a className="mm-btn primary" href={a.landing} target="_blank" rel="noopener noreferrer" onClick={() => S.adReport('click', a)}>{a.cta}</a>
+                  : <button className="mm-btn primary" onClick={() => Dialog.alert({ title: a.brand + ' · ' + a.title, content: <div className="hint-full">{a.detail}</div>, confirmText: '知道了', getContainer: S.getOverlayRoot })}>{a.cta}</button>}
                 <button className="mm-btn ghost" onClick={() => S.adDismiss(a.id)}>不感兴趣</button>
               </div>
             </div>
           </div>
-        )) : <EmptyBox title={S.scopedAds().length ? '广告都被你划走了' : S.scopeLabel() + '暂无广告'} desc={S.scopedAds().length ? '世界清净了' : '该邮箱暂时没有赞助商邮件'} />}
+        )) : <EmptyBox title={remote ? '暂无可用投放' : S.scopedAds().length ? '广告都被你划走了' : S.scopeLabel() + '暂无广告'} desc={remote ? '请在 设置 → 三方接入 检查广告接口地址与素材字段' : S.scopedAds().length ? '世界清净了' : '该邮箱暂时没有赞助商邮件'} />}
         <div style={{ height: 14 }} />
       </div>
     </>
@@ -111,29 +122,53 @@ export function Ads() {
 }
 
 /* ---------- 游戏 ---------- */
+function bestLine(g, state) {
+  if (g.best === 'mem') { const b = state.bestMem[state.filter]; return b ? `本邮箱最佳 ${b.moves} 次 · ${b.time} →` : g.cta }
+  if (g.best === 'react') { const b = state.bestReact[state.filter]; return b != null ? `本邮箱最佳 ${b} ms →` : g.cta }
+  const b = S.bestGame(g.id)
+  return b != null ? `本邮箱最佳 ${b} 分 →` : g.cta
+}
 export function Games() {
   S.useStore()
   const state = S.getState()
-  const bm = state.bestMem[state.filter], br = state.bestReact[state.filter]
+  const remote = S.adapterRemote('games')
+  const list = S.gameList()
+  useEffect(() => { if (remote) S.loadRemote('games') }, [remote])
   return (
     <>
-      <PageNav title="游戏" sub={S.scopeLabel() + ' · 附件里的小世界'} />
+      <PageNav title="游戏" sub={remote ? `${S.providerLabel('games')} · ${list.length} 款` : S.scopeLabel() + ' · 附件里的小世界'} />
       <div className="scroll">
-        <button className="game-card" style={{ background: 'var(--grad-memory)', marginTop: 12 }} onClick={S.startMemory}>
-          <Icon name="stamp" size={40} className="gicon" />
-          <h4>邮票翻翻乐</h4>
-          <p>16 张盖着邮戳的卡片，翻开找出 8 对相同的邮票。考验记忆力的时候到了。</p>
-          <span className="gplay">{bm ? `本邮箱最佳 ${bm.moves} 次 · ${bm.time} →` : '开始游戏 →'}</span>
-        </button>
-        <button className="game-card" style={{ background: 'var(--grad-reaction)' }} onClick={() => S.push('reaction')}>
-          <Icon name="bolt" size={40} className="gicon" />
-          <h4>眼疾手快</h4>
-          <p>屏幕变绿的一瞬间立刻点击！测测你的反应速度，和邮件投递比一比谁更快。</p>
-          <span className="gplay">{br != null ? `本邮箱最佳 ${br} ms →` : '开始挑战 →'}</span>
-        </button>
+        {remote && S.ui.remote.loading === 'games' && <div className="ad-note">正在拉取游戏列表…</div>}
+        {remote && S.ui.remote.error.games && !S.ui.remote.loading && <div className="ad-note error">{S.ui.remote.error.games}</div>}
+        {list.map((g, i) => (
+          <button className="game-card" key={g.id} style={i === 0 ? { background: g.grad, marginTop: 12 } : { background: g.grad }} onClick={() => S.openGame(g)}>
+            {/^https?:/i.test(g.icon) ? <img className="gicon" src={g.icon} alt="" /> : <Icon name={g.icon} size={40} className="gicon" />}
+            <h4>{g.title}</h4>
+            <p>{g.desc}</p>
+            <span className="gplay">{bestLine(g, state)}</span>
+          </button>
+        ))}
+        {!list.length && <EmptyBox title="暂无可用游戏" desc="请在 设置 → 三方接入 检查游戏列表接口" />}
         <Hint line={`成绩按邮箱分别保存（当前：${S.scopeLabel()}）`} title="游戏成绩"
           full="成绩按邮箱分别保存在本机，切换邮箱即切换纪录，随时可以重开一局。" />
       </div>
+    </>
+  )
+}
+// 第三方 H5 游戏：iframe 内嵌运行，平台按 postMessage({source:'mailgame',game,score}) 回传成绩
+export function GameFrame({ params }) {
+  S.useStore()
+  const g = S.gameById(params.id)
+  useEffect(() => {
+    const onMsg = e => { if (S.gameScore(e.data)) S.toast('新纪录已保存') }
+    window.addEventListener('message', onMsg)
+    return () => window.removeEventListener('message', onMsg)
+  }, [params.id])
+  if (!g) return <NotFound what="游戏" />
+  return (
+    <>
+      <PageNav title={g.title} sub="第三方小游戏" />
+      <div className="game-frame"><iframe title={g.title} src={g.url} sandbox="allow-scripts allow-same-origin allow-popups" referrerPolicy="no-referrer" allow="fullscreen" /></div>
     </>
   )
 }
@@ -206,24 +241,31 @@ export function Reaction() {
 /* ---------- 小程序 ---------- */
 export function Minis() {
   S.useStore()
+  const remote = S.adapterRemote('minis')
   const left = S.scopedTodos().filter(t => !t.done).length
+  const list = S.miniList()
+  const ready = S.weappReady()
+  useEffect(() => { if (remote) { S.loadRemote('minis'); S.wxSetup() } }, [remote])
   return (
     <>
-      <PageNav title="小程序" sub="用完即走 · 待办按邮箱" />
+      <PageNav title="小程序" sub={remote ? `${S.providerLabel('minis')} · ${list.length} 个` : '用完即走 · 待办按邮箱'} />
       <div className="scroll">
+        {remote && S.ui.remote.loading === 'minis' && <div className="ad-note">正在拉取小程序列表…</div>}
+        {remote && S.ui.remote.error.minis && !S.ui.remote.loading && <div className="ad-note error">{S.ui.remote.error.minis}</div>}
+        {remote && S.ui.wx.reason && <div className="ad-note error">{S.ui.wx.reason}</div>}
         <div className="mini-grid">
-          <button className="mini-item" onClick={() => S.push('todo')}>
-            <span className="micon" style={{ background: 'linear-gradient(135deg,var(--primary),var(--primary-deep))', color: 'var(--on-primary)' }}><Icon name="todo" size={22} /></span>
-            <div className="mname">邮件待办</div><div className="mdesc">把邮件变成任务 · 按邮箱</div>
-          </button>
-          <button className="mini-item" onClick={() => S.push('fx')}>
-            <span className="micon" style={{ background: 'var(--grad-fx)' }}><Icon name="fx" size={22} /></span>
-            <div className="mname">汇率换算</div><div className="mdesc">海淘附件必备 · 通用</div>
-          </button>
-          <button className="mini-item" onClick={() => S.push('weather')}>
-            <span className="micon" style={{ background: 'var(--grad-weather)', color: '#4A2E00' }}><Icon name="weather" size={22} /></span>
-            <div className="mname">今日天气</div><div className="mdesc">决定要不要徒步 · 通用</div>
-          </button>
+          {list.map(m => m.kind === 'weapp' && ready ? (
+            <wx-open-launch-weapp key={m.id} className="mini-item mini-launch" appid={m.appId} path={weappPath(m)}>
+              <script type="text/wxtag-template" dangerouslySetInnerHTML={{ __html: weappTemplate(m) }} />
+            </wx-open-launch-weapp>
+          ) : (
+            <button className="mini-item" key={m.id} onClick={() => S.openMini(m)}>
+              <span className="micon" style={m.color ? { background: m.grad, color: m.color } : { background: m.grad }}>
+                {/^https?:/i.test(m.icon) ? <img src={m.icon} alt="" /> : <Icon name={m.icon} size={22} />}
+              </span>
+              <div className="mname">{m.title}</div><div className="mdesc">{m.desc}</div>
+            </button>
+          ))}
         </div>
         <div className="sec-label">最近使用</div>
         <Card style={{ marginTop: 0 }}>
@@ -317,6 +359,67 @@ export function Weather() {
         </div>
         <Hint line="周六晴，12~19°——西径山徒步的好天气" title="徒步建议"
           full="周六晴，12~19°——西径山徒步的好天气，记得给徒步群发封确认邮件。" />
+      </div>
+    </>
+  )
+}
+
+/* ---------- 三方接入（广告 / 游戏 / 小程序数据源） ---------- */
+const ADAPTER_KINDS = [
+  { key: 'ads', name: '广告', fields: [['url', '素材接口（返回 JSON 数组）'], ['pid', '代码位 ID'], ['reportUrl', '曝光/点击上报地址']] },
+  { key: 'games', name: '游戏', fields: [['url', '游戏列表接口（需 https 的 H5 游戏）']] },
+  { key: 'minis', name: '小程序', fields: [['url', '小程序列表接口（含 AppID）'], ['jsConfigUrl', '微信 JS-SDK 签名接口（默认 /api/wechat/config）']] },
+]
+export function Adapters() {
+  S.useStore()
+  const [draft, setDraft] = useState(() => JSON.parse(JSON.stringify(S.adaptersOf())))
+  const nameOf = k => (ADAPTER_KINDS.find(x => x.key === k) || {}).name || k
+  const patch = (k, f, v) => setDraft(d => ({ ...d, [k]: { ...d[k], [f]: v } }))
+  const commit = k => {
+    const c = draft[k]
+    S.setAdapter(k, { provider: c.provider, url: c.url.trim(), pid: (c.pid || '').trim(), reportUrl: (c.reportUrl || '').trim(), jsConfigUrl: (c.jsConfigUrl || '').trim(), label: (c.label || '').trim() })
+    S.toast(c.provider === 'remote' ? `已切换第三方${nameOf(k)}数据源` : `已切回本地${nameOf(k)}数据`)
+  }
+  return (
+    <>
+      <PageNav title="三方接入" sub="广告 / 游戏 / 小程序数据源" />
+      <div className="scroll">
+        <Hint line="默认全部走本地数据，不联网" title="接入说明"
+          full="发现页的广告、游戏与小程序都通过统一的 provider 契约取数：默认使用内置数据源（完全离线）。开通联盟/平台账号后，在此填入列表接口即可切换；素材字段不完整的条目会被逐条丢弃，邮件收发不受影响。微信内跳转小程序需要认证服务号签名，签名接口只回传 AppID 与签名值，绝不涉及邮箱凭据。" />
+        {ADAPTER_KINDS.map(k => {
+          const c = draft[k.key]
+          return (
+            <div key={k.key}>
+              <div className="sec-label">{nameOf(k.key)}数据源</div>
+              <div className="form-block">
+                <div className="form-row" style={{ alignItems: 'flex-start' }}>
+                  <label style={{ paddingTop: 8 }}>来源</label>
+                  <div className="field">
+                    <Selector value={[c.provider]} onChange={v => v[0] && patch(k.key, 'provider', v[0])}
+                      options={[{ label: '本地内置', value: 'local' }, { label: '第三方接口', value: 'remote' }]} />
+                  </div>
+                </div>
+                {c.provider === 'remote' && k.fields.map(([f, ph]) => (
+                  <div className="form-row" key={f}>
+                    <label>{f === 'url' ? '接口' : f === 'pid' ? '代码位' : f === 'reportUrl' ? '上报' : f === 'jsConfigUrl' ? '签名' : '名称'}</label>
+                    <Input className="field" value={c[f] || ''} onChange={v => patch(k.key, f, v)} placeholder={ph} enterKeyHint="done" />
+                  </div>
+                ))}
+                {c.provider === 'remote' && S.ui.remote.loading === k.key && <div className="ad-note">正在拉取…</div>}
+                {c.provider === 'remote' && S.ui.remote.error[k.key] && S.ui.remote.loading !== k.key && <div className="bind-err">{S.ui.remote.error[k.key]}<span className="hint">请核对接口地址与返回字段</span></div>}
+                <div className="form-row">
+                  <label>备注</label>
+                  <Input className="field" value={c.label || ''} onChange={v => patch(k.key, 'label', v)} placeholder="显示在页签上的来源名称（可选）" />
+                </div>
+                <div style={{ padding: '10px 14px 14px' }}>
+                  <button className="mm-btn primary small" onClick={() => commit(k.key)}>保存</button>
+                  {c.provider === 'remote' && <button className="mm-btn ghost small" style={{ marginLeft: 8 }} onClick={() => S.loadRemote(k.key)}>重新拉取</button>}
+                </div>
+              </div>
+            </div>
+          )
+        })}
+        <div style={{ height: 16 }} />
       </div>
     </>
   )

@@ -1,6 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import { req, events, getMode } from './api.js'
 import { hydrate } from './live-adapter.js'
+import {
+  localAds, remoteAds, localGames, remoteGames, localMinis, remoteMinis,
+  mapRemoteAd, mapRemoteGame, mapRemoteMini, parseGameScore, isWeChat, weappUsable,
+} from './adapters.js'
 
 /* ================= 工具 ================= */
 export const uid = () => Math.random().toString(36).slice(2, 10)
@@ -207,6 +211,8 @@ export const ui = {
   overlayRoot: null,
   sync: null, // live 同步状态：syncing/ready/offline/reauth（demo 不使用）
   sending: false, // live 发送中（Compose/Chat 按钮 disabled + spinner）
+  remote: { ads: [], games: [], minis: [], loading: null, error: { ads: '', games: '', minis: '' } }, // 三方素材（不持久化，避免陈旧投放）
+  wx: { done: false, ready: false, pending: false, reason: '' }, // 微信 JS-SDK 开放标签就绪态
 }
 export const topView = () => ui.stack[ui.stack.length - 1]
 export const getOverlayRoot = () => ui.overlayRoot || document.body
@@ -510,6 +516,7 @@ export function openArticle(fid, aid) {
   a.read = true; save(); push('article', { fid, aid })
 }
 export function adDismiss(id) {
+  providerOf('ads').dismiss(adRawOf(id))
   state.dismissedAds.push(id); save()
   toast('已减少此类广告', () => { state.dismissedAds = state.dismissedAds.filter(x => x !== id); save() })
 }
@@ -738,9 +745,118 @@ async function liveReply(id, subject, body) {
   return true
 }
 
+/* ================= 三方接入（广告 / 游戏 / 小程序 provider） ================= */
+// 接入配置独立存 key：参数写坏只影响这一份配置，不污染业务数据快照（demo 种子与 mailmessage-h5-v1 原样不动）
+const ADAPTER_KEY = 'mailmessage-h5-adapters-v1'
+const ADAPTER_DEFAULT = {
+  ads: { provider: 'local', url: '', pid: '', reportUrl: '', label: '' },
+  games: { provider: 'local', url: '', label: '' },
+  minis: { provider: 'local', url: '', jsConfigUrl: '', label: '' },
+}
+const ADAPTER_MAPPER = { ads: mapRemoteAd, games: mapRemoteGame, minis: mapRemoteMini }
+const ADAPTER_PROVIDER = { ads: cfg => (cfg.provider === 'remote' ? remoteAds(cfg) : localAds), games: cfg => (cfg.provider === 'remote' ? remoteGames(cfg) : localGames), minis: cfg => (cfg.provider === 'remote' ? remoteMinis(cfg) : localMinis) }
+let adapterCfg = (() => {
+  try { return JSON.parse(localStorage.getItem(ADAPTER_KEY) || '') || {} } catch (e) { return {} }
+})()
+for (const k of Object.keys(ADAPTER_DEFAULT)) adapterCfg[k] = { ...ADAPTER_DEFAULT[k], ...(adapterCfg[k] || {}) }
+export const adaptersOf = () => adapterCfg
+export const adapterRemote = kind => adapterCfg[kind].provider === 'remote'
+const providerOf = kind => ADAPTER_PROVIDER[kind](adapterCfg[kind])
+export function setAdapter(kind, patch) {
+  adapterCfg[kind] = { ...adapterCfg[kind], ...patch }
+  try { localStorage.setItem(ADAPTER_KEY, JSON.stringify(adapterCfg)) } catch (e) {}
+  ui.remote[kind] = []; ui.remote.error[kind] = ''
+  emit()
+  if (adapterCfg[kind].provider === 'remote') loadRemote(kind)
+}
+export async function loadRemote(kind) {
+  const cfg = adapterCfg[kind]
+  if (cfg.provider !== 'remote' || !cfg.url || ui.remote.loading === kind) return
+  ui.remote.loading = kind; ui.remote.error[kind] = ''; emit()
+  try {
+    const r = await fetch(cfg.url, { headers: { accept: 'application/json' } })
+    if (!r.ok) throw new Error('HTTP ' + r.status)
+    const j = await r.json()
+    const arr = Array.isArray(j) ? j : (j && (j.ads || j.games || j.minis)) || []
+    ui.remote[kind] = arr.map(ADAPTER_MAPPER[kind]).filter(Boolean) // 坏素材逐条丢弃，不整批失败
+    if (!ui.remote[kind].length) ui.remote.error[kind] = '接口可用但没有可用素材（字段不全已丢弃）'
+  } catch (e) {
+    ui.remote[kind] = []
+    ui.remote.error[kind] = `素材拉取失败：${e.message}`
+  } finally { ui.remote.loading = null; emit() }
+}
+
+/* ---- 广告 ---- */
+// 广告按 id 取原始素材：本地读 state.ads，远端读已映射数组（远端才有 pid，用于计费上报）
+export function adRawOf(id) {
+  return state.ads.find(a => a.id === id) || ui.remote.ads.find(a => a.id === id) || null
+}
+export const adList = () => providerOf('ads').list({ state, scoped: scopedAds(), remote: ui.remote.ads })
+  .filter(a => !state.dismissedAds.includes(a.id))
+export const providerLabel = kind => providerOf(kind).label
+export const adReport = (event, ad) => providerOf('ads').report(event, ad)
+export function adOpen(ad) {
+  adReport('click', ad)
+  if (ad.landing) window.open(ad.landing, '_blank', 'noopener') // 联盟落地页新窗口；本地素材仍走原 Dialog
+}
+/* ---- 游戏 ---- */
+export const gameList = () => providerOf('games').list({ state, remote: ui.remote.games })
+export const gameById = id => gameList().find(g => g.id === id)
+export const bestGame = id => (state.bestGame || {})[`${state.filter}|${id}`] ?? null
+export function openGame(g) {
+  if (g.kind === 'embed') { push('game', { id: g.id }); return }
+  if (g.play === 'memory') startMemory(); else push('reaction')
+}
+// 嵌入游戏的成绩回传（见 adapters.parseGameScore）：bestGame 按「邮箱范围 + 游戏」分别存
+export function gameScore(msg) {
+  const parsed = parseGameScore(msg)
+  if (!parsed || !gameById(parsed.game)) return false // 只接受在册游戏的回传
+  const key = `${state.filter}|${parsed.game}`
+  const prev = (state.bestGame || {})[key]
+  if (prev != null && prev <= parsed.score) return false
+  ;(state.bestGame ||= {})[key] = parsed.score
+  save()
+  return true
+}
+/* ---- 小程序 ---- */
+export const miniList = () => providerOf('minis').list({ state, remote: ui.remote.minis })
+export const wxConfig = () => ui.wx
+export const weappReady = () => weappUsable(ui.wx)
+export function openMini(m) {
+  if (m.kind !== 'weapp') { push(m.view); return }
+  if (!weappReady()) toast(m.hint || '请在微信中打开本页以跳转小程序')
+}
+const loadJWeixin = () => new Promise((res, rej) => {
+  if (window.wx) return res()
+  const s = document.createElement('script')
+  s.src = 'https://res.wx.qq.com/open/js/jweixin-1.6.0.js'
+  s.onload = res
+  s.onerror = () => rej(new Error('jweixin 脚本加载失败'))
+  document.head.appendChild(s)
+})
+// 微信开放标签三要件：微信内 UA + 服务号签名 + JS 接口安全域名。缺任一都不得渲染成按不动的按钮
+export async function wxSetup() {
+  const cfg = adapterCfg.minis
+  if (cfg.provider !== 'remote' || !isWeChat(navigator.userAgent) || ui.wx.done) return
+  ui.wx = { done: true, ready: false, pending: true, reason: '' }; emit()
+  try {
+    const base = cfg.jsConfigUrl || '/api/wechat/config'
+    const r = await fetch(base + (base.includes('?') ? '&' : '?') + 'url=' + encodeURIComponent(location.href.split('#')[0]))
+    const j = await r.json()
+    if (!j.ready) throw new Error(j.hint || j.reason || '签名服务未就绪')
+    await loadJWeixin()
+    window.wx.config({ debug: false, appId: j.appId, timestamp: j.timestamp, nonceStr: j.nonceStr, signature: j.signature, jsApiList: ['updateAppMessageShareData'], openTagList: ['wx-open-launch-weapp'] })
+    window.wx.ready(() => { ui.wx = { done: true, ready: true, pending: false, appId: j.appId }; emit() })
+    window.wx.error(() => { ui.wx = { done: true, ready: false, pending: false, reason: '微信签名校验失败：请核对本页域名是否已加入 JS 接口安全域名' }; emit() })
+  } catch (e) {
+    ui.wx = { done: true, ready: false, pending: false, reason: e.hint || e.message || '无法连接签名服务' }
+  }
+  emit()
+}
+
 /* ================= 启动：主题 + URL hash 深链（用于预览截图） ================= */
 document.documentElement.dataset.theme = state.settings.theme
-const VIEW_NAMES = ['chat', 'compose', 'picker', 'chatInfo', 'contactDetail', 'newFriends', 'groups', 'tags', 'rss', 'feed', 'article', 'ads', 'games', 'memory', 'reaction', 'minis', 'todo', 'fx', 'weather', 'profile', 'editProfile', 'accounts', 'addAccount', 'bindLive', 'settings', 'signature', 'about']
+const VIEW_NAMES = ['chat', 'compose', 'picker', 'chatInfo', 'contactDetail', 'newFriends', 'groups', 'tags', 'rss', 'feed', 'article', 'ads', 'games', 'memory', 'reaction', 'game', 'minis', 'todo', 'fx', 'weather', 'adapters', 'profile', 'editProfile', 'accounts', 'addAccount', 'bindLive', 'settings', 'signature', 'about']
 const TAB_NAMES = ['chats', 'contacts', 'discover', 'me']
 ;(function bootFromHash() {
   try {

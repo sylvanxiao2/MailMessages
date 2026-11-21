@@ -5,6 +5,7 @@ import nodemailer from 'nodemailer'
 import * as vault from './vault.mjs'
 import { PRESETS, assertKind, pkce, buildAuthUrl, exchangeCode, refreshToken } from './providers.mjs'
 import { buildThreads } from './mapper.mjs'
+import { createWechat } from './wechat.mjs'
 
 // OAuth redirect_uri 固定 8787：PORT env 可改监听端口，但服务商侧登记的回调地址不变，
 // 改 PORT 后 OAuth 回调将失效（spec §2.1；入口 index.mjs 同步提示）
@@ -37,7 +38,7 @@ async function trialConnect(provider, auth) {
   try { await client.logout() } catch { try { client.close() } catch { /* 已断开 */ } }
 }
 
-export function createApp({ engine }) {
+export function createApp({ engine, wx = createWechat() }) {
   const app = express()
   const states = new Map() // oauth state → {provider,clientId,email,verifier,expiresAt}
   // CORS：仅放行 loopback http 源（spec §2），其余源不设 ACAO
@@ -187,6 +188,10 @@ export function createApp({ engine }) {
       engine.off('reauth', onReauth)
     })
   })
+
+  // 微信开放标签跳转小程序所需的 JS-SDK 签名：只回传 appId/timestamp/nonceStr/signature，
+  // 服务号 appsecret 与 jsapi_ticket 永不出现在响应里；未配置凭据时 ready:false + 可行动 hint
+  app.get('/api/wechat/config', wrap(async (req, res) => res.json(await wx.configFor(String(req.query.url || '')))))
 
   app.use('/api', (req, res) => fail(res, err('NOT_FOUND', '接口不存在'), 404))
   // 中间件错误归一（如 JSON 解析失败）；不打印任何凭据
