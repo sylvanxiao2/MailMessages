@@ -111,7 +111,7 @@ server/               live 模式本机服务（Node ≥22）：index/api/sync/m
 test/e2e-live.mjs     live 端到端自检（headless Chrome CDP，自起 mock+服务）
 test/e2e-adapters.mjs 三方接入端到端自检（假联盟素材站 + headless Chrome）
 DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态/走查验收/live 模式）
-verification.json     浏览器实测记录（38 项检查：demo 31 + live C32–C37 + 三方接入 C38，含产物 sha256 与局限说明）
+verification.json     浏览器实测记录（39 项检查：demo 31 + live C32–C37 + 三方接入 C38 + 合并前审阅 C39，含产物 sha256 与局限说明）
 ```
 
 ## 实现说明
@@ -127,6 +127,9 @@ verification.json     浏览器实测记录（38 项检查：demo 31 + live C32�
   Switch 热区外扩 45×54 且整行可点（防双触发）；字母索引轨 24px 满足 WCAG 2.5.8 最小目标。
 - 键盘 focus-visible 统一 2px primary 描边；转场 200ms，尊重 `prefers-reduced-motion`；运行时零网络请求。
 - 三方接入（C38）：抽象层 9 单测 + 微信签名 6 单测 + 浏览器 15 项端到端；未接联盟时 demo 三页 DOM/文案/内联样式逐字不变且零远端请求。
+- 合并前审阅（C39）：安全红线九项逐项读码复核（loopback 绑定、CORS 白名单、TLS 校验、凭据不落盘不入包、mock 门禁、30 天/200 封、微信签名、URL 参数不作服务端请求）全 PASS；
+  修复四处——live 发信给新地址后「一次增量刷新即抹掉整条新会话、重载也看不见」（改为发信成功后补拉已发送 + 新建会话按 `account:Message-ID` 对齐 + 增量覆盖时接回未回显的自发线程）、
+  未归一错误回显底层文本（可能含绝对路径）、mock 的 SMTP 不留已发送副本、页面重载/SSE 重连空窗内的新邮件不自愈（改为流建连成功即补拉一次对齐）。
 - 15 张预览截图逐张目视无溢出/裁切/不可读；桌面与移动布局均验证；QA 轮全视图 × 三主题对比度/几何复扫零失败（verification.json C13–C16）。
 - 异常态 edge 轮（C17–C21）：发件人 read-only 跟随邮箱范围；搜索/待办/广告空态区分并可恢复；5 详情视图 not-found 带返回出口（修复 lastMsg 空安全启动崩溃）；汇率负数钳制与输入长度上限；新增元素三主题对比度 ≥4.5:1。六态矩阵 14 屏 47 态见 `spark-output/edge/mailmessage.md`。
 - 设计走查 check 轮（C22–C27）：13 项发现全修复复验——草稿无损闭环（固定草稿横幅+继续编辑）、抄送成为群成员、深链白名单、发现徽标 99+、反应游戏定时器清理、裸输入地址跨页保留、标签编辑落地、待办 aria 动态、下拉 Escape、解绑撤销恢复范围、签名去重、天气横向滚动条主题化；320×568 九屏无溢出；draft-bar 三主题对比度 5.24/9.16/5.61。

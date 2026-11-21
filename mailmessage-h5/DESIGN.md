@@ -145,7 +145,7 @@ check 轮 13 findings 复核维持全解决（13/13）。预览：games-night �
 
 - **模式开关**：「我 → 设置 → 数据模式」切换 live↔demo，切换即 `location.reload()`。两模式独立 localStorage key（`mailmessage-h5-v1` / `mailmessage-h5-live-v1`），互不污染；live 首启只保留「我/设置」，业务集合由后端 hydrate。
 - **绑定页**：`BindLive` 服务商预设（QQ/网易/Gmail/Outlook，测试模式追加 mock）× 凭据类型约束、试连失败内联 `message + hint`、OAuth 引导跳转。凭据只提交到本机服务，页面与接口永不回显。
-- **同步状态**：顶栏范围 pill 副标 +「我 → 绑定邮箱」账号状态（已同步/同步中/离线/需重新授权）；SSE `sync-status`/`mail-new`/`reauth-needed` 驱动，无需轮询。
+- **同步状态**：顶栏范围 pill 副标 +「我 → 绑定邮箱」账号状态（已同步/同步中/离线/需重新授权）；SSE `sync-status`/`mail-new`/`reauth-needed` 驱动，无需轮询。SSE 每次建连成功都补拉一次——空窗期（首连未就绪、断线重连）内服务端不补发事件，否则新邮件要等下一个事件才上屏。
 - **edge must 态**（与 §8 异常态一脉相承）：
   - 同步中且无会话 → 骨架屏（`Skeleton`，shimmer 受 reduced-motion 关停）。
   - 离线 → 顶部 `Banner`「与本地邮件服务断开，已缓存内容可阅读」+「重试」；缓存可读、发送钮 disabled。
@@ -153,7 +153,9 @@ check 轮 13 findings 复核维持全解决（13/13）。预览：games-night �
   - 发送中 → 发送钮 disabled + spinner（`ui.sending`）。
   - 无账号 → `EmptyBox` CTA 引导绑定。
 - **安全红线**（设计层约束，非运行时才可改）：服务只绑 loopback；CORS 仅 `localhost/127.0.0.1`；日志 secret/token 一律 `[redacted]`；`server/data/` 不入包；前端永不渲染邮件 HTML（仅 text/plain 或 html-to-text 结果）；首拉近 30 天、每文件夹 200 封。
-- **验收**：verification C32–C37（服务端 49 单测、mock 全链路 API、浏览器 e2e 六条 GWT + demo 回归 7/7、edge 截图、真连接 not_run）。真服务商逐项手动验证见 `docs/real-provider-checklists.md`。
+- **同步语义**（视图层的可见后果）：每 account/folder 的 `UIDVALIDITY + lastUid` 水位落 `server/data/state.json`（gitignore）；连接/重连首拉按窗口全量重建（30 天、每文件夹 200 封），水位只用于 IDLE 增量且增量走 UID FETCH；UIDVALIDITY 变更即清该文件夹缓存重拉。「已发送」文件夹名各服务商不同（163 已发送 / QQ Sent Messages / Gmail `[Gmail]/Sent Mail`），按 SPECIAL-USE + 候选名逐个 SELECT 探测；它只是副本来源，缺失或拉取失败不得把收信连接打成离线。
+- **已发送回显契约**：真实服务商把发出的信落进「已发送」，但本机服务只在建立连接时全量拉一次该文件夹。若不做处理，发信给新地址后的会话在服务端始终无回显，而下一次增量刷新以服务端线程列表为准 → 整条新会话被抹掉、重载也找不回。三处合力：发信成功后 `engine.syncSent` 补拉该文件夹（拉完把选中态交回 INBOX 再 IDLE，否则收不到 EXISTS 推送）；前端新建会话直接用服务端 id 规则 `account:根Message-ID`，回显到达即合并成同一线程；`liveFetchThreads` 用 `keepUnechoedSent` 接回「本地已有、服务端未返回、消息全部由我方发出」的线程，消息再按 Message-ID 去重（补拉的副本可能先到）。
+- **验收**：verification C32–C37 + C39（服务端 52 单测、mock 全链路 API、浏览器 e2e 七条 GWT + demo 回归、edge 截图、合并前审阅与安全红线复核、真连接 not_run）。真服务商逐项手动验证见 `docs/real-provider-checklists.md`。
 
 ## 12. 三方接入抽象层（2026-11-21）
 
