@@ -146,3 +146,21 @@ test('OAuth start 形状/坏 state、列表凭据红线、线程消息、解绑�
   assert.equal(res.status, 204)
   assert.equal(res.headers.get('access-control-allow-origin'), 'http://127.0.0.1:5173')
 })
+// 合并前审阅：未归一（无 code）的意外错误只回固定文本——底层 message 可能带绝对路径或库内部信息
+test('意外错误不回显底层文本', async t => {
+  const rec = vault.add({ provider: 'mock', email: 'leak@x.com', kind: 'authcode', secret: 'any' })
+  const engine = {
+    rawOf: () => { throw new Error("ENOENT: no such file or directory, open '/home/me/.mailmsg/vault.json'") },
+    status: () => 'ready', start: async () => {}, stop: () => {}, forget: () => {}, markRead: async () => {},
+    on() {}, off() {}, emit() {},
+  }
+  const srv = createApp({ engine, wx: { configFor: async () => ({ ready: false }) } }).listen(0, '127.0.0.1')
+  t.after(() => { srv.close(); srv.closeAllConnections(); vault.remove(rec.id) })
+  await new Promise(r => srv.once('listening', r))
+  const res = await fetch(`http://127.0.0.1:${srv.address().port}/api/threads?account=${rec.id}`)
+  const body = await res.json()
+  assert.equal(res.status, 500)
+  assert.equal(body.code, 'SERVER')
+  assert.ok(!body.message.includes('ENOENT') && !body.message.includes('vault.json'), `响应含底层文本：${body.message}`)
+  assert.ok(body.hint, '错误必须带可行动 hint')
+})

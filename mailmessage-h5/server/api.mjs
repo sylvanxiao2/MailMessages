@@ -20,7 +20,8 @@ const HINTS = {
   NOT_FOUND: '账户不存在或已解绑，请重新绑定',
 }
 // brief Step 3 错误归一 helper；VALIDATION 的 hint 按 message（brief HINTS 表：VALIDATION→按 message）
-const fail = (res, e, st = 400) => res.status(st).json({ code: e.code || 'SERVER', message: e.message, hint: e.code === 'VALIDATION' ? e.message : HINTS[e.code] || '请稍后重试' })
+// 未归一（无 code）的意外错误只回固定文本：底层 message 可能带绝对路径或库内部信息，不进响应
+const fail = (res, e, st = 400) => res.status(st).json({ code: e.code || 'SERVER', message: e.code ? e.message : '服务内部错误，请稍后重试', hint: e.code === 'VALIDATION' ? e.message : HINTS[e.code] || '请稍后重试' })
 const statusFor = e => e.code === 'NOT_FOUND' ? 404 : (!e.code || e.code === 'SERVER') ? 500 : 400
 const err = (code, message) => Object.assign(new Error(message), { code })
 // express4 不自动捕获 async 异常：统一包一层走错误归一
@@ -165,6 +166,7 @@ export function createApp({ engine, wx = createWechat() }) {
         ...(inReplyTo ? { inReplyTo } : {}), ...(references ? { references } : {}), // 回复链透传
       })
       res.json({ messageId: info.messageId })
+      engine.syncSent?.(rec.id) // 补拉已发送，新会话立刻在服务端有回显（不阻塞响应，失败只记 sentError）
     } catch {
       // 不透出底层错误文本（服务商回显可能含敏感信息）；凭据不进响应与日志
       throw err('SMTP_FAILED', 'SMTP 发送失败')

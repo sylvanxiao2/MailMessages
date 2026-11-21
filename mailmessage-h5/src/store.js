@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { req, events, getMode } from './api.js'
-import { hydrate } from './live-adapter.js'
+import { hydrate, keepUnechoedSent } from './live-adapter.js'
 import {
   localAds, remoteAds, localGames, remoteGames, localMinis, remoteMinis,
   mapRemoteAd, mapRemoteGame, mapRemoteMini, parseGameScore, isWeChat, weappUsable,
@@ -670,7 +670,9 @@ function liveSyncUi() { const a = liveAcct(); ui.sync = a ? (liveStatus[a.id] ||
 async function liveFetchThreads(accountId) {
   const data = await req(`/threads?account=${encodeURIComponent(accountId)}`)
   const others = state.threads.filter(t => t.account !== accountId) // 保留其他账号已拉取的线程及其 overlay
+  const mine = state.threads.filter(t => t.account === accountId)
   Object.assign(state, hydrate(state, { accounts: state.accounts, threads: [...others, ...data.threads], contacts: data.contacts }))
+  state.threads = keepUnechoedSent(mine, state.threads) // 已发送只在连接时全量拉，本地新发会话不得被这次增量抹掉
 }
 export function stopLive() { if (liveEventsClose) { liveEventsClose(); liveEventsClose = null } }
 export const liveStatusOf = id => liveStatus[id] || null
@@ -690,9 +692,13 @@ export function liveRetry() {
 }
 async function bootLive() {
   ui.sync = 'syncing'; emit()
+  const pull = async () => { const a = liveAcct(); if (!a) return; try { await liveFetchThreads(a.id); emit() } catch (e) { /* 下次事件/重连再拉 */ } }
   // 先订阅 SSE 再首拉：服务未启动时也能经 sync-status 事件自动恢复
   liveEventsClose = events({
-    onMail: async () => { const a = liveAcct(); if (!a) return; try { await liveFetchThreads(a.id); emit() } catch (e) { /* 下次事件再拉 */ } },
+    onMail: pull,
+    // 缺陷修正：SSE 建连前服务端发出的事件不会补发（页面刚重载、断网重连）→ 新邮件要等下一个事件才上屏。
+    // 连接建立成功即补拉一次对齐，不依赖「恰好没有事件落在空窗期」
+    onOpen: pull,
     onStatus: s => { if (s && s.account) liveStatus[s.account] = s.status; liveSyncUi(); emit() },
     onReauth: s => { if (s && s.account) liveStatus[s.account] = 'reauth'; liveSyncUi(); emit() },
   })
@@ -712,9 +718,11 @@ async function liveSendMail() {
   catch (e) { toast(e.hint || e.message || '发送失败'); return false } // 草稿保留（ui.draft / t.draftData 不动）
   finally { ui.sending = false; emit() }
   const t = findOrCreateThread([...new Set([...ui.draft.to, ...ui.draft.cc])], sendAcct.id)
+  // 新建会话改用服务端线程 id 规则（account:根 Message-ID），已发送回显到达后合并为同一线程而非重复
+  if (!t.messages.length && !String(t.id).startsWith(sendAcct.id + ':')) t.id = `${sendAcct.id}:${r.messageId}`
   const src = ui.draft.from ? thread(ui.draft.from) : null
   if (src && src !== t) { src.draft = ''; src.draftData = null }
-  t.messages.push({ id: r.messageId, from: 'me', subject, body, ts: now(), attachments: [...ui.draft.attachments], cc: [...ui.draft.cc], account: sendAcct.id })
+  if (!t.messages.some(m => m.id === r.messageId)) t.messages.push({ id: r.messageId, from: 'me', subject, body, ts: now(), attachments: [...ui.draft.attachments], cc: [...ui.draft.cc], account: sendAcct.id }) // 补拉的已发送可能先到，按 Message-ID 去重
   t.draft = ''; t.draftData = null; t.unread = 0
   const strangerN = threadMembers(t).map(contact).filter(c => c && !c.saved).length
   ui.draft = { to: [], cc: [], subject: '', body: '', attachments: [], from: null }
@@ -739,7 +747,7 @@ async function liveReply(id, subject, body) {
     r = await req('/send', { method: 'POST', body: { account: t.account, to, cc: [], subject: subj, body: text, ...(last ? { inReplyTo: last.id, references: [last.id] } : {}) } })
   } catch (e) { toast(e.hint || e.message || '发送失败'); return false } // 草稿保留（t.draft 不动）
   finally { ui.sending = false; emit() }
-  t.messages.push({ id: r.messageId, from: 'me', subject: subj, body: text, ts: now(), attachments: [], account: t.account })
+  if (!t.messages.some(m => m.id === r.messageId)) t.messages.push({ id: r.messageId, from: 'me', subject: subj, body: text, ts: now(), attachments: [], account: t.account }) // 同上：已发送补拉先到则不重复追加
   t.draft = ''
   save(); beep('send')
   return true

@@ -128,9 +128,17 @@ try {
   await waitFor(`[...document.querySelectorAll('input')].some(i => i.value === 'E2E 出站') && document.querySelector('textarea').value.length > 0`, 6000, 'compose 输入回显')
   await evalJs(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '发送'); b.click(); return 'sent' })()`)
   await waitFor(`document.body.innerText.includes('e2e compose body')`, 10000, '发信后气泡')
+  // 回归（合并前审阅发现的缺陷）：已发送仅在连接时全量拉，新发出的会话在服务端本无回显——
+  // 一次 mail-new 增量刷新就会把整条会话抹掉，页面重载后彻底看不见
+  await waitFor(`(async () => { const a = await (await fetch('/api/accounts')).json(); const t = await (await fetch('/api/threads?account=' + a[0].id)).json(); return t.threads.some(x => x.messages.some(m => m.subject === 'E2E 出站')) })()`, 12000, '发信后服务端已补拉已发送')
+  await sleep(1200) // 等 syncSent 的 changed 事件驱动前端增量刷新
+  const surviveRefresh = await evalJs(`document.body.innerText.includes('e2e compose body')`)
+  await goto('#/?entered=1&tab=chats')
+  await waitFor(`[...document.querySelectorAll('.thread')].some(x => x.innerText.includes('E2E 出站'))`, 15000, '重载后新会话仍在列表')
+  const surviveReload = await evalJs(`[...document.querySelectorAll('.thread')].some(x => x.innerText.includes('E2E 出站'))`)
   const sentOk = await evalJs(`(async () => { const s = await (await fetch('/api/accounts')).json(); return s.length > 0 })()`) // 保活 fetch 触发时序
   const smtpRecv = mock.sent.length
-  record('G3 compose 发信→气泡 + SMTP 落信', smtpRecv === 1 && sentOk, `mock.sent=${smtpRecv}`)
+  record('G3 compose 发信→气泡 + SMTP 落信 + 新会话活过增量与重载', smtpRecv === 1 && sentOk && surviveRefresh && surviveReload, `mock.sent=${smtpRecv} 增量后=${surviveRefresh} 重载后=${surviveReload}`)
 
   // ---------- G4：断网 → 离线横幅 + 发送禁用 ----------
   await mock.close()

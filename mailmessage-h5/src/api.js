@@ -26,8 +26,9 @@ export async function req(path, { method = 'GET', body } = {}) {
   return data
 }
 
-/** SSE 订阅：mail-new / sync-status / reauth-needed；onerror 关闭后 1s×2 退避重连（上限 30s）。返回 closeFn。 */
-export function events({ onMail, onStatus, onReauth } = {}) {
+/** SSE 订阅：mail-new / sync-status / reauth-needed；onerror 关闭后 1s×2 退避重连（上限 30s）。
+    onOpen 在每次连接建立成功时回调——未连接期间的事件服务端不会补发，靠它对齐当前状态。返回 closeFn。 */
+export function events({ onMail, onStatus, onReauth, onOpen } = {}) {
   let es = null, timer = null, delay = 1000, closed = false
   const bind = (name, fn) => es.addEventListener(name, e => { try { fn && fn(JSON.parse(e.data)) } catch (err) { /* 忽略坏 payload */ } })
   const connect = () => {
@@ -36,7 +37,7 @@ export function events({ onMail, onStatus, onReauth } = {}) {
     bind('mail-new', onMail)
     bind('sync-status', onStatus)
     bind('reauth-needed', onReauth)
-    es.onopen = () => { delay = 1000 }
+    es.onopen = () => { delay = 1000; try { onOpen && onOpen() } catch { /* 补拉失败等下一个事件 */ } }
     es.onerror = () => {
       es.close()
       if (closed) return

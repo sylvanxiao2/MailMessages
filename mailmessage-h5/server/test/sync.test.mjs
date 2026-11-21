@@ -328,3 +328,35 @@ test('已发送别名经候选名解析后副本入箱', async t => {
   assert.equal(m.connectionCount(), 1)
   eng.stop(rec.id); await m.close()
 })
+// 缺陷修正（合并前审阅）：已发送仅在连接时全量拉，会话期内新发出的信在服务端始终无回显——
+// 前端一次增量刷新就会把新会话整条抹掉，刷新页面也看不见。发信后必须补拉 Sent。
+test('syncSent 补拉已发送：新副本入 raw，且 IDLE 仍落在 INBOX 收得到推送', async t => {
+  const port = await freePort()
+  const m = await startMock({ imapPort: port })
+  PRESETS.mock.imap.port = port
+  const rec = addAccount()
+  const eng = createSync()
+  t.after(() => eng.stop(rec.id)); t.after(() => m.close())
+  const ready = once(eng, 'changed')
+  await eng.start(rec.id)
+  await withTimeout(ready, 8000, 'ready')
+  const sentBefore = eng.rawOf(rec.id).filter(x => x.folder === 'Sent').length
+  m.inject('From: me@x.com\r\nTo: newpeer@x.com\r\nSubject: 新会话\r\nMessage-ID: <newconv@x>\r\nDate: Fri, 20 Nov 2026 10:00:00 +0000\r\n\r\nsent copy\r\n', 'Sent')
+  const ev = once(eng, 'changed')
+  await eng.syncSent(rec.id)
+  await withTimeout(ev, 5000, 'syncSent 后 changed')
+  const raw = eng.rawOf(rec.id)
+  assert.ok(raw.some(x => x.folder === 'Sent' && x.messageId === '<newconv@x>'), '补拉后应含新副本')
+  assert.equal(raw.filter(x => x.folder === 'Sent').length, sentBefore + 1)
+  assert.equal(eng.status(rec.id), 'ready', '补拉不得把连接打成 offline')
+  const inboxPush = once(eng, 'changed')
+  m.inject(rawMsg('<after@x>', '补拉之后仍要收到 INBOX 推送'))
+  await withTimeout(inboxPush, 8000, 'IDLE 仍在 INBOX')
+  eng.stop(rec.id); await m.close()
+})
+
+test('markRead 对已停同步的账户静默返回，不抛裸 TypeError（api 侧 500 会带内部文本）', async () => {
+  const eng = createSync()
+  await eng.markRead('no-such-account', ['<x@y>'])
+  assert.equal(eng.status('no-such-account'), 'offline')
+})

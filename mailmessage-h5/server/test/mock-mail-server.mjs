@@ -105,7 +105,13 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
       if (inData) {
         data += s
         const e = data.indexOf('\r\n.\r\n')
-        if (e >= 0) { sent.push(data.slice(0, e)); inData = false; sock.write('250 OK\r\n') }
+        if (e >= 0) {
+          const msg = data.slice(0, e)
+          sent.push(msg); inData = false
+          // 真实服务商都会把发出的信落进「已发送」：mock 不留副本，syncSent 补拉与服务端回显路径就无从验证
+          if (sentName) boxes[sentName].push({ uid: Math.max(...boxes[sentName].map(x => x.uid)) + 1, flags: new Set(['\\Seen']), raw: msg })
+          sock.write('250 OK\r\n')
+        }
         return
       }
       for (const line of s.split('\r\n').filter(Boolean)) {

@@ -142,7 +142,7 @@ export function createSync() {
   }
   const start = async accountId => {
     const rec = { ...vault.list().find(r => r.id === accountId), ...vault.getMeta(accountId) }
-    const run = { raw: [], status: 'syncing', stopped: false, delay: 1000, error: '' }
+    const run = { raw: [], status: 'syncing', stopped: false, delay: 1000, error: '', rec }
     runs.set(accountId, run)
     try { await connect(rec, run) }
     catch (e) { if (isAuthErr(e)) { run.status = 'reauth'; run.error = why(e); eng.emit('status', accountId, 'reauth'); eng.emit('reauth', accountId) } else scheduleReconnect(rec, run, e) }
@@ -161,6 +161,7 @@ export function createSync() {
   }
   const markRead = async (accountId, messageIds) => {
     const run = runs.get(accountId)
+    if (!run) return // 账户已停同步（解绑/重连窗口）：无连接可写标记，本地缓存也随 run 一起消失
     const uids = run.raw.filter(m => m.folder === 'INBOX' && messageIds.includes(m.messageId) && !m.flags.includes('\\Seen')).map(m => m.uid)
     if (!uids.length) return
     const lock = await run.client.getMailboxLock('INBOX')
@@ -169,5 +170,16 @@ export function createSync() {
     await reidle(run) // 偏差修正：STORE 打断 IDLE，恢复并待建立后再通知，继续接收 EXISTS 推送
     eng.emit('changed', accountId)
   }
-  return Object.assign(eng, { start, stop, forget, markRead, rawOf: id => runs.get(id)?.raw || [], status: id => runs.get(id)?.status || 'offline', errorOf: id => runs.get(id)?.error || runs.get(id)?.sentError || '' })
+  // 发信后补拉已发送：Sent 仅在建立连接时全量拉一次，不补拉则新发出的会话在服务端无回显（刷新即消失、重连前一直看不见）
+  const syncSent = async accountId => {
+    const run = runs.get(accountId)
+    if (!run || run.stopped || !run.client || !run.sent) return
+    try {
+      await pull(run, run.rec, run.sent)
+      await run.client.mailboxOpen('INBOX') // 同 IDLE 落回 INBOX 的教训：选中态留在 Sent 就收不到 EXISTS 推送
+      await reidle(run)
+      eng.emit('changed', accountId)
+    } catch (e) { run.sentError = why(e) } // 补拉失败不影响已发出的信，下次重连全量重建
+  }
+  return Object.assign(eng, { start, stop, forget, markRead, syncSent, rawOf: id => runs.get(id)?.raw || [], status: id => runs.get(id)?.status || 'offline', errorOf: id => runs.get(id)?.error || runs.get(id)?.sentError || '' })
 }
