@@ -1,5 +1,5 @@
 // live 模式端到端：自起 mock IMAP/SMTP + 后端（serves dist）+ headless Chrome（CDP via node 内置 WebSocket）。
-// 断言 spec §9 八条 GWT 中浏览器可验六条 + demo 回归。退出码 0=全过，非 0=有失败（不改断言迁就实现）。
+// 断言 spec §9 八条 GWT 中浏览器可验六条 + 附件按需下载 + demo 回归。退出码 0=全过，非 0=有失败（不改断言迁就实现）。
 // 运行：cd mailmessage-h5 && npm run build && node test/e2e-live.mjs
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs'
@@ -113,6 +113,35 @@ try {
     threads.group?.name === '周末徒步' && threads.group?.members?.length === 2 && !!threads.single,
     `group=${threads.group?.name}/${threads.group?.members?.length} single=${threads.single?.peer}`)
 
+  // ---------- G2b：附件按需下载（浏览器侧完整链路：列表下发 part → 点开取字节） ----------
+  const att = await evalJs(`(async () => {
+    const a = await (await fetch('/api/accounts')).json()
+    const t = await (await fetch('/api/threads?account=' + a[0].id)).json()
+    const m = t.threads.flatMap(x => x.messages).find(x => (x.attachments || []).length)
+    if (!m) return { missing: '线程里没有附件条目' }
+    const r = await fetch('/api/attachments?account=' + a[0].id + '&folder=' + m.folder + '&uid=' + m.uid + '&part=' + m.attachments[0].part)
+    return {
+      name: m.attachments[0].name, size: m.attachments[0].size, part: m.attachments[0].part,
+      status: r.status, bytes: (await r.arrayBuffer()).byteLength,
+      type: r.headers.get('content-type'), nosniff: r.headers.get('x-content-type-options'),
+      disp: r.headers.get('content-disposition'),
+    }
+  })()`)
+  record('G2b 附件按 part 下载（200 + 300 字节 + 不内联渲染）',
+    att.status === 200 && att.bytes === 300 && att.part === '2' && att.type === 'application/pdf' && att.nosniff === 'nosniff' && /^attachment;/.test(att.disp || ''),
+    JSON.stringify(att))
+  await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: dataDir }) // headless 下载不弹询问
+  await goto('#/?entered=1&tab=chats')
+  await waitFor(`[...document.querySelectorAll('.thread')].some(x => x.innerText.includes('周末徒步'))`, 12000, '群聊会话在列表')
+  await evalJs(`(() => { const el = [...document.querySelectorAll('.thread')].find(x => x.innerText.includes('周末徒步')); el.click(); return 'opened' })()`)
+  await waitFor(`!!document.querySelector('.mbubble')`, 12000, '邮件气泡渲染')
+  await evalJs(`document.querySelector('.mbubble').click()`)
+  await waitFor(`!!document.querySelector('.mail-detail .mattach.link')`, 8000, '附件条目可点')
+  await evalJs(`document.querySelector('.mail-detail .mattach.link').click()`)
+  await waitFor(`document.body.innerText.includes('已保存到下载目录')`, 10000, '附件下载提示')
+  const attUi = await evalJs(`(() => ({ text: document.querySelector('.mail-detail .mattach.link')?.innerText, toast: document.body.innerText.includes('已保存到下载目录') }))()`)
+  record('G2b 点开附件→取回并保存（视图可点条目 + 提示）', attUi.toast === true && /route\.pdf/.test(attUi.text || ''), `${JSON.stringify(attUi)}`)
+
   // ---------- G3：compose 真实输入发信 → 气泡 + 后端 SMTP 收到 ----------
   await goto('#/?entered=1&tab=chats&view=compose')
   await waitFor(`!!document.querySelector('.rcpt-input')`, 12000, 'compose 表单就绪')
@@ -126,6 +155,11 @@ try {
     return { chips: document.querySelectorAll('.chip').length }
   })()`)
   await waitFor(`[...document.querySelectorAll('input')].some(i => i.value === 'E2E 出站') && document.querySelector('textarea').value.length > 0`, 6000, 'compose 输入回显')
+  // 回归：收件人刚填好就来信 → 后台增量刷新（hydrate 按地址归一联系人 id）不得把 draft.to 里的 id 改成悬空引用，
+  // 否则收件人退化成随机串发给 SMTP（表现为 SMTP_FAILED / 发往错误地址）
+  mock.inject('From: late@x.com\r\nTo: me@x.com\r\nSubject: 刷新插队\r\nMessage-ID: <e2e-race@x>\r\n\r\nx\r\n')
+  await sleep(1500) // 等 SSE mail-new → pull → hydrate 落地
+  const chip = await evalJs(`(() => [...document.querySelectorAll('.chip')].map(x => x.innerText.trim()).join('|'))()`)
   await evalJs(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === '发送'); b.click(); return 'sent' })()`)
   await waitFor(`document.body.innerText.includes('e2e compose body')`, 10000, '发信后气泡')
   // 回归（合并前审阅发现的缺陷）：已发送仅在连接时全量拉，新发出的会话在服务端本无回显——
@@ -138,9 +172,11 @@ try {
   const surviveReload = await evalJs(`[...document.querySelectorAll('.thread')].some(x => x.innerText.includes('E2E 出站'))`)
   const sentOk = await evalJs(`(async () => { const s = await (await fetch('/api/accounts')).json(); return s.length > 0 })()`) // 保活 fetch 触发时序
   const smtpRecv = mock.sent.length
-  record('G3 compose 发信→气泡 + SMTP 落信 + 新会话活过增量与重载', smtpRecv === 1 && sentOk && surviveRefresh && surviveReload, `mock.sent=${smtpRecv} 增量后=${surviveRefresh} 重载后=${surviveReload}`)
+  const rcptOk = /newpeer/.test(chip) && /To:\s*newpeer@x\.com/i.test(mock.sent[0] || '')
+  record('G3 compose 发信→气泡 + SMTP 落信 + 新会话活过增量与重载', smtpRecv === 1 && sentOk && surviveRefresh && surviveReload && rcptOk, `mock.sent=${smtpRecv} 增量后=${surviveRefresh} 重载后=${surviveReload} 收件人=chip[${chip}] 落信 To=${/To:\s*(\S+)/i.exec(mock.sent[0] || '')?.[1]}`)
 
   // ---------- G4：断网 → 离线横幅 + 发送禁用 ----------
+  const prevMaxUid = mock.maxUid('INBOX') // 重启前记下编号上界：同 UIDVALIDITY 下 UID 不得复用（否则 G5 注入的新邮件落在水位之下）
   await mock.close()
   await goto('#/?entered=1&tab=chats') // 回会话列表看横幅（reload 后 bootLive 拉状态=offline）
   await waitFor(`document.body.innerText.includes('与本地邮件服务断开')`, 12000, '离线横幅')
@@ -163,7 +199,7 @@ try {
   record('G4 断网→离线横幅 + 发送禁用', offlineDom.banner && sendDisabled === true, `banner=${offlineDom.banner} disabled=${sendDisabled}`)
 
   // ---------- G5：服务恢复 → 退避重连 → 续拉新邮件 ----------
-  mock = await startMock({ imapPort: ports.imap, smtpPort: ports.smtp }) // 同端口重启（fixtures 复位）
+  mock = await startMock({ imapPort: ports.imap, smtpPort: ports.smtp, uidBase: prevMaxUid }) // 同端口重启（fixtures 复位，UID 续接不复用）
   await waitFor(`(async () => { const a = await (await fetch('/api/accounts')).json(); return a[0] && a[0].status === 'ready' })()`, 20000, '重连恢复 ready')
   await goto('#/?entered=1&tab=chats')
   await sleep(800)

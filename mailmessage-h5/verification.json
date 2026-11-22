@@ -1,8 +1,8 @@
 {
   "skill": "verification",
-  "project": "MailMessage 邮信 · v2 H5 重设计 + QA/edge/check 轮 + live 真实邮件闭环 + 三方接入抽象层",
+  "project": "MailMessage 邮信 · v2 H5 重设计 + QA/edge/check 轮 + live 真实邮件闭环 + 三方接入抽象层 + 附件按需下载",
   "artifact": "mailmessage-h5/（React 18.3.1 + antd-mobile 5.43 + Vite 7，dist 离线托管）",
-  "checked_at": "2026-11-21T20:50:00+08:00",
+  "checked_at": "2026-11-23T01:30:00+08:00",
   "baseline": "prototype/index.html（v1 单文件原型，冻结不改）；设计契约 mailmessage-h5/DESIGN.md",
   "environment": {
     "server": "python -m http.server 4173 --directory dist（本地静态托管）",
@@ -15,9 +15,9 @@
     "deep_link": "#/?entered=1&tab=<chats|contacts|discover|me>&theme=<paper|night|candy>&view=<chat|compose|settings|games|…>&id=&fid=&aid=&scope="
   },
   "build_sha256": {
-    "dist/index.html": "690b281855ffc737614c36485529b2f4b732bda06325236c09e1dc17d8394a6c",
-    "dist/assets/index-Cj3Osb5n.js": "3a2635a68e818c6c47f9ca14027a9e09fa4a28c72cae8472e23b3aae1666c0f5",
-    "dist/assets/index-DhduEfwY.css": "720cbca6e4d8d60e43606438fcf810e1e518619f1b6aa60614e960d46c92aa47"
+    "dist/index.html": "ca521158b844ad01d24f1d1df029a32b55ae56ebfa5f28554505791c920e6a8e",
+    "dist/assets/index-DWep83o3.js": "f4b3bd9c3425248963b9c6a62117d14244ed083278e22c52c9a1a8668d4ecc8a",
+    "dist/assets/index-B2RYHX-L.css": "be59bfdef7471c90c4cb44f5a7776f30088d056a202816f8a0b289eee6a18fd4"
   },
   "checks": [
     {
@@ -277,7 +277,7 @@
       "name": "live·真实服务商连接（QQ/163/Gmail/Outlook）",
       "method": "按 docs/real-provider-checklists.md 逐项：开通 IMAP/SMTP 或创建 OAuth client→绑定页凭据→收/发/已读/IDLE 推送/失败 hint（用户真机执行，凭据不入库不入包）",
       "result": "partial",
-      "evidence": "网易 163（授权码）2026-11-21 真机实测：绑定成功并转「已同步」、近 30 天会话与中文主题正常列出、回复邮件已发出（用户回报）。本轮暴露并修复两处真实缺陷：① 已发送文件夹名不是 Sent，硬编码 SELECT NO 曾连带整条连接抛错→引擎永久 offline→前端发送禁用（症状即「回复不了」），现按 SPECIAL-USE + 候选名逐个探测且已发送失败不打离线；② 发信后不补拉已发送→新会话在服务端无回显、一次增量刷新整条消失，现 /api/send 成功后 syncSent 补拉。163 仍未逐条回报：IDLE 推送实时性、已读双向同步、回复是否并入原会话与 Sent 副本、163「已发送」的真实文件夹名（引擎已不依赖命中）。QQ / Gmail / Outlook 未连过（not_run）。红线复核：凭据仅经绑定页→localhost，日志 [redacted]，服务只绑 127.0.0.1，OAuth 回调固定 8787"
+      "evidence": "网易 163（授权码）2026-11-21 真机实测：绑定成功并转「已同步」、近 30 天会话与中文主题正常列出、回复邮件已发出（用户回报）。本轮暴露并修复两处真实缺陷：① 已发送文件夹名不是 Sent，硬编码 SELECT NO 曾连带整条连接抛错→引擎永久 offline→前端发送禁用（症状即「回复不了」），现按 SPECIAL-USE + 候选名逐个探测且已发送失败不打离线；② 发信后不补拉已发送→新会话在服务端无回显、一次增量刷新整条消失，现 /api/send 成功后 syncSent 补拉。163 仍未逐条回报：IDLE 推送实时性、已读双向同步、回复是否并入原会话与 Sent 副本、附件点开取字节（C40–C42 仅经 mock 全协议链路验证）、163「已发送」的真实文件夹名（引擎已不依赖命中）。QQ / Gmail / Outlook 未连过（not_run）。红线复核：凭据仅经绑定页→localhost，日志 [redacted]，服务只绑 127.0.0.1，OAuth 回调固定 8787"
     },
     {
       "id": "C38",
@@ -292,6 +292,27 @@
       "method": "逐项读码复核红线（只绑 loopback、CORS 白名单、TLS 校验不关闭、凭据不回显不落盘不入包、mock 需 MAILMSG_MOCK=1、首拉 30 天与每文件夹 200 封、微信签名不含 appsecret/ticket、URL 参数不作服务端请求）；对发现的缺陷先写会失败的用例再修；跑满四层测试（src 单测 / server 单测 / e2e-live / e2e-adapters）",
       "result": "pass",
       "evidence": "红线九项全 PASS（index.mjs 只 app.listen(port,'127.0.0.1')；api.mjs CORS 正则白名单，坏源不回 ACAO；全仓无 rejectUnauthorized/NODE_TLS_REJECT_UNAUTHORIZED，secure:false 仅 mock 与本地测试；/api/accounts 经 vault 白名单字段映射；.gitignore 覆盖 server/data/ 且 git ls-files 无 data/key；assertKind 门禁；sync 的 cutoff 与 200 上限无 API 参数可绕；wechat.mjs 响应仅 appId/timestamp/nonceStr/signature，缓存 expires_in-300 且并发单飞；?url= 只作签名输入不被服务端请求）。修复三项：① live 发信给新地址后，一次 mail-new 增量刷新（SSE）会把整条新会话抹掉、页面重载后彻底看不见——因为已发送仅在连接时全量拉，服务端始终无回显；改为 api 发信成功后 engine.syncSent 补拉该文件夹（拉完把选中态交回 INBOX 再 IDLE），前端新建会话按服务端 id 规则 account:Message-ID 对齐并按 Message-ID 去重，liveFetchThreads 用 keepUnechoedSent 接回「全部为自发且服务端未回显」的线程；② 未归一（无 code）的意外错误把底层 message 原样回显（可能含绝对路径），改为固定文本 + hint；markRead 对已停同步账户静默返回；③ mock 的 SMTP 不落「已发送」副本，回显路径根本无法验证——已按真实服务商行为落副本。回归：src 12/12、server 52/52、e2e-live 7/7（G3 增断言「新会话活过增量与重载」，在未修状态下该断言实测失败）、e2e-adapters 15/15、demo 三页逐字回归仍 pass"
+    },
+    {
+      "id": "C40",
+      "name": "附件清单以服务商 BODYSTRUCTURE 为准（mock 应答段号与分片下载）",
+      "method": "先给 mock 加真附件夹具再动实现：`node --test test/mock.test.mjs` 用 imapflow 真客户端复核 BODYSTRUCTURE 段号与 `BODY[n]<offset.len>` 分片；夹具用 300 字节非 ASCII 二进制，base64 换行/偏移一旦错位即被字节比对抓到",
+      "result": "pass",
+      "evidence": "mock 现能应答 `BODYSTRUCTURE`（multipart/mixed → 子节点 part ['1','2']，2 为 disposition=attachment / filename=route.pdf / application/pdf）与按 section 取字节（含 `<offset.len>` 部分取回）；`client.download(3,'2',{uid:true})` 取回内容与 `ATTACH_BYTES` 逐字节相等、meta.filename/contentType 正确。uid 3（周末徒步，群聊那封）改为带附件，既有 INBOX 3 封 + Sent 1 封与 2 线程计数不变，回归不靠放宽断言。同文件补 `folders`/`uidBase` 两个夹具开关：前者让「未知 mailbox SELECT 回 NO」可测，后者让 mock 重启续接 UID 编号（真实服务商同一 UIDVALIDITY 下不复用 UID，否则重启后注入的新邮件合法地落在水位之下）。附件段号只认服务商返回的 BODYSTRUCTURE：自研 MIME 扁平解析推不出可靠 section 编号，而下载要的正是这个编号。"
+    },
+    {
+      "id": "C41",
+      "name": "附件按需下载（engine.attachmentOf + GET /api/attachments + 浏览器点开）",
+      "method": "三层同测：① `node --test test/sync.test.mjs` 附件随 BODYSTRUCTURE 入缓存 + 按 UID+part 取字节且不打断 IDLE；② `node --test test/api.test.mjs` `GET /api/attachments` 200 字节一致 + 参数越界/非附件段/未同步文件夹归一错误 + 上限 413；③ `node test/e2e-live.mjs` 浏览器端 API 与真实点击两轨；`npm test` 跑 demo 回归",
+      "result": "pass",
+      "evidence": "附件字节不进 state、不落盘：请求时刻按 account/folder/uid/part 只取那一段（imapflow `download` 解 base64/QP 并在超限时停拉），取完 `mailboxOpen('INBOX')` + `reidle` 把选中态交回 INBOX（同 syncSent 教训：不交回就收不到 EXISTS 推送）。仅允许取本引擎同步过的文件夹，非附件段（正文段 1、不存在的编号 9）一律 NOT_FOUND，绝不代取任意 section。响应 `Content-Disposition: attachment`（中文名 RFC 5987 filename*）+ `X-Content-Type-Options: nosniff` + `no-store`——邮件附件可能是 HTML/脚本，不就地渲染。上限 `MAILMSG_MAX_ATT_BYTES`（默认 10MiB）→ 413 + `ATTACHMENT_TOO_LARGE` + hint「附件过大，请在邮箱网页端下载」；SYNC_OFF/REAUTH_NEEDED/失败各自归一，均不回显服务商原文。mapper 下发 `uid`/`folder` 与附件 `part`，体积按 demo 同口径格式化（412 B / 236 KB）；Chat.jsx 详情弹层内附件为可点条目（图片就地预览、其余触发下载并 toast 落盘位置，blob URL 30s 后 revoke、卸载即 revoke），气泡上的附件条保持非交互（它在 mbubble 按钮内，嵌套按钮非法且会改 demo 外观）。回归：server 58 例（sync 17 / api 4 / mock 13 / mapper 11 / providers 4 / vault 3 / wechat 6）、`npm test` 73 项、e2e-live 9/9、e2e-adapters 15/15，demo 附件仍为静态展示。"
+    },
+    {
+      "id": "C42",
+      "name": "收件人联系人跨后台刷新稳定（e2e 加固暴露的缺陷修复）",
+      "method": "在 e2e-live G3 收件人填好之后、点发送之前插一封真邮件触发一次 SSE 增量刷新，再断言收件人 chip 与 SMTP 落信头的 `To:`；先确认该加固在未修状态下失败，再改实现",
+      "result": "pass",
+      "evidence": "缺陷：live 的 hydrate 把联系人 id 归一成地址（消息按发件地址回查联系人），而本地新建的联系人用随机 id → 一次后台增量刷新即改写 id，`draft.to` 里的旧 id 悬空，`contact(id)?.email || id` 退化成把随机串当收件人发给 SMTP（实测 `/api/send` 回 SMTP_FAILED、页面「发送失败，草稿已保留」）。用户视角就是「刚填完收件人来了一封新邮件就发不出去」。修复：live 侧新建联系人（`commitRcpt`/`addByEmail`）直接用地址作 id 与 hydrate 同规则，随机 id 仅 demo 保留；发信前对每个收件人做 `isEmail` 兜底，取不到地址就带 hint 中止而不是把垃圾串发出去。回归：该 e2e 加固在把两处改回原状后实测 G3 失败（5/6），改回修复后 9/9；`To: newpeer@x.com` 直接在 mock 落信原文上断言。"
     }
   ],
   "screenshots_sha256": {
@@ -328,7 +349,9 @@
     "check 轮发现并修复：草稿横幅初版置于滚动区内被自动滚底推出视口（复验截图暴露），改为固定于导航栏与滚动区之间后重拍复验",
     "qa 验收轮响应式与预览截图走 headless CDP（9222 常驻 profile）；paper 入口渐变以 computed backgroundImage 与修复前字面量逐字比对确认零视觉变化；night/candy 新渐变对比度按端色 node 计算（渐变底文字探针口径同 C13）",
     "三方接入抽象层默认全部走本地 provider：未接真实广告联盟/游戏平台，远端路径以本地假素材站端到端验证（e2e-adapters 15/15）；wx-open-launch-weapp 真机跳转需认证服务号 + JS 接口安全域名，本机仅有签名服务参考实现与降级路径验证",
-    "mock 服务重启会重置 fixtures 并复用较低 UID（真实服务商在同一 UIDVALIDITY 下不复用 UID）：先向 INBOX 注入额外邮件再重启 mock，增量水位会合法地跳过复用 UID 的新邮件。e2e-live G3 因此改用「发信后等待服务端补拉已发送」触发增量，不再在 G3 注入 INBOX 邮件"
+    "mock 服务重启会重置 fixtures：真实服务商在同一 UIDVALIDITY 下不复用 UID，故 startMock 新增 `uidBase` 续接编号（e2e-live G4→G5 重启前用 `mock.maxUid('INBOX')` 取值）。若不续接，重启后注入的新邮件会合法地落在水位之下而拉不到——这是客户端按水位增量的正确行为，不是缺陷；G3 的收件人回归因此可以安全地向 INBOX 注入邮件",
+    "嵌套 multipart（mixed → alternative + 附件）下自研 MIME 扁平扫描取不到正文（实测 text 为空串，附件仍在）：视图上表现为该邮件正文空白。附件下载已不受影响（段号与字节走服务商 BODYSTRUCTURE），但正文提取需把 mime.mjs 改成递归解析（并按 alternative 优先取 text/plain）——本轮未修，已单列为后续项",
+    "附件按需下载为代码/测试级完成：mock 全链路（300 字节非 ASCII 二进制经 base64 分片往返逐字节比对、413/404/参数校验、浏览器真实点击落盘）全绿，但 QQ/163/Gmail/Outlook 真机的 `BODYSTRUCTURE` 应答差异未验证；10MiB 上限属内存态下载护栏，非「大附件支持」"
   ],
   "package": {
     "file": "mailmessage-h5.zip（项目根目录）",
@@ -336,5 +359,5 @@
     "integrity": "zipfile.testzip() = None；不含 node_modules / server/data / .shot-tmp；zip 内 sha256 仅写入回复与项目记忆（不在包内自指哈希）",
     "contents": "src/ dist/ preview/ server/ test/e2e-live.mjs test/e2e-adapters.mjs index.html package.json package-lock.json vite.config.js README.md DESIGN.md verification.json"
   },
-  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决；live 轮 C32–C37：服务端 42 单测全绿、mock 全链路 API、浏览器 e2e 六条 GWT+demo 回归 7/7 稳定、edge 截图清单、真连接 not_run 待凭据。三方接入层 C38：抽象层 9 单测 + 微信签名 6 单测 + 浏览器端到端 15/15，未接联盟时 demo 三页 DOM/文案/内联样式逐字不变且零远端请求（共 38 项检查）。合并前审阅 C39：安全红线九项复核全 PASS，修复 live 发信后新会话被增量抹掉、意外错误回显底层文本、mock 不留已发送副本、SSE 建连空窗丢推送不自愈四项，四层测试 src 12 / server 52 / e2e-live 7（G3 加强）/ e2e-adapters 15 全绿（共 39 项检查；C37 真机 163 已 partial：绑定/收信/回复发送实测通过，IDLE·已读·Sent 副本待回报，QQ/Gmail/Outlook 未验）"
+  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决；live 轮 C32–C37：服务端 42 单测全绿、mock 全链路 API、浏览器 e2e 六条 GWT+demo 回归 7/7 稳定、edge 截图清单、真连接 not_run 待凭据。三方接入层 C38：抽象层 9 单测 + 微信签名 6 单测 + 浏览器端到端 15/15，未接联盟时 demo 三页 DOM/文案/内联样式逐字不变且零远端请求（共 38 项检查）。合并前审阅 C39：安全红线九项复核全 PASS，修复 live 发信后新会话被增量抹掉、意外错误回显底层文本、mock 不留已发送副本、SSE 建连空窗丢推送不自愈四项，四层测试 src 12 / server 52 / e2e-live 7（G3 加强）/ e2e-adapters 15 全绿（共 39 项检查；C37 真机 163 已 partial：绑定/收信/回复发送实测通过，IDLE·已读·Sent 副本待回报，QQ/Gmail/Outlook 未验）。附件按需下载 C40–C42：mock 先补真附件夹具（应答 BODYSTRUCTURE 段号与 BODY[n]<offset.len> 分片，300 字节非 ASCII 二进制经 base64 往返逐字节复核），服务端 attachmentOf 按 UID+section 只取那一段并交回 INBOX 再 IDLE，`GET /api/attachments` 归一 404/413/SYNC_OFF/REAUTH_NEEDED 且响应恒 attachment+nosniff+no-store，浏览器端图片就地预览、其余落下载目录，demo 模式附件仍是静态展示（代码/测试级完成，真机附件待回报）；同轮 e2e 加固（收件人填好后插一次真增量刷新）暴露并修复「hydrate 按地址归一联系人 id 把本地新建的随机 id 改写 → draft.to 悬空 → 收件人退化成随机串发给 SMTP」，该加固在回退修复后实测失败、修复后通过。四层测试 src 12 / server 58 / e2e-live 9 / e2e-adapters 15 全绿（共 42 项检查；C37 仍 partial：IDLE·已读·Sent 副本·附件真机待回报，QQ/Gmail/Outlook 未连过）"
 }

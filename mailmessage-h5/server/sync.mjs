@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { ImapFlow } from 'imapflow'
 import * as vault from './vault.mjs'
 import { PRESETS, refreshToken } from './providers.mjs'
-import { parse } from './mime.mjs'
+import { parse, attachmentsOf } from './mime.mjs'
 
 const DIR = process.env.MAILMSG_DATA_DIR || join(import.meta.dirname, 'data')
 const loadState = () => existsSync(join(DIR, 'state.json')) ? JSON.parse(readFileSync(join(DIR, 'state.json'), 'utf8')) : {}
@@ -70,7 +70,7 @@ export function createSync() {
       const range = !fresh && w.lastUid ? `${w.lastUid + 1}:*` : '1:*'
       // 缺陷修正：水位是 UID，区间必须走 UID FETCH（第三参 {uid:true}）；
       // 第二参是查询字段（uid:true 仅表示响应含 UID）。按 seq 解释时 EXPUNGE 后 seq≠uid → 漏拉/重拉
-      for await (const m of run.client.fetch(range, { uid: true, flags: true, source: true }, { uid: true })) {
+      for await (const m of run.client.fetch(range, { uid: true, flags: true, source: true, bodyStructure: true }, { uid: true })) {
         if (!fresh && m.uid <= w.lastUid) continue
         const p = parse(m.source)
         const h = p.headers
@@ -85,7 +85,9 @@ export function createSync() {
           subject: h.get('subject') || '', date, flags: [...m.flags],
           references: (h.get('references') || '').match(/<[^>]+>/g) || [],
           inReplyTo: (h.get('in-reply-to') || '').match(/<[^>]+>/)?.[0] || '',
-          text: p.text, html: p.html, attachments: p.attachments,
+          // 附件以服务商的 BODYSTRUCTURE 为准（part 号是按需下载的唯一寻址依据）；
+          // 个别服务端不返结构时退回本地解析的元数据（无 part，只能展示不能下载）
+          text: p.text, html: p.html, attachments: m.bodyStructure ? attachmentsOf(m.bodyStructure) : p.attachments,
         })
       }
       const inFolder = run.raw.filter(m => m.folder === folder)
@@ -181,5 +183,36 @@ export function createSync() {
       eng.emit('changed', accountId)
     } catch (e) { run.sentError = why(e) } // 补拉失败不影响已发出的信，下次重连全量重建
   }
-  return Object.assign(eng, { start, stop, forget, markRead, syncSent, rawOf: id => runs.get(id)?.raw || [], status: id => runs.get(id)?.status || 'offline', errorOf: id => runs.get(id)?.error || runs.get(id)?.sentError || '' })
+  // 附件按需下载：不整封重传，只取该 part 的字节（imapflow 会解码 base64/QP 并在超限时停止拉取）
+  const attachmentOf = async (accountId, { folder, uid, part }) => {
+    const run = runs.get(accountId)
+    if (!run || run.stopped || !run.client) return { code: 'SYNC_OFF' }
+    // 只允许取本引擎已同步过的文件夹：既挡住任意 mailbox 名探测，也保证 uid 属于该账户自己的邮箱
+    if (!run.raw.some(m => m.folder === folder)) return { code: 'NOT_FOUND' }
+    const maxBytes = Number(process.env.MAILMSG_MAX_ATT_BYTES) || 10 * 1024 * 1024
+    const job = async () => {
+      const lock = await run.client.getMailboxLock(folder)
+      try {
+        const st = await run.client.fetchOne(uid, { uid: true, bodyStructure: true }, { uid: true })
+        const a = attachmentsOf(st && st.bodyStructure).find(x => x.part === part)
+        if (!a) return { code: 'NOT_FOUND' } // 正文段/不存在的编号都不是附件，不代取字节
+        const { content } = await run.client.download(uid, part, { uid: true, maxBytes: maxBytes + 1 })
+        if (!content) return { code: 'NOT_FOUND' }
+        const chunks = []
+        let total = 0
+        for await (const c of content) { chunks.push(c); total += c.length }
+        if (total > maxBytes) return { code: 'TOO_LARGE', max: maxBytes }
+        return { bytes: Buffer.concat(chunks), name: a.name, type: a.type, size: total }
+      } finally { lock.release() }
+    }
+    let out
+    try { out = await job() }
+    catch (e) { out = { code: isAuthErr(e) ? 'REAUTH_NEEDED' : 'NETWORK', error: why(e) } }
+    try {
+      await run.client.mailboxOpen('INBOX') // 同 syncSent：选中态留在别的 mailbox 就收不到 INBOX 的 EXISTS 推送
+      await reidle(run)
+    } catch { /* 连接已断：close 事件会走退避重连 */ }
+    return out
+  }
+  return Object.assign(eng, { start, stop, forget, markRead, syncSent, attachmentOf, rawOf: id => runs.get(id)?.raw || [], status: id => runs.get(id)?.status || 'offline', errorOf: id => runs.get(id)?.error || runs.get(id)?.sentError || '' })
 }

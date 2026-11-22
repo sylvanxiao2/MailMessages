@@ -26,6 +26,28 @@ export async function req(path, { method = 'GET', body } = {}) {
   return data
 }
 
+/** 附件按需取字节：服务端不落盘、按 account/folder/uid/part 现取现发。
+    非 200 与 req() 同形归一（413 超限 / 404 已清理 / SYNC_OFF 未就绪都带 hint）。 */
+export async function fetchAttachment({ account, folder, uid, part } = {}) {
+  const q = new URLSearchParams({ account: String(account), folder: String(folder), uid: String(uid), part: String(part) })
+  let res
+  try {
+    res = await fetch(BASE + '/attachments?' + q)
+  } catch (e) {
+    throw { code: 'NETWORK', message: '无法连接本地邮件服务', hint: '请确认后端服务已启动（127.0.0.1:8787）后重试' }
+  }
+  if (!res.ok) {
+    let data = null
+    try { data = await res.json() } catch (e) { /* 非 JSON 响应 */ }
+    throw {
+      code: (data && data.code) || 'SERVER',
+      message: (data && data.message) || `附件下载失败（HTTP ${res.status}）`,
+      hint: (data && data.hint) || '请稍后重试',
+    }
+  }
+  return await res.blob()
+}
+
 /** SSE 订阅：mail-new / sync-status / reauth-needed；onerror 关闭后 1s×2 退避重连（上限 30s）。
     onOpen 在每次连接建立成功时回调——未连接期间的事件服务端不会补发，靠它对齐当前状态。返回 closeFn。 */
 export function events({ onMail, onStatus, onReauth, onOpen } = {}) {

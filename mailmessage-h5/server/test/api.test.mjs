@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 process.env.MAILMSG_DATA_DIR = mkdtempSync(join(tmpdir(), 'api-'))
 process.env.MAILMSG_MOCK = '1'
-const { startMock } = await import('./mock-mail-server.mjs')
+const { startMock, ATTACH_BYTES } = await import('./mock-mail-server.mjs')
 // 偏差（brief 修正，同 T4 模式）：PRESETS.mock 在模块加载时读 env 端口，
 // 必须先起 mock、设 env，再动态 import sync/api（brief 原序在 import 之后设 env → 端口落默认 1143/1025）
 const mock = await startMock({})
@@ -163,4 +163,55 @@ test('意外错误不回显底层文本', async t => {
   assert.equal(body.code, 'SERVER')
   assert.ok(!body.message.includes('ENOENT') && !body.message.includes('vault.json'), `响应含底层文本：${body.message}`)
   assert.ok(body.hint, '错误必须带可行动 hint')
+})
+
+// 附件按需下载（live）：列表下发 uid/folder/part 三要素，下载按 part 取回原始字节；
+// 参数越界、非附件段、未同步文件夹一律归一错误，绝不代取任意 section
+test('GET /api/attachments 取回附件字节 + 参数校验 + 超限 413', async t => {
+  const m = await startMock({})
+  PRESETS.mock.imap.port = m.imapPort
+  PRESETS.mock.smtp.port = m.smtpPort
+  const engine = createSync()
+  const app = createApp({ engine })
+  const srv = app.listen(0, '127.0.0.1')
+  let acc
+  t.after(async () => { if (acc) engine.stop(acc); if (srv.listening) { srv.close(); srv.closeAllConnections() } await m.close() })
+  await new Promise(r => srv.once('listening', r))
+  const base = `http://127.0.0.1:${srv.address().port}`
+  const J = (p, o) => fetch(base + p, { headers: { 'Content-Type': 'application/json' }, ...o }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  acc = (await J('/api/accounts', { method: 'POST', body: JSON.stringify({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' }) })).body.id
+  const th = (await J('/api/threads?account=' + acc)).body.threads.find(x => x.type === 'group')
+  const msg = th.messages.find(x => x.attachments.length)
+  assert.deepEqual(msg.attachments, [{ name: 'route.pdf', size: '412 B', type: 'application/pdf', part: '2' }])
+  assert.equal(msg.uid, 3); assert.equal(msg.folder, 'INBOX')
+  const q = `account=${acc}&folder=INBOX&uid=3&part=2`
+  let res = await fetch(`${base}/api/attachments?${q}`)
+  const buf = Buffer.from(await res.arrayBuffer())
+  assert.equal(res.status, 200)
+  assert.ok(buf.equals(ATTACH_BYTES), '下载字节须与附件原文一致')
+  assert.equal(res.headers.get('content-type'), 'application/pdf')
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+  assert.match(res.headers.get('content-disposition'), /^attachment; filename="route\.pdf"; filename\*=UTF-8''route\.pdf$/)
+  // 正文段（part 1）不是附件、不存在的编号、未同步的 mailbox → 404；畸形参数 → 400 VALIDATION
+  for (const bad of [{ folder: 'INBOX', part: '1' }, { folder: 'INBOX', part: '9' }, { folder: 'Trash', part: '2' }]) {
+    const r = await J(`/api/attachments?account=${acc}&folder=${bad.folder}&uid=3&part=${bad.part}`)
+    assert.equal(r.status, 404, `${bad.folder}/${bad.part} 应 404`)
+    assert.equal(r.body.code, 'NOT_FOUND')
+    assert.ok(r.body.hint)
+  }
+  for (const bad of ['folder=INBOX&uid=3&part=../etc/passwd', 'folder=INBOX&uid=3a&part=2', 'folder=INBOX&part=2']) {
+    const r = await J(`/api/attachments?account=${acc}&${bad}`)
+    assert.equal(r.status, 400, `${bad} 应 400`)
+    assert.equal(r.body.code, 'VALIDATION')
+  }
+  assert.equal((await J(`/api/attachments?account=nope&folder=INBOX&uid=3&part=2`)).status, 404)
+  // 上限护栏（内存态下载）：超限 413 且带可行动 hint
+  process.env.MAILMSG_MAX_ATT_BYTES = '100'
+  const big = await J(`/api/attachments?${q}`)
+  assert.equal(big.status, 413)
+  assert.equal(big.body.code, 'ATTACHMENT_TOO_LARGE')
+  assert.ok(big.body.hint.includes('网页端'), `hint 须给出路：${big.body.hint}`)
+  delete process.env.MAILMSG_MAX_ATT_BYTES
+  // 下载不得影响同步：账户仍 ready
+  assert.equal((await J('/api/accounts')).body.find(a => a.id === acc).status, 'ready')
 })

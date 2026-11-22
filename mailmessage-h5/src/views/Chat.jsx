@@ -4,6 +4,42 @@ import * as S from '../store.js'
 import { Icon } from '../icons.jsx'
 import { Avatar, MeAvatar, NotFound, PageNav, SrcTags, promptDialog } from '../ui.jsx'
 
+// 附件条目：live 附件带 part 号（服务端 BODYSTRUCTURE 编号）→ 可点开，图片就地预览、其余存到本机；
+// demo 附件与旧解析兜底条目没有 part，保持原样展示（点击无处可取）
+function Attachment({ m, a }) {
+  const [busy, setBusy] = useState(false)
+  const [url, setUrl] = useState('')
+  const urlRef = useRef('')
+  useEffect(() => () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current) }, [])
+  if (!a.part) return <div className="mattach"><Icon name="clip" size={14} /><span className="aname">{a.name}</span><span>{a.size}</span></div>
+  const open = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const next = URL.createObjectURL(await S.openAttachment(m, a))
+      if (/^image\//.test(String(a.type || '').toLowerCase())) {
+        if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+        urlRef.current = next; setUrl(next)
+      } else {
+        const link = document.createElement('a')
+        link.href = next; link.download = a.name || 'attachment'
+        document.body.appendChild(link); link.click(); link.remove()
+        setTimeout(() => URL.revokeObjectURL(next), 30000) // 立即释放会掐断尚未落盘的下载
+        S.toast('已保存到下载目录：' + a.name)
+      }
+    } catch (e) { S.toast(e.hint || e.message || '附件下载失败') }
+    finally { setBusy(false) }
+  }
+  return (
+    <>
+      <button type="button" className="mattach link" disabled={busy} onClick={open} aria-label={`下载附件 ${a.name}`}>
+        <Icon name="clip" size={14} /><span className="aname">{a.name}</span><span style={{ flex: 'none' }}>{busy ? '取件中…' : a.size || '下载'}</span>
+      </button>
+      {url && <img className="att-preview" src={url} alt={a.name} />}
+    </>
+  )
+}
+
 function MailDetail({ t, m, onClose, onReply }) {
   const state = S.getState()
   const macct = state.accounts.find(a => a.id === (m.account || t.account)) || S.primaryAcct()
@@ -25,7 +61,7 @@ function MailDetail({ t, m, onClose, onReply }) {
       <div className="mdbody">{m.body}{m.from === 'me' && !m.body.endsWith(state.me.signature) ? `\n\n——\n${state.me.signature}` : ''}</div>
       {m.attachments.length > 0 && (
         <div className="mdattach">
-          {m.attachments.map((a, i) => <div className="mattach" key={i}><Icon name="clip" size={14} /><span className="aname">{a.name}</span><span>{a.size}</span></div>)}
+          {m.attachments.map((a, i) => <Attachment m={m} a={a} key={i} />)}
         </div>
       )}
       <div className="mdfoot">

@@ -370,6 +370,11 @@ input, textarea, select { font-family: inherit; color: var(--ink); }
   background: var(--amber-soft); color: var(--amber-deep); max-width: 220px; }
 .msg.me .mattach { background: color-mix(in srgb, var(--on-primary) 14%, transparent); color: var(--on-primary); }
 .mattach .aname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mattach.link { -webkit-appearance: none; appearance: none; border: none; font: inherit; text-align: left; cursor: pointer; transition: transform .12s, filter .15s; }
+.mattach.link:active { transform: scale(.97); filter: brightness(.94); }
+.mattach.link:disabled { opacity: .6; cursor: progress; }
+.att-preview { display: block; width: 100%; max-height: 300px; object-fit: contain; margin-top: 8px;
+  border-radius: 10px; background: var(--surface-2); }
 .mtime { font-size: 10px; color: var(--ink-3); align-self: flex-end; flex: none; padding-bottom: 2px; }
 .typing { font-size: 12px; color: var(--ink-3); text-align: center; padding: 4px; animation: blink 1.2s infinite; position: relative; }
 @keyframes blink { 50% { opacity: .4; } }

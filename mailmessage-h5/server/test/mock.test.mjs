@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import net from 'node:net'
 import { ImapFlow } from 'imapflow'
 import nodemailer from 'nodemailer'
-import { startMock } from './mock-mail-server.mjs'
+import { startMock, ATTACH_BYTES } from './mock-mail-server.mjs'
 
 // 挂起保护：超时即失败，而不是拖死整个测试进程
 const withTimeout = (p, ms, label) => {
@@ -48,6 +48,33 @@ test('imapflow 能登录/拉取/STORE；nodemailer 能发', async () => {
   assert.match(info.messageId, /@/)
   assert.equal(mock.sent.length, 1)
   await mock.close()
+})
+
+// 附件下载的地基：服务商要能报 BODYSTRUCTURE（part 号）并按 BODY[n]<offset.len> 回分片字节
+test('mock 应答 BODYSTRUCTURE 与按 section 分片下载', async () => {
+  const mock = await startMock({ imapPort: 0, smtpPort: 0 })
+  const client = mkClient(mock.imapPort)
+  try {
+    await withTimeout(client.connect(), 5000, 'connect')
+    const lock = await client.getMailboxLock('INBOX')
+    const m3 = await withTimeout(client.fetchOne(3, { uid: true, bodyStructure: true }, { uid: true }), 5000, 'fetchOne bodyStructure')
+    assert.equal(m3.bodyStructure.type, 'multipart/mixed')
+    assert.deepEqual(m3.bodyStructure.childNodes.map(n => n.part), ['1', '2'])
+    assert.equal(m3.bodyStructure.childNodes[0].type, 'text/plain')
+    assert.equal(m3.bodyStructure.childNodes[1].disposition, 'attachment')
+    assert.equal(m3.bodyStructure.childNodes[1].dispositionParameters.filename, 'route.pdf')
+    const dl = await withTimeout(client.download(3, '2', { uid: true }), 5000, 'download part 2')
+    const chunks = []
+    for await (const c of dl.content) chunks.push(c)
+    assert.equal(dl.meta.filename, 'route.pdf')
+    assert.equal(dl.meta.contentType, 'application/pdf')
+    assert.ok(Buffer.concat(chunks).equals(ATTACH_BYTES))
+    lock.release()
+    await client.logout()
+  } finally {
+    client.close()
+    await mock.close()
+  }
 })
 
 // 回归 a1：存活非 IDLE 连接（login+select+fetch，不 logout）时 close() 必须能完成

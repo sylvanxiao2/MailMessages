@@ -18,11 +18,14 @@ const HINTS = {
   SMTP_FAILED: '发送失败，草稿已保留，可重试',
   REAUTH_NEEDED: '授权已过期，请在绑定页重新授权',
   NOT_FOUND: '账户不存在或已解绑，请重新绑定',
+  ATTACHMENT_TOO_LARGE: '附件过大，请在邮箱网页端下载',
+  ATTACHMENT_FAILED: '附件下载失败，请确认邮箱同步在线后重试',
+  SYNC_OFF: '邮件同步未就绪，请稍候或在「我 → 绑定邮箱」重连',
 }
 // brief Step 3 错误归一 helper；VALIDATION 的 hint 按 message（brief HINTS 表：VALIDATION→按 message）
 // 未归一（无 code）的意外错误只回固定文本：底层 message 可能带绝对路径或库内部信息，不进响应
 const fail = (res, e, st = 400) => res.status(st).json({ code: e.code || 'SERVER', message: e.code ? e.message : '服务内部错误，请稍后重试', hint: e.code === 'VALIDATION' ? e.message : HINTS[e.code] || '请稍后重试' })
-const statusFor = e => e.code === 'NOT_FOUND' ? 404 : (!e.code || e.code === 'SERVER') ? 500 : 400
+const statusFor = e => e.code === 'NOT_FOUND' ? 404 : e.code === 'ATTACHMENT_TOO_LARGE' ? 413 : (!e.code || e.code === 'SERVER') ? 500 : 400
 const err = (code, message) => Object.assign(new Error(message), { code })
 // express4 不自动捕获 async 异常：统一包一层走错误归一
 const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => fail(res, e, statusFor(e)))
@@ -171,6 +174,27 @@ export function createApp({ engine, wx = createWechat() }) {
       // 不透出底层错误文本（服务商回显可能含敏感信息）；凭据不进响应与日志
       throw err('SMTP_FAILED', 'SMTP 发送失败')
     } finally { transport.close() }
+  }))
+
+  // 附件按需下载：附件正文不进 state、不落盘，只在请求时按 account/folder/uid/part 从服务商取那一段字节。
+  // part 号来自服务端 BODYSTRUCTURE（见 mime.attachmentsOf），uid/folder 由 /api/threads 一并下发
+  app.get('/api/attachments', wrap(async (req, res) => {
+    const { account, folder, uid, part } = req.query
+    const rec = accountOr404(account)
+    if (!folder || !/^\d{1,10}$/.test(String(uid)) || !/^(?:\d+(?:\.\d+)*|TEXT|text)$/.test(String(part))) throw err('VALIDATION', '附件参数不完整或格式不正确')
+    const f = await engine.attachmentOf(rec.id, { folder: String(folder), uid: Number(uid), part: String(part) })
+    if (f.code === 'TOO_LARGE') throw err('ATTACHMENT_TOO_LARGE', `附件超过 ${Math.max(1, Math.round((f.max || 0) / 1048576))}MB 上限`)
+    if (f.code === 'NOT_FOUND') throw err('NOT_FOUND', '附件不存在或已被清理')
+    if (f.code === 'SYNC_OFF') throw err('SYNC_OFF', '邮件同步未就绪，请稍候重试')
+    if (f.code === 'REAUTH_NEEDED') throw err('REAUTH_NEEDED', '授权已过期') // 不回显服务商原文
+    if (f.code) throw err('ATTACHMENT_FAILED', '附件下载失败')
+    const name = String(f.name || 'attachment')
+    // 下载头：attachment + nosniff 防浏览器把邮件附件（HTML/脚本）就地渲染；中文名走 RFC 5987 filename*
+    res.setHeader('Content-Type', f.type || 'application/octet-stream')
+    res.setHeader('Content-Disposition', `attachment; filename="${name.replace(/[^\x21-\x7e]/g, '_').replace(/["\\]/g, '\'')}"; filename*=UTF-8''${encodeURIComponent(name)}`)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Cache-Control', 'no-store')
+    res.end(f.bytes)
   }))
 
   // SSE：订阅 engine 事件，res close 即退订；payload 仅账户 id/状态，无凭据字段

@@ -1,14 +1,94 @@
 import net from 'node:net'
 const mail = ({ from = 'Peer <peer@x.com>', to = 'me@x.com', subject = 'Hi', mid = '<m1@x>', extra = [], body = 'hello' }) =>
   [`From: ${from}`, `To: ${to}`, `Subject: ${subject}`, `Date: Thu, 19 Nov 2026 01:00:00 +0000`, `Message-ID: ${mid}`, ...extra, 'Content-Type: text/plain', '', body, ''].join('\r\n')
-export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sent'] } = {}) {
+// 附件夹具用可校验的二进制（非 ASCII），base64 往返一旦错位就能被发现
+export const ATTACH_BYTES = Buffer.from(Array.from({ length: 300 }, (_, i) => (i * 37) % 256))
+const attachMail = () => {
+  const b64 = ATTACH_BYTES.toString('base64').replace(/(.{76})/g, '$1\r\n')
+  return ['From: Peer <peer@x.com>', 'To: me@x.com, b@x.com', 'Subject: 周末徒步', 'Date: Thu, 19 Nov 2026 01:00:00 +0000', 'Message-ID: <m3@x>',
+    'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="MB1"', '',
+    '--MB1', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: 7bit', '', '路线见附件', '',
+    '--MB1', 'Content-Type: application/pdf', 'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="route.pdf"', '', b64, '',
+    '--MB1--', ''].join('\r\n')
+}
+// ---------- MIME 结构：真实服务商按 BODYSTRUCTURE 的 part 号提供分片下载（BODY[n]<offset.len>），
+// mock 不应答这两种请求，附件下载就无从测试
+const splitMime = raw => {
+  const i = raw.indexOf('\r\n\r\n')
+  const head = i < 0 ? raw : raw.slice(0, i)
+  const body = i < 0 ? '' : raw.slice(i + 4)
+  const ct = (/^content-type:\s*([^\r\n]+)/im.exec(head) || [])[1] || 'text/plain'
+  const [type = 'text', sub = 'plain'] = ct.split(';')[0].trim().toLowerCase().split('/')
+  const bnd = (/boundary="?([^";\r\n]+)"?/i.exec(ct) || [])[1]
+  if (type === 'multipart' && bnd) {
+    const children = body.split('--' + bnd).slice(1, -1)
+      .map(c => splitMime(c.replace(/^\r\n/, '').replace(/\r\n$/, '')))
+    return { type, sub, children }
+  }
+  return {
+    type, sub, body, head,
+    enc: ((/content-transfer-encoding:\s*([\w-]+)/i.exec(head) || [])[1] || '7bit').trim().toLowerCase(),
+    disp: ((/content-disposition:\s*([\w-]+)/i.exec(head) || [])[1] || '').toLowerCase(),
+    fname: (/filename="?([^";\r\n]+)"?/i.exec(head) || [])[1] || '',
+  }
+}
+// part 号：根 multipart 无号，子节点自 1 起（1、2、1.1…），与 IMAP section 编号一致
+const mimeTree = raw => {
+  const root = splitMime(raw)
+  const parts = new Map()
+  const walk = (n, path) => {
+    if (n.children) { n.children.forEach((c, i) => walk(c, path ? `${path}.${i + 1}` : String(i + 1))); return }
+    if (path) parts.set(path, n)
+  }
+  walk(root, '')
+  return { root, parts }
+}
+const q = v => `"${String(v).replace(/["\\]/g, '\\$1')}"`
+// 字段序按 imapflow parseBodystructure 的读法：type sub params id desc enc size [lines] md5 disposition lang
+const bstruct = n => {
+  if (n.children) return `(${n.children.map(bstruct).join(' ')} ${q(n.sub.toUpperCase())})`
+  const params = n.type === 'text' ? '("CHARSET" "UTF-8")' : n.fname ? `("NAME" ${q(n.fname)})` : 'NIL'
+  const disp = n.disp ? `(${q(n.disp.toUpperCase())} (${q('FILENAME')} ${q(n.fname)}))` : 'NIL'
+  const lines = n.type === 'text' ? `${n.body.split('\r\n').length} ` : ''
+  return `(${q(n.type.toUpperCase())} ${q(n.sub.toUpperCase())} ${params} NIL NIL ${q(n.enc.toUpperCase())} ${Buffer.byteLength(n.body)} ${lines}NIL ${disp} NIL)`
+}
+// section（小写）→ 该段原始字节（未解码，与服务商一致）：'' 整封、HEADER、TEXT、n、n.MIME
+const sectionData = (raw, section) => {
+  const { root, parts } = mimeTree(raw)
+  if (!section) return Buffer.from(raw, 'utf8')
+  if (section === 'header') return Buffer.from(raw.slice(0, raw.indexOf('\r\n\r\n') + 4), 'utf8')
+  if (section === 'text') {
+    const leaf = n => (n.children ? n.children.map(leaf).join('') : n.body)
+    return Buffer.from(leaf(root), 'utf8')
+  }
+  const mime = /\.mime$/.test(section)
+  const n = parts.get(mime ? section.slice(0, -5) : section)
+  if (!n) return null
+  return Buffer.from(mime ? n.head + '\r\n\r\n' : n.body, 'utf8')
+}
+// FETCH 项表：空格分隔，但括号/方括号内的空格属项自身（如 BODY[HEADER.FIELDS (SUBJECT)]）
+const parseItems = s => {
+  const out = []
+  let depth = 0, cur = ''
+  for (const ch of s) {
+    if (ch === '(' || ch === '[') depth++
+    else if (ch === ')' || ch === ']') depth--
+    if (ch === ' ' && depth <= 0) { if (cur) out.push(cur); cur = ''; continue }
+    cur += ch
+  }
+  if (cur) out.push(cur)
+  return out
+}
+// uidBase：同 UIDVALIDITY 下重启时续接编号——真实服务商的 UID 单调递增，客户端按水位增量拉；
+// 复用旧编号会让重启后注入的新邮件落在水位之下，永远拉不到
+export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sent'], uidBase = 0 } = {}) {
   const all = {
     INBOX: [
-      { uid: 1, flags: new Set(), raw: mail({}) },
-      { uid: 2, flags: new Set(['\\Seen']), raw: mail({ from: 'me@x.com', to: 'peer@x.com', subject: 'Re: Hi', mid: '<m2@x>', extra: ['In-Reply-To: <m1@x>'] }) },
-      { uid: 3, flags: new Set(), raw: mail({ to: 'me@x.com, b@x.com', subject: '周末徒步', mid: '<m3@x>' }) },
+      { uid: 1 + uidBase, flags: new Set(), raw: mail({}) },
+      { uid: 2 + uidBase, flags: new Set(['\\Seen']), raw: mail({ from: 'me@x.com', to: 'peer@x.com', subject: 'Re: Hi', mid: '<m2@x>', extra: ['In-Reply-To: <m1@x>'] }) },
+      { uid: 3 + uidBase, flags: new Set(), raw: attachMail() },
     ],
-    Sent: [{ uid: 1, flags: new Set(['\\Seen']), raw: mail({ from: 'me@x.com', to: 'peer@x.com', subject: 'Re: Hi', mid: '<s1@x>' }) }],
+    Sent: [{ uid: 1 + uidBase, flags: new Set(['\\Seen']), raw: mail({ from: 'me@x.com', to: 'peer@x.com', subject: 'Re: Hi', mid: '<s1@x>' }) }],
   }
   // folders 选项：仅暴露列出的 mailbox；非 INBOX 的名字视为「已发送」的别名（真实服务商各异：Sent / Sent Messages / 已发送）
   const sentName = folders.find(f => f !== 'INBOX')
@@ -56,10 +136,35 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
         }
         else if (cmd === 'FETCH') {
           if (!box) { send(`${tag} NO no mailbox selected`); continue }
-          const seq = args.split(' ')[0]
+          const open = args.indexOf('(')
+          // 单项查询 imapflow 不带括号（如 UID FETCH 2:3 UID），故两种写法都要能解出区间与项表
+          const rest = open < 0 ? args.trim().split(/\s+/) : [args.slice(0, open).trim(), args.slice(open + 1, args.lastIndexOf(')'))]
+          const seq = rest[0] || '1:*'
+          const items = parseItems(rest.slice(1).join(' '))
           const max = uidPrefix ? Math.max(...box.map(x => x.uid)) : box.length
-          const items = box.map((mm, idx) => ({ mm, idx })).filter(({ mm, idx }) => matchSeq(seq, uidPrefix ? mm.uid : idx + 1, max))
-          for (const { mm, idx } of items) send(`* ${idx + 1} FETCH (UID ${mm.uid} FLAGS (${[...mm.flags].join(' ')}) BODY[] {${Buffer.byteLength(mm.raw)}}\r\n${mm.raw})`)
+          const matched = box.map((mm, idx) => ({ mm, idx })).filter(({ mm, idx }) => matchSeq(seq, uidPrefix ? mm.uid : idx + 1, max))
+          for (const { mm, idx } of matched) {
+            const out = []
+            for (const it of items) {
+              const up = it.toUpperCase()
+              if (up === 'UID') out.push(`UID ${mm.uid}`)
+              else if (up === 'FLAGS') out.push(`FLAGS (${[...mm.flags].join(' ')})`)
+              else if (up === 'BODYSTRUCTURE') out.push(`BODYSTRUCTURE ${bstruct(mimeTree(mm.raw).root)}`)
+              else if (up === 'RFC822.SIZE') out.push(`RFC822.SIZE ${Buffer.byteLength(mm.raw)}`)
+              else if (up === 'INTERNALDATE') out.push(`INTERNALDATE "19-Nov-2026 01:00:00 +0000"`)
+              else {
+                const sm = /^BODY(?:\.PEEK)?\[([^\]]*)\](?:<(\d+)(?:\.(\d+))?>)?$/i.exec(it)
+                if (!sm) continue
+                let buf = sectionData(mm.raw, sm[1].toLowerCase())
+                if (buf === null) continue // 不存在的 part：按服务端惯例略过该项
+                const start = sm[2] === undefined ? 0 : Number(sm[2])
+                if (sm[2] !== undefined) buf = buf.subarray(start, sm[3] === undefined ? buf.length : start + Number(sm[3]))
+                out.push(`BODY[${sm[1]}]${sm[2] === undefined ? '' : `<${start}>`} {${buf.length}}\r\n${buf.toString('utf8')}`)
+              }
+            }
+            if (!out.length) out.push(`UID ${mm.uid}`) // 未请求任何可应答项：仍要有内容的 untagged FETCH
+            send(`* ${idx + 1} FETCH (${out.join(' ')})`)
+          }
           send(`${tag} OK`)
         }
         else if (cmd === 'STORE') {
@@ -125,6 +230,7 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
   })
   return new Promise(res => imap.listen(imapPort, '127.0.0.1', () => smtp.listen(smtpPort, '127.0.0.1', () => res({
     imapPort: imap.address().port, smtpPort: smtp.address().port, sent, storeLog,
+    maxUid: (f = 'INBOX') => (boxes[f] ? Math.max(0, ...boxes[f].map(x => x.uid)) : 0), // 水位上界（重启续接编号用）
     inject(raw, folder = 'INBOX') {
       const name = boxes[folder] ? folder : 'INBOX'
       const b = boxes[name]

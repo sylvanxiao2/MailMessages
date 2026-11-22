@@ -19,6 +19,25 @@ const decodeBody = (body, cte, charset) => {
   else return body
   try { return new TextDecoder(charset || 'utf-8').decode(buf) } catch { return buf.toString('utf8') }
 }
+/** 附件清单以服务商返回的 BODYSTRUCTURE 为准：n.part 就是 IMAP section 号，而按需下载要用的正是它
+    （自研解析只能数顶层边界，嵌套 multipart 既漏附件也漏正文，编号还可能与服务端对不上）。
+    整封即附件（单节点非文本邮件）没有编号，正文段按 IMAP 惯例用 TEXT。 */
+export const attachmentsOf = node => {
+  const out = []
+  const walk = n => {
+    if (!n) return
+    if (n.childNodes) { for (const c of n.childNodes) walk(c); return }
+    const name = String((n.dispositionParameters && n.dispositionParameters.filename) || (n.parameters && (n.parameters.name || n.parameters.filename)) || '')
+    const type = String(n.type || 'application/octet-stream').toLowerCase()
+    const disp = String(n.disposition || '').toLowerCase()
+    // 与旧解析同口径：attachment 才算附件；省略 disposition 但带文件名的非文本段也认（真实客户端常见省略）
+    if (disp === 'attachment' || (!disp && name && !type.startsWith('text/'))) {
+      out.push({ part: n.part || 'TEXT', name: name || `attachment${out.length + 1}`, type, size: Number(n.size) || 0 })
+    }
+  }
+  walk(node)
+  return out
+}
 export function parse(raw) {
   const src = Buffer.isBuffer(raw) ? raw.toString('utf8') : raw
   const i = src.indexOf('\r\n\r\n')

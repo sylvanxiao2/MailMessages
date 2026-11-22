@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 process.env.MAILMSG_DATA_DIR = mkdtempSync(join(tmpdir(), 'sync-'))
 process.env.MAILMSG_MOCK = '1'
-const { startMock } = await import('./mock-mail-server.mjs')
+const { startMock, ATTACH_BYTES } = await import('./mock-mail-server.mjs')
 // 偏差（brief 修正）：PRESETS.mock 在模块加载时读 env 端口，必须先起 mock、设 env，再动态 import sync/providers
 const mock = await startMock({})
 process.env.MAILMSG_MOCK_IMAP_PORT = String(mock.imapPort)
@@ -359,4 +359,66 @@ test('markRead 对已停同步的账户静默返回，不抛裸 TypeError（api 
   const eng = createSync()
   await eng.markRead('no-such-account', ['<x@y>'])
   assert.equal(eng.status('no-such-account'), 'offline')
+})
+
+// 附件按需下载。part 号取自服务商自己的 BODYSTRUCTURE：自研 MIME 解析推不出可靠的 IMAP section 编号，
+// 而下载要的正是这个编号（对不上就是取错字节）。同 markRead/syncSent：取完必须把选中态交回 INBOX 再 IDLE。
+const attachMail = (mid, bytes) => {
+  const b64 = Buffer.alloc(bytes, 7).toString('base64').replace(/(.{76})/g, '$1\r\n')
+  return ['From: Peer <peer@x.com>', 'To: me@x.com', 'Subject: 大附件', 'Date: Fri, 20 Nov 2026 11:00:00 +0000', `Message-ID: ${mid}`,
+    'MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="BB1"', '',
+    '--BB1', 'Content-Type: text/plain', '', 'ok', '',
+    '--BB1', 'Content-Type: application/octet-stream', 'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="big.bin"', '', b64, '',
+    '--BB1--', ''].join('\r\n')
+}
+test('附件 part 随 BODYSTRUCTURE 入缓存；按 UID+part 下载字节一致且不打断 IDLE', async t => {
+  const port = await freePort()
+  const m = await startMock({ imapPort: port })
+  PRESETS.mock.imap.port = port
+  const rec = addAccount()
+  const eng = createSync()
+  t.after(() => eng.stop(rec.id)); t.after(() => m.close())
+  const ready = once(eng, 'changed')
+  await eng.start(rec.id)
+  await withTimeout(ready, 8000, 'ready')
+  const cached = eng.rawOf(rec.id).find(x => x.uid === 3 && x.folder === 'INBOX')
+  assert.deepEqual(cached.attachments, [{ part: '2', name: 'route.pdf', type: 'application/pdf', size: 412 }])
+  assert.equal(cached.text.trim(), '路线见附件', 'multipart 正文仍要取到')
+  const f = await withTimeout(eng.attachmentOf(rec.id, { folder: 'INBOX', uid: 3, part: '2' }), 8000, 'attachmentOf')
+  assert.ok(f.bytes && f.bytes.equals(ATTACH_BYTES), `base64 分片下载须字节一致：${JSON.stringify(f)}`)
+  assert.equal(f.name, 'route.pdf'); assert.equal(f.type, 'application/pdf')
+  assert.equal(eng.status(rec.id), 'ready', '下载不得把连接打成 offline')
+  assert.equal((await eng.attachmentOf(rec.id, { folder: 'INBOX', uid: 3, part: '1' })).code, 'NOT_FOUND', '正文段不是附件，不得代取')
+  assert.equal((await eng.attachmentOf(rec.id, { folder: 'INBOX', uid: 3, part: '9' })).code, 'NOT_FOUND', '不存在的 part')
+  assert.equal((await eng.attachmentOf(rec.id, { folder: 'Trash', uid: 3, part: '2' })).code, 'NOT_FOUND', '未同步过的 mailbox 名不得代查')
+  assert.equal((await eng.attachmentOf('no-such-account', { folder: 'INBOX', uid: 3, part: '2' })).code, 'SYNC_OFF')
+  const push = once(eng, 'changed')
+  m.inject(rawMsg('<afteratt@x>', '下载之后仍要收到 INBOX 推送'))
+  await withTimeout(push, 8000, 'IDLE 仍在 INBOX')
+  eng.stop(rec.id); await m.close()
+})
+
+// 上限是内存态下载的护栏：超限必须拒发而不是把整封信拖进本机内存
+test('附件超过 MAILMSG_MAX_ATT_BYTES 上限→TOO_LARGE', async t => {
+  const port = await freePort()
+  const m = await startMock({ imapPort: port })
+  PRESETS.mock.imap.port = port
+  const rec = addAccount()
+  const eng = createSync()
+  const saved = process.env.MAILMSG_MAX_ATT_BYTES
+  t.after(() => { process.env.MAILMSG_MAX_ATT_BYTES = saved; eng.stop(rec.id); return m.close() })
+  const ready = once(eng, 'changed')
+  await eng.start(rec.id)
+  await withTimeout(ready, 8000, 'ready')
+  m.inject(attachMail('<big@x>', 5000))
+  await withTimeout(once(eng, 'changed'), 8000, '大附件邮件入缓存')
+  const big = eng.rawOf(rec.id).find(x => x.messageId === '<big@x>')
+  assert.equal(big.attachments.length, 1)
+  process.env.MAILMSG_MAX_ATT_BYTES = '200'
+  assert.equal((await eng.attachmentOf(rec.id, { folder: 'INBOX', uid: big.uid, part: big.attachments[0].part })).code, 'TOO_LARGE')
+  process.env.MAILMSG_MAX_ATT_BYTES = '20000'
+  const ok = await eng.attachmentOf(rec.id, { folder: 'INBOX', uid: big.uid, part: big.attachments[0].part })
+  assert.ok(ok.bytes && ok.bytes.length === 5000, '放宽上限后同一附件应可下载')
+  assert.equal(eng.status(rec.id), 'ready')
+  eng.stop(rec.id); await m.close()
 })

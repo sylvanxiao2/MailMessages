@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildThreads } from '../mapper.mjs'
-import { parse } from '../mime.mjs'
+import { parse, attachmentsOf } from '../mime.mjs'
 const M = (over = {}) => ({ uid: 1, messageId: '<m1@x>', from: { address: 'peer@x.com', name: 'Peer' }, to: [{ address: 'me@x.com', name: '' }], cc: [], subject: 'Hi', date: 1000, flags: [], references: [], inReplyTo: '', text: 'hello', html: null, attachments: [], ...over })
 test('refs 链成线程 + 方向 + 未读', () => {
   const msgs = [M(), M({ uid: 2, messageId: '<m2@x>', inReplyTo: '<m1@x>', from: { address: 'me@x.com', name: 'Me' }, to: [{ address: 'peer@x.com', name: '' }], subject: 'Re: Hi', date: 2000, flags: ['\\Seen'] })]
@@ -74,4 +74,33 @@ test('multipart 内 base64 正文与编码附件名', () => {
   const p = parse(raw)
   assert.equal(p.text, '正文')
   assert.deepEqual(p.attachments, [{ name: '报告.pdf', size: 8 }])
+})
+// 附件下载按 IMAP section 号寻址，编号只能来自服务商的 BODYSTRUCTURE：嵌套 multipart 也要走进去，
+// 具名文本段仍算正文不算附件（与旧解析同口径）
+test('attachmentsOf 从 BODYSTRUCTURE 取 part（含嵌套），具名文本段不算附件', () => {
+  const st = {
+    type: 'multipart/mixed',
+    childNodes: [
+      { part: '1', type: 'text/plain' },
+      { part: '2', type: 'multipart/alternative', childNodes: [{ part: '2.1', type: 'text/plain' }, { part: '2.2', type: 'text/html' }] },
+      { part: '3', type: 'application/pdf', disposition: 'attachment', dispositionParameters: { filename: 'a.pdf' }, size: 412 },
+      { part: '4', type: 'image/png', parameters: { name: 'logo.png' } },
+      { part: '5', type: 'text/plain', parameters: { name: 'note.txt' } },
+    ],
+  }
+  assert.deepEqual(attachmentsOf(st), [
+    { part: '3', name: 'a.pdf', type: 'application/pdf', size: 412 },
+    { part: '4', name: 'logo.png', type: 'image/png', size: 0 },
+  ])
+  assert.deepEqual(attachmentsOf(undefined), [])
+  // 整封即附件（单节点非文本）没有子编号，正文段按 IMAP 惯例是 TEXT
+  assert.deepEqual(attachmentsOf({ type: 'application/pdf', disposition: 'attachment', dispositionParameters: { filename: 'x.pdf' }, size: 2048 }),
+    [{ part: 'TEXT', name: 'x.pdf', type: 'application/pdf', size: 2048 }])
+})
+test('mapper 下发下载三要素 uid/folder/part 并把附件体积格式化', () => {
+  const { threads } = buildThreads([M({ uid: 7, folder: 'INBOX', attachments: [{ part: '2', name: 'a.pdf', type: 'application/pdf', size: 412 }, { name: 'legacy.bin', size: 3145728 }] })], 'a1', 'me@x.com')
+  const m = threads[0].messages[0]
+  assert.equal(m.uid, 7); assert.equal(m.folder, 'INBOX')
+  assert.deepEqual(m.attachments[0], { name: 'a.pdf', size: '412 B', type: 'application/pdf', part: '2' })
+  assert.deepEqual(m.attachments[1], { name: 'legacy.bin', size: '3.0 MB' }) // 无 part＝本地解析兜底：只展示不给下载入口
 })

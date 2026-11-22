@@ -39,7 +39,8 @@ MAILMSG_MOCK=1 node index.mjs
 - **首拉近 30 天、每文件夹（INBOX+Sent）最多 200 封**；IDLE 实时推送、断线指数退避重连、已读双向同步、UIDVALIDITY 变更全量重建。
 - 真实服务商（QQ/网易/Gmail/Outlook）逐项手动验证见 **`docs/real-provider-checklists.md`**。其中**网易 163（授权码）已真机实测**：绑定转「已同步」、近 30 天会话与中文主题正常、回复已发出；
   该轮暴露的「已发送文件夹名不是 Sent → 引擎永久离线 → 回复发不出去」已修复（该文件文末有实测记录）。IDLE 实时性、已读同步、Sent 副本尚待逐项回报，QQ/Gmail/Outlook 未连过。
-- 端到端自检（需先 `npm run build`）：`node test/e2e-live.mjs`（自起 mock+服务+headless Chrome，退出码 0=全过）。
+- **附件按需下载**：会话里点开附件条目，本机服务才按 `UID + 文件夹 + IMAP 段号` 向邮箱取那一段字节（≤10MiB，`MAILMSG_MAX_ATT_BYTES` 可调，超限回 413 并提示去网页端下载）；图片就地预览，其余保存到下载目录。附件正文不进缓存、不落盘，响应带 `Content-Disposition: attachment` + `nosniff`，绝不在应用内渲染邮件附件。
+- 端到端自检（需先 `npm run build`）：`node test/e2e-live.mjs`（自起 mock+服务+headless Chrome，退出码 0=全过，九项）。
 
 ## 三方接入（广告 / 游戏 / 小程序，可选）
 
@@ -112,7 +113,7 @@ server/               live 模式本机服务（Node ≥22）：index/api/sync/m
 test/e2e-live.mjs     live 端到端自检（headless Chrome CDP，自起 mock+服务）
 test/e2e-adapters.mjs 三方接入端到端自检（假联盟素材站 + headless Chrome）
 DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态/走查验收/live 模式）
-verification.json     浏览器实测记录（39 项检查：demo 31 + live C32–C37 + 三方接入 C38 + 合并前审阅 C39，含产物 sha256 与局限说明）
+verification.json     浏览器实测记录（42 项检查：demo 31 + live C32–C37 + 三方接入 C38 + 合并前审阅 C39 + 附件按需下载 C40–C42，含产物 sha256 与局限说明）
 ```
 
 ## 实现说明
@@ -131,6 +132,7 @@ verification.json     浏览器实测记录（39 项检查：demo 31 + live C32�
 - 合并前审阅（C39）：安全红线九项逐项读码复核（loopback 绑定、CORS 白名单、TLS 校验、凭据不落盘不入包、mock 门禁、30 天/200 封、微信签名、URL 参数不作服务端请求）全 PASS；
   修复四处——live 发信给新地址后「一次增量刷新即抹掉整条新会话、重载也看不见」（改为发信成功后补拉已发送 + 新建会话按 `account:Message-ID` 对齐 + 增量覆盖时接回未回显的自发线程）、
   未归一错误回显底层文本（可能含绝对路径）、mock 的 SMTP 不留已发送副本、页面重载/SSE 重连空窗内的新邮件不自愈（改为流建连成功即补拉一次对齐）。
+- 附件按需下载（C40–C42，代码/测试级完成）：附件清单以服务商 `BODYSTRUCTURE` 的段号为准（自研 MIME 解析只作正文兜底），`GET /api/attachments` 按 UID+section 取字节，mock 夹具 300 字节非 ASCII 二进制经 base64 分片往返逐字节复核；下载只占内存、超限 413、`attachment`+`nosniff`+`no-store`；浏览器端点开图片就地预览、其余落下载目录，demo 模式附件仍为静态展示。该轮 e2e 加固（收件人填好后插一次真实增量刷新）暴露并修复：后台刷新按地址归一联系人 id，本地新建的收件人随机 id 被改写后 `draft.to` 悬空 → 收件人退化成随机串发给 SMTP。
 - 15 张预览截图逐张目视无溢出/裁切/不可读；桌面与移动布局均验证；QA 轮全视图 × 三主题对比度/几何复扫零失败（verification.json C13–C16）。
 - 异常态 edge 轮（C17–C21）：发件人 read-only 跟随邮箱范围；搜索/待办/广告空态区分并可恢复；5 详情视图 not-found 带返回出口（修复 lastMsg 空安全启动崩溃）；汇率负数钳制与输入长度上限；新增元素三主题对比度 ≥4.5:1。六态矩阵 14 屏 47 态见 `spark-output/edge/mailmessage.md`。
 - 设计走查 check 轮（C22–C27）：13 项发现全修复复验——草稿无损闭环（固定草稿横幅+继续编辑）、抄送成为群成员、深链白名单、发现徽标 99+、反应游戏定时器清理、裸输入地址跨页保留、标签编辑落地、待办 aria 动态、下拉 Escape、解绑撤销恢复范围、签名去重、天气横向滚动条主题化；320×568 九屏无溢出；draft-bar 三主题对比度 5.24/9.16/5.61。

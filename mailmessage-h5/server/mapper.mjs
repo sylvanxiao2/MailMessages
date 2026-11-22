@@ -1,6 +1,14 @@
 import { convert } from 'html-to-text'
 export const normSubject = s => String(s || '').replace(/^(re|fwd|fw|答复|转发)\s*[:：]\s*/i, '').replace(/\s+/g, ' ').trim().toLowerCase()
 const addr = a => (a || []).map(x => x.address.toLowerCase())
+// 附件体积给人看的单位（demo 种子用 '236 KB' 这类字符串，live 侧同样口径格式化，视图无需分支）
+export const fmtSize = b => {
+  const n = Number(b)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  return n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`
+}
+// uid/folder/part 是下载寻址三要素（GET /api/attachments），part 缺失即本地解析出来的历史条目：只展示不下载
+const att = list => (list || []).map(a => ({ name: a.name, size: typeof a.size === 'number' ? fmtSize(a.size) : String(a.size || ''), ...(a.type ? { type: a.type } : {}), ...(a.part ? { part: a.part } : {}) }))
 export function buildThreads(rawMsgs, account, ownEmail) {
   const own = ownEmail.toLowerCase()
   const parent = new Map(), byId = new Map()
@@ -35,7 +43,7 @@ export function buildThreads(rawMsgs, account, ownEmail) {
       type: list.length === 1 ? 'single' : 'group',
       ...(list.length === 1 ? { peer: list[0] } : { members: list, name: normSubject(msgs[0].subject) || '群聊' }),
       unread: msgs.filter(m => !m.flags.includes('\\Seen')).length,
-      messages: msgs.map(m => ({ id: m.messageId, from: m.from.address.toLowerCase(), fromName: m.from.name, to: addr(m.to), cc: addr(m.cc), subject: m.subject, body: m.text != null ? m.text : (m.html ? convert(m.html, { wordwrap: false }) : ''), ts: m.date, attachments: m.attachments || [] })),
+      messages: msgs.map(m => ({ id: m.messageId, from: m.from.address.toLowerCase(), fromName: m.from.name, to: addr(m.to), cc: addr(m.cc), subject: m.subject, body: m.text != null ? m.text : (m.html ? convert(m.html, { wordwrap: false }) : ''), ts: m.date, uid: m.uid, folder: m.folder, attachments: att(m.attachments) })),
     })
   }
   threads.sort((a, b) => (b.messages.at(-1)?.ts || 0) - (a.messages.at(-1)?.ts || 0))

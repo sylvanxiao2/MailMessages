@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { req, events, getMode } from './api.js'
+import { req, events, getMode, fetchAttachment } from './api.js'
 import { hydrate, keepUnechoedSent } from './live-adapter.js'
 import {
   localAds, remoteAds, localGames, remoteGames, localMinis, remoteMinis,
@@ -324,13 +324,16 @@ export function undoToast(id) {
 }
 
 /* ================= 业务动作 ================= */
+// live 侧 hydrate 把联系人 id 归一成地址（消息按发件地址回查联系人），本地新建必须同规则：
+// 随机 id 会在下一次后台刷新时被改写成地址，draft.to 里的旧 id 就悬空，收件人退化成随机串发给 SMTP
+const rcptId = email => getMode() === 'live' ? String(email).toLowerCase() : uid()
 export function commitRcpt(raw, account) {
   const v = (raw || '').trim().replace(/[,;，；]+$/, '')
   if (!v) return null
   if (!isEmail(v)) { toast('邮箱地址格式不正确：' + v); return null }
   let c = state.contacts.find(x => x.email.toLowerCase() === v.toLowerCase())
   if (!c) {
-    c = { id: uid(), name: v.split('@')[0], email: v, color: AV_COLORS[state.contacts.length % AV_COLORS.length], tag: '', star: false, note: '', saved: false, account: account || composeAcct().id }
+    c = { id: rcptId(v), name: v.split('@')[0], email: v, color: AV_COLORS[state.contacts.length % AV_COLORS.length], tag: '', star: false, note: '', saved: false, account: account || composeAcct().id }
     state.contacts.push(c); save()
   }
   return c.id
@@ -466,7 +469,7 @@ export function addByEmail(v) {
     ex.saved = true; save(); toast(`已存入通讯录：${ex.name}`); return true
   }
   const name = v.split('@')[0]
-  state.contacts.push({ id: uid(), name, email: v, color: AV_COLORS[state.contacts.length % AV_COLORS.length], tag: '', star: false, note: '', saved: true, account: (scopeAcct() || primaryAcct()).id })
+  state.contacts.push({ id: rcptId(v), name, email: v, color: AV_COLORS[state.contacts.length % AV_COLORS.length], tag: '', star: false, note: '', saved: true, account: (scopeAcct() || primaryAcct()).id })
   save(); toast(`已存入通讯录：${name}`); return true
 }
 export function setScope(id) {
@@ -690,6 +693,11 @@ export function liveRetry() {
   ui.sync = 'syncing'; emit()
   return liveRefresh().catch(() => { ui.sync = 'offline'; emit() })
 }
+/** live 附件按需取字节（blob）。store 只管取，预览还是存盘由视图决定；错误归一后抛给调用方 toast。
+    消息上的 uid/folder 与附件上的 part 都是服务端 BODYSTRUCTURE 给的编号，缺一即不可下载（demo 附件就没有） */
+export const openAttachment = (msg, att) => fetchAttachment({
+  account: msg.account || (liveAcct() || {}).id, folder: msg.folder, uid: msg.uid, part: att.part,
+})
 async function bootLive() {
   ui.sync = 'syncing'; emit()
   const pull = async () => { const a = liveAcct(); if (!a) return; try { await liveFetchThreads(a.id); emit() } catch (e) { /* 下次事件/重连再拉 */ } }
@@ -708,8 +716,11 @@ async function liveSendMail() {
   const sendAcct = composeAcct()
   if (!sendAcct) { toast('请先绑定邮箱账号'); return false }
   if (!ui.draft.to.length) { toast('请先填写收件邮箱地址'); return false }
-  const to = ui.draft.to.map(id => contact(id)?.email || id)
-  const cc = ui.draft.cc.map(id => contact(id)?.email || id)
+  // 收件人取地址：联系人被刷新改写时按 id 兜底（live 的 id 就是地址）；两者都不是地址即绝不发往随机串
+  const addr = id => contact(id)?.email || (isEmail(id) ? id : '')
+  const to = ui.draft.to.map(addr)
+  const cc = ui.draft.cc.map(addr)
+  if (to.concat(cc).some(x => !x)) { toast('收件人已失效，请重新填写收件人'); return false }
   const subject = ui.draft.subject.trim() || '(无主题)'
   const body = (ui.draft.body.trim() || '（空正文）') + '\n\n——\n' + state.me.signature
   let r
