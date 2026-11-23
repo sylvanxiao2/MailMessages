@@ -2,7 +2,7 @@
   "skill": "verification",
   "project": "MailMessage 邮信 · v2 H5 重设计 + QA/edge/check 轮 + live 真实邮件闭环 + 三方接入抽象层 + 附件按需下载",
   "artifact": "mailmessage-h5/（React 18.3.1 + antd-mobile 5.43 + Vite 7，dist 离线托管）",
-  "checked_at": "2026-11-23T01:30:00+08:00",
+  "checked_at": "2026-11-23T02:20:00+08:00",
   "baseline": "prototype/index.html（v1 单文件原型，冻结不改）；设计契约 mailmessage-h5/DESIGN.md",
   "environment": {
     "server": "python -m http.server 4173 --directory dist（本地静态托管）",
@@ -313,6 +313,13 @@
       "method": "在 e2e-live G3 收件人填好之后、点发送之前插一封真邮件触发一次 SSE 增量刷新，再断言收件人 chip 与 SMTP 落信头的 `To:`；先确认该加固在未修状态下失败，再改实现",
       "result": "pass",
       "evidence": "缺陷：live 的 hydrate 把联系人 id 归一成地址（消息按发件地址回查联系人），而本地新建的联系人用随机 id → 一次后台增量刷新即改写 id，`draft.to` 里的旧 id 悬空，`contact(id)?.email || id` 退化成把随机串当收件人发给 SMTP（实测 `/api/send` 回 SMTP_FAILED、页面「发送失败，草稿已保留」）。用户视角就是「刚填完收件人来了一封新邮件就发不出去」。修复：live 侧新建联系人（`commitRcpt`/`addByEmail`）直接用地址作 id 与 hydrate 同规则，随机 id 仅 demo 保留；发信前对每个收件人做 `isEmail` 兜底，取不到地址就带 hint 中止而不是把垃圾串发出去。回归：该 e2e 加固在把两处改回原状后实测 G3 失败（5/6），改回修复后 9/9；`To: newpeer@x.com` 直接在 mock 落信原文上断言。"
+    },
+    {
+      "id": "C43",
+      "name": "嵌套 multipart 正文丢失修复（mime.mjs 扁平扫描 → 递归收集）",
+      "method": "按老规矩先写会失败的用例再改实现：mapper 层直接喂 mixed→alternative+附件 与三层 mixed→related→alternative 夹具；引擎层经 mock 注入同结构真邮件，验正文入缓存 + imapflow 的 BODYSTRUCTURE 段号 + 按段取回字节。回退修复复核两条用例都失败，才动实现",
+      "result": "pass",
+      "evidence": "缺陷：带附件的真实邮件几乎全是 multipart/mixed → multipart/alternative + 附件，旧 parse 只 split 顶层边界，alternative 段既不是 text/* 也不是 attachment → 整段跳过，实测 text=null（视图上该邮件正文空白，而附件照常显示，容易掩盖问题）。修法：collect 递归下钻（有 boundary 的 multipart 逐段自调，无 头部分隔 的序言/结语跳过），叶子段按各自 Content-Type/CTE/charset 解码，保留「首个 text/plain 胜出」＝alternative 优先纯文本；顶层缺 Content-Type 仍整封兜底为正文（旧行为不变）；嵌套段的 Content-Type 缺失时不再误当正文（序言含空行时不会污染正文）。段号仍只认服务商 BODYSTRUCTURE：imapflow 对嵌套结构给 1.1/1.2 + 2（附件是根的第二个子节点），mock 应答与真机协议同构，按 part '2' 取回字节与原文逐字节相等，取完状态仍 ready（不打断收信连接）。同轮顺带更正文档口径：BODYSTRUCTURE 的 size 是编码后 octets（含 base64 分段换行），与解码后体积可差百分之几，故引擎用例只断言 part/name/type + 字节一致，不比 size。回归：src 12 / server 60 例（npm test 汇总 61）/ e2e-live 9 / e2e-adapters 15 / 根 npm test 75 全绿；mime.mjs 是服务端文件，前端产物未变（dist 三文件 sha 与 C41 轮相同）。"
     }
   ],
   "screenshots_sha256": {
@@ -350,7 +357,7 @@
     "qa 验收轮响应式与预览截图走 headless CDP（9222 常驻 profile）；paper 入口渐变以 computed backgroundImage 与修复前字面量逐字比对确认零视觉变化；night/candy 新渐变对比度按端色 node 计算（渐变底文字探针口径同 C13）",
     "三方接入抽象层默认全部走本地 provider：未接真实广告联盟/游戏平台，远端路径以本地假素材站端到端验证（e2e-adapters 15/15）；wx-open-launch-weapp 真机跳转需认证服务号 + JS 接口安全域名，本机仅有签名服务参考实现与降级路径验证",
     "mock 服务重启会重置 fixtures：真实服务商在同一 UIDVALIDITY 下不复用 UID，故 startMock 新增 `uidBase` 续接编号（e2e-live G4→G5 重启前用 `mock.maxUid('INBOX')` 取值）。若不续接，重启后注入的新邮件会合法地落在水位之下而拉不到——这是客户端按水位增量的正确行为，不是缺陷；G3 的收件人回归因此可以安全地向 INBOX 注入邮件",
-    "嵌套 multipart（mixed → alternative + 附件）下自研 MIME 扁平扫描取不到正文（实测 text 为空串，附件仍在）：视图上表现为该邮件正文空白。附件下载已不受影响（段号与字节走服务商 BODYSTRUCTURE），但正文提取需把 mime.mjs 改成递归解析（并按 alternative 优先取 text/plain）——本轮未修，已单列为后续项",
+    "嵌套 multipart（mixed → alternative + 附件）曾取不到正文（扁平扫描只数顶层边界）——已在本轮改为递归收集并修复（C43）：正文按「首个 text/plain 胜出」优先纯文本，三层 mixed→related→alternative 走查同样覆盖；残留口径：BODYSTRUCTURE 的 size 是编码后 octets（含 base64 分段换行），与解码后体积差百分之几，视图显示的体积按服务商口径",
     "附件按需下载为代码/测试级完成：mock 全链路（300 字节非 ASCII 二进制经 base64 分片往返逐字节比对、413/404/参数校验、浏览器真实点击落盘）全绿，但 QQ/163/Gmail/Outlook 真机的 `BODYSTRUCTURE` 应答差异未验证；10MiB 上限属内存态下载护栏，非「大附件支持」"
   ],
   "package": {
@@ -359,5 +366,5 @@
     "integrity": "zipfile.testzip() = None；不含 node_modules / server/data / .shot-tmp；zip 内 sha256 仅写入回复与项目记忆（不在包内自指哈希）",
     "contents": "src/ dist/ preview/ server/ test/e2e-live.mjs test/e2e-adapters.mjs index.html package.json package-lock.json vite.config.js README.md DESIGN.md verification.json"
   },
-  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决；live 轮 C32–C37：服务端 42 单测全绿、mock 全链路 API、浏览器 e2e 六条 GWT+demo 回归 7/7 稳定、edge 截图清单、真连接 not_run 待凭据。三方接入层 C38：抽象层 9 单测 + 微信签名 6 单测 + 浏览器端到端 15/15，未接联盟时 demo 三页 DOM/文案/内联样式逐字不变且零远端请求（共 38 项检查）。合并前审阅 C39：安全红线九项复核全 PASS，修复 live 发信后新会话被增量抹掉、意外错误回显底层文本、mock 不留已发送副本、SSE 建连空窗丢推送不自愈四项，四层测试 src 12 / server 52 / e2e-live 7（G3 加强）/ e2e-adapters 15 全绿（共 39 项检查；C37 真机 163 已 partial：绑定/收信/回复发送实测通过，IDLE·已读·Sent 副本待回报，QQ/Gmail/Outlook 未验）。附件按需下载 C40–C42：mock 先补真附件夹具（应答 BODYSTRUCTURE 段号与 BODY[n]<offset.len> 分片，300 字节非 ASCII 二进制经 base64 往返逐字节复核），服务端 attachmentOf 按 UID+section 只取那一段并交回 INBOX 再 IDLE，`GET /api/attachments` 归一 404/413/SYNC_OFF/REAUTH_NEEDED 且响应恒 attachment+nosniff+no-store，浏览器端图片就地预览、其余落下载目录，demo 模式附件仍是静态展示（代码/测试级完成，真机附件待回报）；同轮 e2e 加固（收件人填好后插一次真增量刷新）暴露并修复「hydrate 按地址归一联系人 id 把本地新建的随机 id 改写 → draft.to 悬空 → 收件人退化成随机串发给 SMTP」，该加固在回退修复后实测失败、修复后通过。四层测试 src 12 / server 58 / e2e-live 9 / e2e-adapters 15 全绿（共 42 项检查；C37 仍 partial：IDLE·已读·Sent 副本·附件真机待回报，QQ/Gmail/Outlook 未连过）"
+  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决；live 轮 C32–C37：服务端 42 单测全绿、mock 全链路 API、浏览器 e2e 六条 GWT+demo 回归 7/7 稳定、edge 截图清单、真连接 not_run 待凭据。三方接入层 C38：抽象层 9 单测 + 微信签名 6 单测 + 浏览器端到端 15/15，未接联盟时 demo 三页 DOM/文案/内联样式逐字不变且零远端请求（共 38 项检查）。合并前审阅 C39：安全红线九项复核全 PASS，修复 live 发信后新会话被增量抹掉、意外错误回显底层文本、mock 不留已发送副本、SSE 建连空窗丢推送不自愈四项，四层测试 src 12 / server 52 / e2e-live 7（G3 加强）/ e2e-adapters 15 全绿（共 39 项检查；C37 真机 163 已 partial：绑定/收信/回复发送实测通过，IDLE·已读·Sent 副本待回报，QQ/Gmail/Outlook 未验）。附件按需下载 C40–C42：mock 先补真附件夹具（应答 BODYSTRUCTURE 段号与 BODY[n]<offset.len> 分片，300 字节非 ASCII 二进制经 base64 往返逐字节复核），服务端 attachmentOf 按 UID+section 只取那一段并交回 INBOX 再 IDLE，`GET /api/attachments` 归一 404/413/SYNC_OFF/REAUTH_NEEDED 且响应恒 attachment+nosniff+no-store，浏览器端图片就地预览、其余落下载目录，demo 模式附件仍是静态展示（代码/测试级完成，真机附件待回报）；同轮 e2e 加固（收件人填好后插一次真增量刷新）暴露并修复「hydrate 按地址归一联系人 id 把本地新建的随机 id 改写 → draft.to 悬空 → 收件人退化成随机串发给 SMTP」，该加固在回退修复后实测失败、修复后通过。四层测试 src 12 / server 60 例（npm test 汇总 61，含 mock-mail-server.mjs 文件级容器）/ e2e-live 9 / e2e-adapters 15 全绿（共 43 项检查；C37 仍 partial：IDLE·已读·Sent 副本·附件真机待回报，QQ/Gmail/Outlook 未连过）。C43 修复嵌套 multipart 正文丢失：mime.mjs 的扁平边界扫描改递归收集（mixed → alternative + 附件 这类真实结构此前正文取空、视图空白而附件照常），引擎层经 mock 验 imapflow 嵌套段号 1.1/1.2 + 2 与按段取回字节逐字节相等；两条新用例在回退修复后实测失败，非空断言"
 }

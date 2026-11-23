@@ -38,39 +38,45 @@ export const attachmentsOf = node => {
   walk(node)
   return out
 }
-export function parse(raw) {
-  const src = Buffer.isBuffer(raw) ? raw.toString('utf8') : raw
-  const i = src.indexOf('\r\n\r\n')
-  const head = unfold(i < 0 ? src : src.slice(0, i))
-  let body = i < 0 ? '' : src.slice(i + 4)
+const headOf = raw => {
   const headers = new Map()
-  for (const line of head.split('\r\n')) {
+  for (const line of unfold(raw).split('\r\n')) {
     const m = line.match(/^([^:]+):(.*)$/)
     if (m) headers.set(m[1].toLowerCase().trim(), decodeWords(m[2].trim()))
   }
-  const ct = headers.get('content-type') || 'text/plain'
+  return headers
+}
+const dispName = h => decodeWords((String(h || '').match(/filename="?([^";\r\n]+)"?/i) || [])[1] || '')
+/** 递归走进嵌套 multipart：带附件的邮件绝大多数是 mixed → alternative + 附件，
+    只数顶层边界会把 alternative 整段跳过（既不是 text/* 也不是 attachment）→ 正文丢失。
+    alternative 的 plain 通常在前，「首个 text/plain 胜出」即保留纯文本优先。 */
+const collect = (body, headers, out, top) => {
+  const ct = headers.get('content-type') || (top ? 'text/plain' : '')
   const cte = headers.get('content-transfer-encoding') || ''
   const charset = (ct.match(/charset="?([\w-]+)"?/i) || [])[1]
-  let text = null, html = null
-  const attachments = []
-  const dispName = h => decodeWords((h.match(/filename="?([^";\r\n]+)"?/i) || [])[1] || '')
+  const disp = headers.get('content-disposition') || ''
   const mb = ct.match(/boundary="?([^";]+)"?/i)
   if (/^multipart\//i.test(ct) && mb) {
-    for (const part of body.split('--' + mb[1])) {
-      const pi = part.indexOf('\r\n\r\n')
-      if (pi < 0) continue
-      const pheadRaw = part.slice(0, pi)
-      const phead = pheadRaw.toLowerCase()
-      const pcte = (phead.match(/content-transfer-encoding:\s*([\w-]+)/) || [])[1]
-      const pcs = (phead.match(/charset="?([\w-]+)"?/) || [])[1]
-      const pbody = part.slice(pi + 4).replace(/\r\n$/, '')
-      if (phead.includes('content-disposition: attachment')) attachments.push({ name: dispName(pheadRaw), size: Buffer.byteLength(decodeBody(pbody, pcte, pcs)) })
-      else if (phead.includes('text/plain') && text == null) text = decodeBody(pbody, pcte, pcs)
-      else if (phead.includes('text/html') && html == null) html = decodeBody(pbody, pcte, pcs)
+    for (const seg of body.split('--' + mb[1])) {
+      const i = seg.indexOf('\r\n\r\n')
+      if (i < 0) continue // 序言/结语：没有头部分隔，不是 MIME 段
+      collect(seg.slice(i + 4).replace(/\r\n$/, ''), headOf(seg.slice(0, i)), out, false)
     }
-  } else if (/content-disposition:\s*attachment/i.test(head)) attachments.push({ name: dispName(head), size: Buffer.byteLength(decodeBody(body, cte, charset)) })
-  else if (/text\/html/i.test(ct)) html = decodeBody(body.replace(/\r\n$/, ''), cte, charset)
-  else text = decodeBody(body.replace(/\r\n$/, ''), cte, charset)
-  return { headers, text, html, attachments }
+    return
+  }
+  const decoded = () => decodeBody(body, cte, charset)
+  if (/attachment/i.test(disp)) out.attachments.push({ name: dispName(disp), size: Buffer.byteLength(decoded()) })
+  else if (/^text\/plain/i.test(ct) && out.text == null) out.text = decoded()
+  else if (/^text\/html/i.test(ct) && out.html == null) out.html = decoded()
+  else if (top) out.text = decoded() // 顶层单段非 multipart（含缺 Content-Type）整封兜底为正文
+}
+export function parse(raw) {
+  const src = Buffer.isBuffer(raw) ? raw.toString('utf8') : raw
+  const i = src.indexOf('\r\n\r\n')
+  const headers = headOf(i < 0 ? src : src.slice(0, i))
+  const body = i < 0 ? '' : src.slice(i + 4).replace(/\r\n$/, '')
+  const out = { headers, text: null, html: null, attachments: [] }
+  collect(body, headers, out, true)
+  return out
 }
 export const header = (raw, name) => parse(raw).headers.get(name.toLowerCase()) || ''

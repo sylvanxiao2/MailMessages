@@ -422,3 +422,38 @@ test('附件超过 MAILMSG_MAX_ATT_BYTES 上限→TOO_LARGE', async t => {
   assert.equal(eng.status(rec.id), 'ready')
   eng.stop(rec.id); await m.close()
 })
+
+// 缺陷回归：带附件的真实邮件几乎都是 mixed → alternative + 附件，旧扁平解析只数顶层边界，
+// alternative 段既不是 text/* 也不是 attachment 被整段跳过 → 缓存里正文为空串（附件反倒正常，掩盖了缺陷）
+test('嵌套 multipart（mixed → alternative + 附件）：正文不丢，附件仍按 BODYSTRUCTURE 段号取回', async t => {
+  const port = await freePort()
+  const m = await startMock({ imapPort: port })
+  PRESETS.mock.imap.port = port
+  const rec = addAccount()
+  const eng = createSync()
+  t.after(() => eng.stop(rec.id)); t.after(() => m.close())
+  const ready = once(eng, 'changed')
+  await eng.start(rec.id)
+  await withTimeout(ready, 8000, 'ready')
+  const b64 = Buffer.from('附件字节流').toString('base64')
+  m.inject(['From: Peer <peer@x.com>', 'To: me@x.com', 'Subject: 嵌套结构', 'Date: Fri, 20 Nov 2026 12:00:00 +0000', 'Message-ID: <nested@x>', 'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="OUT"', '',
+    '--OUT', 'Content-Type: multipart/alternative; boundary="IN"', '',
+    '--IN', 'Content-Type: text/plain; charset=utf-8', '', '嵌套正文', '',
+    '--IN', 'Content-Type: text/html; charset=utf-8', '', '<p>嵌套 <b>HTML</b></p>', '',
+    '--IN--', '',
+    '--OUT', 'Content-Type: application/pdf; name="n.pdf"', 'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="n.pdf"', '', b64, '',
+    '--OUT--', ''].join('\r\n'))
+  await withTimeout(once(eng, 'changed'), 8000, '嵌套邮件入缓存')
+  const msg = eng.rawOf(rec.id).find(x => x.messageId === '<nested@x>')
+  assert.ok(msg, '增量未拉到该邮件')
+  assert.equal(msg.text.trim(), '嵌套正文', '嵌套 alternative 的 plain 必须取到且优先于 html')
+  assert.match(msg.html, /嵌套/)
+  // size 是编码后octets（含 base64 分段换行），随服务商分块口径而变，不在本用例口径内
+  assert.deepEqual(msg.attachments.map(({ part, name, type }) => ({ part, name, type })),
+    [{ part: '2', name: 'n.pdf', type: 'application/pdf' }], '嵌套结构下 imapflow 的段号仍是 2（附件是根的第二个子节点）')
+  const f = await withTimeout(eng.attachmentOf(rec.id, { folder: 'INBOX', uid: msg.uid, part: '2' }), 8000, '嵌套附件下载')
+  assert.ok(f.bytes && f.bytes.toString('utf8') === '附件字节流', JSON.stringify(f))
+  assert.equal(eng.status(rec.id), 'ready', '取嵌套附件不得打断收信连接')
+  eng.stop(rec.id); await m.close()
+})

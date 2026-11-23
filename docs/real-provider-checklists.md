@@ -11,6 +11,7 @@
 - **首拉窗口**：近 30 天、每文件夹（INBOX + Sent）最多 200 封；更早的邮件需后续分页（当前不拉）。
 - **附件不落地**：附件字节只在点开下载/预览那一刻按 `UID + 文件夹 + IMAP 段号` 向邮箱取，不写磁盘、不进 `server/data/`、超过 `MAILMSG_MAX_ATT_BYTES`（默认 10MiB）直接 413 并提示去网页端下载；响应恒为 `Content-Disposition: attachment` + `X-Content-Type-Options: nosniff`，应用内永不渲染邮件附件。
 
+- **带附件邮件的正文要非空**：真实邮件多为 `multipart/mixed → multipart/alternative + 附件` 的嵌套结构，正文藏在子段里。若某封邮件在应用内正文空白而附件条目照常显示，请连同该邮件的大致结构（是否带附件/图片）回报——这是正文提取缺陷的信号，不是「邮件本来没内容」。
 ## 前置：启动本地服务
 
 ```bash

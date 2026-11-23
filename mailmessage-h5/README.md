@@ -113,7 +113,7 @@ server/               live 模式本机服务（Node ≥22）：index/api/sync/m
 test/e2e-live.mjs     live 端到端自检（headless Chrome CDP，自起 mock+服务）
 test/e2e-adapters.mjs 三方接入端到端自检（假联盟素材站 + headless Chrome）
 DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态/走查验收/live 模式）
-verification.json     浏览器实测记录（42 项检查：demo 31 + live C32–C37 + 三方接入 C38 + 合并前审阅 C39 + 附件按需下载 C40–C42，含产物 sha256 与局限说明）
+verification.json     浏览器实测记录（43 项检查：demo 31 + live C32–C37 + 三方接入 C38 + 合并前审阅 C39 + 附件按需下载与嵌套正文 C40–C43，含产物 sha256 与局限说明）
 ```
 
 ## 实现说明
@@ -132,7 +132,7 @@ verification.json     浏览器实测记录（42 项检查：demo 31 + live C32�
 - 合并前审阅（C39）：安全红线九项逐项读码复核（loopback 绑定、CORS 白名单、TLS 校验、凭据不落盘不入包、mock 门禁、30 天/200 封、微信签名、URL 参数不作服务端请求）全 PASS；
   修复四处——live 发信给新地址后「一次增量刷新即抹掉整条新会话、重载也看不见」（改为发信成功后补拉已发送 + 新建会话按 `account:Message-ID` 对齐 + 增量覆盖时接回未回显的自发线程）、
   未归一错误回显底层文本（可能含绝对路径）、mock 的 SMTP 不留已发送副本、页面重载/SSE 重连空窗内的新邮件不自愈（改为流建连成功即补拉一次对齐）。
-- 附件按需下载（C40–C42，代码/测试级完成）：附件清单以服务商 `BODYSTRUCTURE` 的段号为准（自研 MIME 解析只作正文兜底），`GET /api/attachments` 按 UID+section 取字节，mock 夹具 300 字节非 ASCII 二进制经 base64 分片往返逐字节复核；下载只占内存、超限 413、`attachment`+`nosniff`+`no-store`；浏览器端点开图片就地预览、其余落下载目录，demo 模式附件仍为静态展示。该轮 e2e 加固（收件人填好后插一次真实增量刷新）暴露并修复：后台刷新按地址归一联系人 id，本地新建的收件人随机 id 被改写后 `draft.to` 悬空 → 收件人退化成随机串发给 SMTP。
+- 附件按需下载（C40–C43，代码/测试级完成）：附件清单以服务商 `BODYSTRUCTURE` 的段号为准（自研 MIME 解析只作正文兜底），`GET /api/attachments` 按 UID+section 取字节，mock 夹具 300 字节非 ASCII 二进制经 base64 分片往返逐字节复核；下载只占内存、超限 413、`attachment`+`nosniff`+`no-store`；浏览器端点开图片就地预览、其余落下载目录，demo 模式附件仍为静态展示。C43 修复嵌套正文：带附件的真实邮件几乎都是 `multipart/mixed → multipart/alternative + 附件`，旧的扁平边界扫描把 alternative 整段跳过→ 正文空白（附件照常，反而掩盖了问题）；现改递归收集（按各自的 Content-Type/CTE/charset 解码，仍保留「首个 text/plain 胜出」），引擎层实测 imapflow 对嵌套结构给段号 1.1/1.2 + 2 且按段取回字节逐字节相等。该轮 e2e 加固（收件人填好后插一次真实增量刷新）暴露并修复：后台刷新按地址归一联系人 id，本地新建的收件人随机 id 被改写后 `draft.to` 悬空 → 收件人退化成随机串发给 SMTP。
 - 15 张预览截图逐张目视无溢出/裁切/不可读；桌面与移动布局均验证；QA 轮全视图 × 三主题对比度/几何复扫零失败（verification.json C13–C16）。
 - 异常态 edge 轮（C17–C21）：发件人 read-only 跟随邮箱范围；搜索/待办/广告空态区分并可恢复；5 详情视图 not-found 带返回出口（修复 lastMsg 空安全启动崩溃）；汇率负数钳制与输入长度上限；新增元素三主题对比度 ≥4.5:1。六态矩阵 14 屏 47 态见 `spark-output/edge/mailmessage.md`。
 - 设计走查 check 轮（C22–C27）：13 项发现全修复复验——草稿无损闭环（固定草稿横幅+继续编辑）、抄送成为群成员、深链白名单、发现徽标 99+、反应游戏定时器清理、裸输入地址跨页保留、标签编辑落地、待办 aria 动态、下拉 Escape、解绑撤销恢复范围、签名去重、天气横向滚动条主题化；320×568 九屏无溢出；draft-bar 三主题对比度 5.24/9.16/5.61。

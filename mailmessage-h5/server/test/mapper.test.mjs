@@ -29,6 +29,24 @@ test('附件仅元数据', () => {
   const raw = 'Content-Type: multipart/mixed; boundary="BB"\r\n\r\n--BB\r\nContent-Type: text/plain\r\n\r\nsee attached\r\n--BB\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename="a.pdf"\r\n\r\nPDFBYTES\r\n--BB--\r\n'
   assert.deepEqual(parse(raw).attachments, [{ name: 'a.pdf', size: 8 }])
 })
+// 缺陷回归：mixed → alternative + 附件 是真实客户端最常见的带附件结构，
+// 旧解析只数顶层边界：alternative 段既不是 text/* 也不是 attachment，整段被跳过 → 正文丢失（视图上邮件正文空白）
+test('嵌套 multipart 递归取正文（mixed → alternative + 附件）', () => {
+  const raw = 'Content-Type: multipart/mixed; boundary="OUT"\r\n\r\n'
+    + '--OUT\r\nContent-Type: multipart/alternative; boundary="IN"\r\n\r\n'
+    + '--IN\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n' + Buffer.from('嵌套正文').toString('base64') + '\r\n'
+    + '--IN\r\nContent-Type: text/html\r\n\r\n<p>html 正文</p>\r\n--IN--\r\n'
+    + '--OUT\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename="a.pdf"\r\n\r\nPDFBYTES\r\n'
+    + '--OUT--\r\n'
+  const p = parse(raw)
+  assert.equal(p.text, '嵌套正文')
+  assert.match(p.html, /html 正文/)
+  assert.deepEqual(p.attachments, [{ name: 'a.pdf', size: 8 }])
+  // 三层嵌套（mixed → related → alternative）同样要走到叶子
+  const deep = 'Content-Type: multipart/mixed; boundary="A"\r\n\r\n--A\r\nContent-Type: multipart/related; boundary="B"\r\n\r\n'
+    + '--B\r\nContent-Type: multipart/alternative; boundary="C"\r\n\r\n--C\r\nContent-Type: text/plain\r\n\r\n最深层正文\r\n--C--\r\n--A--\r\n'
+  assert.equal(parse(deep).text, '最深层正文')
+})
 test('mime 折叠头展开（RFC 5322 continuation lines）', () => {
   const raw = 'Subject: Hello\r\n World\r\nReferences: <r1@x>\r\n <r2@x>\r\n\r\nbody'
   const p = parse(raw)
