@@ -43,7 +43,9 @@ MAILMSG_MOCK=1 node index.mjs
 - 真实服务商（QQ/网易/Gmail/Outlook）逐项手动验证见 **`docs/real-provider-checklists.md`**。其中**网易 163（授权码）已真机实测**：绑定转「已同步」、近 30 天会话与中文主题正常、回复已发出；
   该轮暴露的「已发送文件夹名不是 Sent → 引擎永久离线 → 回复发不出去」已修复（该文件文末有实测记录）。IDLE 实时性、已读同步、Sent 副本尚待逐项回报，QQ/Gmail/Outlook 未连过。
 - **附件按需下载**：会话里点开附件条目，本机服务才按 `UID + 文件夹 + IMAP 段号` 向邮箱取那一段字节（≤10MiB，`MAILMSG_MAX_ATT_BYTES` 可调，超限回 413 并提示去网页端下载）；图片就地预览，其余保存到下载目录。附件正文不进缓存、不落盘，响应带 `Content-Disposition: attachment` + `nosniff`，绝不在应用内渲染邮件附件。
-- 端到端自检（需先 `npm run build`）：`node test/e2e-live.mjs`（自起 mock+服务+headless Chrome，退出码 0=全过，九项）。
+- **发附件（live）**：写信页「添加附件」直接选本地文件，随本次发送以 base64 走 `/api/send`（不上传到别处、也不落盘）。默认单封与合计各 ≤10MiB、单次 ≤10 个（`MAILMSG_MAX_SEND_BYTES` 可抬单封/合计，超限当场中文提示并指路网页端），服务端先校验字节再凭 SMTP 发信，收信方拿到的是标准 MIME 附件（文件名含中文走 RFC 5987）。附件内容只活在内存，**刷新页面即失效**：恢复草稿时会挑掉失效附件并提示重新添加，宁可整封不发也不会静默少带附件。
+- **回复 / 回复全部**：回复对象按「被回的那一封信」的信头算——别人的信回给他，自己发出的群发副本回给那封信的主收件人；打开「回复全部」才扩到发件人+原收件人，原抄送仍走 Cc（输入框上方 title 直接列出收件人）。自己永远不在收件人里，抄送不会被塞进 To。
+- 端到端自检（需先 `npm run build`）：`node test/e2e-live.mjs`（自起 mock+服务+headless Chrome，退出码 0=全过，十四项，含真实选文件发附件与回复全部的收件人断言）。
 - 手机真机步骤与逐项清单见 **`docs/real-provider-checklists.md`** 的「iPhone 真机验证」一节。
 
 ## 三方接入（广告 / 游戏 / 小程序，可选）
@@ -158,4 +160,7 @@ verification.json     浏览器实测记录（46 项检查：demo 31 + live C32�
   呈现三层各自可关：应用内横幅（正在读的会话与免打扰会话不弹，同会话多封并成「×× 等 N 封」）、提示音（一轮只响一声）、系统通知（`tag=会话 id` 同会话替换，点击直达；权限只在用户主动打开开关时请求，不支持/已拒绝/待授权/已授权四种环境文案各不同，构造失败静默降级）。
   顺带修两处：状态翻回 ready 的边沿补拉一次并重建基线（页面恰好在「同步中」窗口加载完时首拉是旧快照，之后不会再有 `mail-new`）；`pagehide(persisted)` 断开 EventSource、`pageshow` 重连（进 bfcache 的旧文档还占着同源 6 条连接之一并继续收事件，可见页的请求会排队到超时）。
   页面关闭后的后台推送不做：那需要公网可达的推送端点，与「邮件服务不出本机」冲突。
+- 发附件 + 回复全部（C47）：附件走 `/api/send` JSON 内联 base64（不引 multipart 依赖、不上传别处、不落盘），字节只活在内存的 `uiFiles`，草稿只存 `{fid,name,size}`——`localStorage` 因此永不含附件内容（浏览器实测：落盘含文件名、不含 base64）；刷新后 fid 失效，恢复草稿当场挑掉气泡并提示「附件不随草稿保留」，发送前发现字节已丢则**整封不发**（绝不静默少带附件）。服务端 `prepareOutboundAttachments` 先校验数量/文件名/大小再凭 SMTP 发信（默认单封与合计各 10MiB、10 个，`MAILMSG_MAX_SEND_BYTES` 可抬），超限回结构化 413 + 中文 hint；`express.json` 上限抬到 25mb 只为让 handler 的提示赢过 body-parser 的裸 413。
+  回复对象由纯函数 `src/reply.js` 决定，输入是**被回复那一封信的信头**而非会话成员表：单回取主收件人，回复全部才把发件人+原收件人进 To、原抄送保持 Cc；自己永不进收件人、跨 To/Cc 去重、信头缺失才退回成员表。该轮实测撞出真缺陷：客户端把自发信统一记成 `from:'me'`，认不出是自己就会把字面量 `me` 当地址上行，服务商回 `EENVELOPE No recipients defined`——现按自发约定处理并在出门前用 `isEmail` 兜底。
+  顺带修掉老缺陷：草稿只挂在「服务端还没有这条线程」的本地线程上，`keepUnechoedSent` 只认「消息全部由我方发出」→ 写一半的草稿被一次增量刷新抹掉；改名 `keepLocalOnly` 后草稿线程一并接回，`liveRefresh` 也先把它喂进 hydrate（否则重载即丢）。四层测试 src 25 / server 78 / 根 `npm test` 汇总 114 / e2e-live 14（G7/G7b/G8 三条新增，两次负向对照各钉住一处：摘掉附件透传 → 实收无 multipart；摘掉 `me` 约定 → 第二封回信发不出去）/ e2e-adapters 15 全绿，demo 31 项检查零变化。
 - 设计验收 qa 轮（C28–C31）：9 维度 5 项 deviations 全修复复验——11 个 `--grad-*` 入口渐变令牌×3 主题（paper 逐字不变、36 对比度配对零失败）、night todo 图标 on-primary、写信发送 disabled 态、字阶/白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；check 13 findings 复核 13/13 解决。
