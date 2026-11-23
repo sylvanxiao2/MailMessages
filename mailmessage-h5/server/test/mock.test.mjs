@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import net from 'node:net'
 import { ImapFlow } from 'imapflow'
 import nodemailer from 'nodemailer'
-import { startMock, ATTACH_BYTES } from './mock-mail-server.mjs'
+import { startMock, ATTACH_BYTES, mail } from './mock-mail-server.mjs'
 
 // 挂起保护：超时即失败，而不是拖死整个测试进程
 const withTimeout = (p, ms, label) => {
@@ -284,5 +284,38 @@ test('STORE 缺 op 返回 BAD 且服务器存活', async t => {
   assert.ok(await waitFor(/^b2 BAD/m))
   sock.write('b3 FETCH 1 (UID)\r\n') // 后续命令仍正常
   await waitFor(/^b3 OK/m)
+  sock.destroy()
+})
+
+// ④-A 服务端搜索：SEARCH 要覆盖整个邮箱（含 30 天窗口外的信），且只认实现得了的条件——
+// 答不了的条件必须 BAD 让引擎回落缓存搜，绝不能把「不认识的筛选」当成「全部命中」
+test('SEARCH：TEXT 命中信头与正文（大小写不敏感）、UID SEARCH 回 UID、无命中回空行、未知条件回 BAD', async t => {
+  const mock = await startMock({ mailbox: {
+    INBOX: [
+      { uid: 1, flags: new Set(), raw: mail({ subject: '项目周报 Q3', body: '内含 KPI 数据' }) },
+      { uid: 7, flags: new Set(), raw: mail({ subject: '午餐提醒', body: '楼下新开的面馆', mid: '<old@x>', date: 'Wed, 01 Jan 2020 00:00:00 +0000' }) },
+    ],
+    Sent: [],
+  } })
+  t.after(() => mock.close())
+  const { sock, waitFor, buf } = rawImap(mock.imapPort)
+  await waitFor(/^\* OK/m)
+  sock.write('q1 SELECT INBOX\r\n')
+  await waitFor(/^q1 OK/m)
+  const ask = async (tag, cmd) => {
+    const at = buf().length
+    sock.write(`${tag} ${cmd}\r\n`)
+    await waitFor(new RegExp(`^${tag} `, 'm'))
+    return buf().slice(at).split('\r\n')
+  }
+  const searchLines = lines => lines.filter(l => /^\* SEARCH/.test(l))
+  assert.deepEqual(searchLines(await ask('q2', 'SEARCH TEXT "周报"')), ['* SEARCH 1'], '主题命中')
+  assert.deepEqual(searchLines(await ask('q3', 'SEARCH TEXT "kpi 数据"')), ['* SEARCH 1'], '正文命中且大小写不敏感')
+  assert.deepEqual(searchLines(await ask('q4', 'UID SEARCH TEXT "面馆"')), ['* SEARCH 7'], '窗口外（2020 年）的信也要搜得到，且回 UID')
+  assert.deepEqual(searchLines(await ask('q5', 'UID SEARCH SUBJECT "午餐"')), ['* SEARCH 7'], 'SUBJECT 只匹主题')
+  assert.equal((await ask('q6', 'UID SEARCH SUBJECT "KPI"')).filter(l => /^\* SEARCH \d/.test(l)).length, 0, '主题里没有 KPI → 不得命中')
+  assert.deepEqual(searchLines(await ask('q7', 'UID SEARCH CHARSET UTF-8 TEXT "周报"')), ['* SEARCH 1'], 'imapflow 对非 ASCII 关键词带 CHARSET UTF-8 前缀')
+  assert.match((await ask('q8', 'UID SEARCH BOGUS "x"')).join('\n'), /q8 BAD/, '不认识的筛选条件必须 BAD（不假装命中）')
+  assert.match((await ask('q9', 'UID SEARCH TEXT "不存在"')).join('\n'), /q9 OK/, '无命中仍是成功')
   sock.destroy()
 })

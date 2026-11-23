@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { req, events, getMode, fetchAttachment, onGate } from './api.js'
 import { GATE, gateStateOf, isGated } from './gate.js'
 import { PERM, createInboundTracker, permState, planOf, shouldAlert } from './notify.js'
-import { hydrate, keepLocalOnly } from './live-adapter.js'
+import { hydrate, keepLocalOnly, mergeOlderThreads, threadIdOfHit } from './live-adapter.js'
 import { replyRecipients } from './reply.js'
 import {
   localAds, remoteAds, localGames, remoteGames, localMinis, remoteMinis,
@@ -221,6 +221,15 @@ export const ui = {
   sync: null, // live 同步状态：syncing/ready/offline/reauth（demo 不使用）
   gate: 'open', // live 远程门禁：open/locked/unconfigured/offline（demo 恒 open，不探测）
   sending: false, // live 发送中（Compose/Chat 按钮 disabled + spinner）
+  // ④-A 服务端搜索 + 会话分页（均 live 独有，demo 恒为初值）
+  searchHits: null, // 服务端命中列表；null = 没搜/搜不了
+  searchSource: '', // imap=搜了整个邮箱 / cache=只搜了最近 30 天 / mixed=多邮箱不一致
+  searchErr: '',
+  searching: false,
+  searchHasMore: false,
+  openingHit: null, // 正在按 UID 取回的那一封（窗口外的命中点开时要转一圈网络）
+  threadCursor: null, // {account, before, hasMore}：会话翻页游标只对其所属账号有效
+  loadingMore: false,
   remote: { ads: [], games: [], minis: [], loading: null, error: { ads: '', games: '', minis: '' } }, // 三方素材（不持久化，避免陈旧投放）
   wx: { done: false, ready: false, pending: false, reason: '' }, // 微信 JS-SDK 开放标签就绪态
 }
@@ -319,8 +328,17 @@ export function resumeDraft(id) {
   ui.rawTo = ''
   push('compose')
 }
-export function goMain(tab) { ui.stack = [{ name: 'main', params: { tab } }]; ui.navDir = 'pop'; ui.search = ''; emit() }
-export function setTab(tab) { const top = topView(); if (top.name === 'main') { top.params = { tab }; ui.search = ''; emit() } }
+/* 换页/返回/切邮箱即清空关键词：旧关键词的服务端命中留在屏上就是在答上一个问题 */
+let searchTimer = null
+let searchSeq = 0 // 在途响应按序号作废：慢的那次回来不得盖掉新关键词的结果
+function resetSearch() {
+  clearTimeout(searchTimer)
+  searchSeq++
+  ui.search = ''
+  ui.searchHits = null; ui.searchSource = ''; ui.searchErr = ''; ui.searching = false; ui.searchHasMore = false
+}
+export function goMain(tab) { ui.stack = [{ name: 'main', params: { tab } }]; ui.navDir = 'pop'; resetSearch(); emit() }
+export function setTab(tab) { const top = topView(); if (top.name === 'main') { top.params = { tab }; resetSearch(); emit() } }
 
 /* ================= Toast（每个动作独立，可撤销） ================= */
 export function toast(msg, undoFn) {
@@ -495,7 +513,7 @@ export function addByEmail(v) {
 }
 export function setScope(id) {
   state.filter = id; save()
-  ui.scopeDD = false; ui.search = ''
+  ui.scopeDD = false; resetSearch()
   if (topView().name !== 'main') goMain('chats'); else emit()
   if (getMode() === 'live' && id !== 'all' && state.accounts.some(a => a.id === id)) {
     liveFetchThreads(id).then(() => { liveSyncUi(); emit() }).catch(() => { liveStatus[id] = 'offline'; liveSyncUi(); emit() })
@@ -697,12 +715,18 @@ const trackerFor = id => {
   return inboundByAcct.get(id)
 }
 function liveSyncUi() { const a = liveAcct(); ui.sync = a ? (liveStatus[a.id] || 'syncing') : (state.accounts.length ? 'offline' : null) }
+const THREAD_PAGE = 20
 async function liveFetchThreads(accountId) {
-  const data = await req(`/threads?account=${encodeURIComponent(accountId)}`)
+  const data = await req(`/threads?${new URLSearchParams({ account: accountId, limit: String(THREAD_PAGE) })}`)
   const others = state.threads.filter(t => t.account !== accountId) // 保留其他账号已拉取的线程及其 overlay
   const mine = state.threads.filter(t => t.account === accountId)
-  Object.assign(state, hydrate(state, { accounts: state.accounts, threads: [...others, ...data.threads], contacts: data.contacts }))
+  const ids = new Set(data.threads.map(x => x.id))
+  // 一次只回一页：已翻出来的更老会话与本地独有线程不在这页里，按 id 接回去
+  // （否则来一封新信触发的增量刷新会把用户翻页看到的历史会话整片抹掉）
+  const known = mine.filter(t => !ids.has(t.id))
+  Object.assign(state, hydrate(state, { accounts: state.accounts, threads: [...others, ...data.threads, ...known], contacts: data.contacts }))
   state.threads = keepLocalOnly(mine, state.threads) // 已发送只在连接时全量拉，本地新发会话不得被这次增量抹掉
+  ui.threadCursor = { account: accountId, before: data.nextCursor || null, hasMore: !!data.hasMore }
   alertIncoming(accountId)
 }
 export function stopLive() { if (liveEventsClose) { liveEventsClose(); liveEventsClose = null } }
@@ -725,6 +749,92 @@ export async function liveRefresh() {
 export function liveRetry() {
   ui.sync = 'syncing'; emit()
   return liveRefresh().catch(() => { ui.sync = 'offline'; emit() })
+}
+/** 翻旧会话：游标取的是更老的一页，按 id 去重接在后面。
+ *  这条路径绝不走 alertIncoming ——「本地第一次见到」不等于「刚刚到件」，翻个页就弹一串到件横幅是骗人 */
+export async function loadMoreThreads() {
+  if (getMode() !== 'live') return
+  const a = liveAcct()
+  const c = ui.threadCursor
+  if (!a || !c || c.account !== a.id || !c.hasMore || ui.loadingMore) return
+  ui.loadingMore = true; emit()
+  try {
+    const data = await req(`/threads?${new URLSearchParams({ account: a.id, limit: String(THREAD_PAGE), before: String(c.before || '') })}`)
+    Object.assign(state, hydrate(state, { accounts: state.accounts, threads: mergeOlderThreads(state.threads, data.threads), contacts: data.contacts }))
+    ui.threadCursor = { account: a.id, before: data.nextCursor || null, hasMore: !!data.hasMore }
+    save()
+  } catch (e) {
+    toast(e.hint || e.message || '加载更多失败，请稍后重试')
+  } finally { ui.loadingMore = false; emit() }
+}
+/** 「加载更多会话」是否可点：游标必须属于当前范围的账号（切了邮箱，旧游标是别的箱的翻页位置，接不上） */
+export function canLoadMoreThreads() {
+  const a = liveAcct()
+  const c = ui.threadCursor
+  return getMode() === 'live' && !!a && !!c && c.account === a.id && !!c.hasMore
+}
+/* ---------- 服务端搜索（live 独有）：先问服务商 IMAP SEARCH，覆盖 30 天同步窗口之外的信；
+   服务商答不了由服务端回落缓存并在 source 里如实标注，界面据此说明搜索范围 ---------- */
+const SEARCH_PAGE = 20
+export function setSearch(v) {
+  ui.search = v
+  clearTimeout(searchTimer)
+  if (getMode() !== 'live') { emit(); return }
+  const q = String(v || '').trim()
+  const top = topView()
+  // 通讯录页仍走本地名称匹配（服务端搜的是邮件，不是人名）；只有邮件标签页要问服务商
+  if (top.name !== 'main' || (top.params.tab || 'chats') !== 'chats') { emit(); return }
+  if (!q) { ui.searchHits = null; ui.searchSource = ''; ui.searchErr = ''; ui.searching = false; ui.searchHasMore = false; emit(); return }
+  ui.searching = true; ui.searchErr = ''
+  emit()
+  searchTimer = setTimeout(() => { runLiveSearch(q) }, 400)
+}
+async function runLiveSearch(q, offset = 0) {
+  const seq = ++searchSeq
+  const params = { q, limit: String(SEARCH_PAGE) }
+  if (offset > 0) params.offset = String(offset)
+  if (state.filter !== 'all') params.account = state.filter // 不带 account = 「全部邮箱」：服务端逐账号搜再按时间合并
+  try {
+    const data = await req('/search?' + new URLSearchParams(params))
+    if (seq !== searchSeq || q !== ui.search.trim()) return // 关键词已换：这一轮的结论不作数
+    const hits = data.hits || []
+    ui.searchHits = offset > 0 ? [...(ui.searchHits || []), ...hits] : hits
+    ui.searchHasMore = !!data.hasMore
+    ui.searchSource = data.source || ''
+    ui.searchErr = ''
+  } catch (e) {
+    if (seq !== searchSeq || q !== ui.search.trim()) return // 关键词已换：这一轮的失败也不是当前的问题
+    if (!offset) ui.searchHits = null
+    ui.searchErr = e.hint || e.message || '搜索失败，请稍后重试'
+  } finally {
+    if (seq === searchSeq) { ui.searching = false; emit() }
+  }
+}
+export function searchMore() {
+  const q = ui.search.trim()
+  if (getMode() !== 'live' || !q || ui.searching || !ui.searchHasMore) return
+  ui.searching = true; emit()
+  return runLiveSearch(q, (ui.searchHits || []).length)
+}
+/** 点开搜索命中：已在同步缓存里的直接开它所属会话；窗口外那封本地没有 → 按 UID 取回整封再开 */
+export async function openSearchHit(hit) {
+  if (getMode() !== 'live' || !hit) return
+  const local = threadIdOfHit(state.threads, hit)
+  if (local) { openChat(local); return }
+  const account = hit.account || (liveAcct() || {}).id
+  if (!account) { toast('找不到这封邮件属于哪个邮箱，请重新绑定后再试'); return }
+  if (ui.openingHit) return
+  ui.openingHit = hit.messageId; emit()
+  try {
+    const data = await req(`/messages/open?${new URLSearchParams({ account, folder: String(hit.folder || ''), uid: String(hit.uid) })}`)
+    const t = data && data.thread
+    if (!t) { toast('这封邮件取回失败，请在邮箱网页端查看'); return }
+    Object.assign(state, hydrate(state, { accounts: state.accounts, threads: [...state.threads.filter(x => x.id !== t.id), t], contacts: [] }))
+    save()
+    openChat(t.id)
+  } catch (e) {
+    toast(e.hint || e.message || '这封邮件取回失败，请稍后重试')
+  } finally { ui.openingHit = null; emit() }
 }
 /** live 附件按需取字节（blob）。store 只管取，预览还是存盘由视图决定；错误归一后抛给调用方 toast。
     消息上的 uid/folder 与附件上的 part 都是服务端 BODYSTRUCTURE 给的编号，缺一即不可下载（demo 附件就没有） */

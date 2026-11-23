@@ -73,3 +73,34 @@ export function keepLocalOnly(oldThreads, nextThreads) {
   const keep = (oldThreads || []).filter(t => !ids.has(t.id) && (t.draftData || ((t.messages || []).length && t.messages.every(m => m.from === 'me'))))
   return keep.length ? [...nextThreads, ...keep] : nextThreads
 }
+
+/* ---------- ④-A 服务端搜索 + 会话分页 ---------- */
+/** 翻页取回的是更老的会话：按 id 去重接在已加载列表之后。
+ *  整表替换会把用户翻出来的历史页抹掉，重复 id 会撞 React key 并让 hydrate 的 overlay 找回错的那一份。 */
+export function mergeOlderThreads(existing, page) {
+  const ids = new Set((existing || []).map(t => t.id))
+  const fresh = (page || []).filter(t => t && !ids.has(t.id))
+  return fresh.length ? [...(existing || []), ...fresh] : (existing || [])
+}
+
+/** 本地会话段已列出的邮件不再重复出现在「邮件」段（窗口外的命中本地根本没有，自然保留） */
+export function dedupeHits(hits, threads) {
+  const seen = new Set((threads || []).flatMap(t => (t.messages || []).map(m => m.id)))
+  return (hits || []).filter(h => h && !seen.has(h.messageId))
+}
+
+/** 命中已在同步缓存里 → 直接开它所属会话，不必再跑一趟 /messages/open */
+export function threadIdOfHit(threads, hit) {
+  if (!hit) return null
+  const t = (threads || []).find(x => (x.messages || []).some(m => m.id === hit.messageId))
+  return t ? t.id : null
+}
+
+/** 搜索范围如实说明：服务商答不了才回落缓存，那只能覆盖最近 30 天，不能让人以为邮箱里没有 */
+export const searchNote = source => source === 'imap' ? '已搜索邮箱全部邮件（含更早的历史）'
+  : source === 'cache' ? '该服务商不支持服务端搜索，仅搜了最近 30 天已同步的邮件'
+    : source === 'mixed' ? '部分邮箱仅搜了最近 30 天已同步的邮件' : ''
+
+/** 已发送文件夹名各服务商不同（Sent / Sent Messages / 已发送 / [Gmail]/Sent Mail）：只翻译 INBOX，其余原样显示 */
+export const folderLabel = f => !f ? '' : String(f).toUpperCase() === 'INBOX' ? '收件箱' : String(f)
+

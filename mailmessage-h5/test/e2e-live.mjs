@@ -79,6 +79,10 @@ const waitSent = async n => {
 try {
   // ---------- 起 mock + 后端 ----------
   mock = await startMock({ imapPort: ports.imap, smtpPort: ports.smtp })
+  // ④-A 夹具：一封 2020 年的信。首拉按 30 天窗口过滤，IDLE 也永远不会推它（注入在连接建立之前），
+  // 所以它从头到尾不在本机缓存里 —— 只有服务商侧 IMAP SEARCH 能命中它
+  mock.inject(['From: Old Friend <old@x.com>', 'To: me@x.com', 'Subject: 窗口外的旧档案', 'Date: Wed, 01 Jan 2020 00:00:00 +0000',
+    'Message-ID: <e2e-old@x>', 'Content-Type: text/plain', '', 'OUT-OF-WINDOW-BODY', ''].join('\r\n'))
   backend = spawn(process.execPath, [join(SERVER, 'index.mjs')], {
     cwd: SERVER, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, MAILMSG_MOCK: '1', MAILMSG_DATA_DIR: dataDir, PORT: String(ports.backend),
@@ -184,6 +188,33 @@ try {
   const smtpRecv = mock.sent.length
   const rcptOk = /newpeer/.test(chip) && /To:\s*newpeer@x\.com/i.test(mock.sent[0] || '')
   record('G3 compose 发信→气泡 + SMTP 落信 + 新会话活过增量与重载', smtpRecv === 1 && sentOk && surviveRefresh && surviveReload && rcptOk, `mock.sent=${smtpRecv} 增量后=${surviveRefresh} 重载后=${surviveReload} 收件人=chip[${chip}] 落信 To=${/To:\s*(\S+)/i.exec(mock.sent[0] || '')?.[1]}`)
+
+  // ---------- G9：服务端搜索命中「同步窗口之外的信」→ 点开按 UID 取回整封 ----------
+  // 负向对照：若搜索引擎回落了本机缓存（或压根没搜服务商），这一封根本不会出现在命中里 —— 用例即红
+  const threadApi = subj => `(async () => { const a = await (await fetch('/api/accounts')).json(); const t = await (await fetch('/api/threads?account=' + a[0].id)).json();
+    return t.threads.some(x => x.messages.some(m => m.subject === ${JSON.stringify(subj)})) })()`
+  const oldBefore = await evalJs(threadApi('窗口外的旧档案'))
+  await goto('#/?entered=1&tab=chats')
+  await waitFor(`[...document.querySelectorAll('input')].some(i => (i.placeholder || '').includes('搜索'))`, 12000, '搜索框就绪')
+  await evalJs(`(() => { const setV = (el, v) => { const s = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value').set; s.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })) }
+    setV([...document.querySelectorAll('input')].find(i => (i.placeholder || '').includes('搜索')), '窗口外'); return 'ok' })()`)
+  await waitFor(`!!document.querySelector('.hit-row')`, 15000, '服务端搜索命中上屏')
+  const hitUi = await evalJs(`(() => ({ hit: document.querySelector('.hit-row').innerText.replace(/\\s+/g, ' ').trim(), note: document.querySelector('.hit-note')?.innerText || '' }))()`)
+  await evalJs(`document.querySelector('.hit-row').click()`)
+  await waitFor(`document.body.innerText.includes('OUT-OF-WINDOW-BODY')`, 20000, '取回整封并上屏')
+  const oldAfter = await evalJs(threadApi('窗口外的旧档案'))
+  // 取回过的信已在缓存里：再搜同一个词，它归入「会话匹配」段，命中段不得把同一封信再列一遍（去重回归点）
+  await goto('#/?entered=1&tab=chats')
+  await waitFor(`[...document.querySelectorAll('input')].some(i => (i.placeholder || '').includes('搜索'))`, 12000, '搜索框就绪(二次)')
+  await evalJs(`(() => { const setV = (el, v) => { const s = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value').set; s.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })) }
+    setV([...document.querySelectorAll('input')].find(i => (i.placeholder || '').includes('搜索')), '窗口外'); return 'ok' })()`)
+  await waitFor(`document.body.innerText.includes('命中')`, 15000, '二次搜索已返回（等结果，不等空态）')
+  const again = await evalJs(`(() => ({ rows: [...document.querySelectorAll('.thread:not(.hit-row)')].filter(x => x.innerText.includes('窗口外的旧档案')).length,
+    hits: document.querySelectorAll('.hit-row').length }))()`)
+  record('G9 服务端搜索命中窗口外的信→点开取回整封（缓存先无后有，二次搜索去重到会话段）',
+    oldBefore === false && oldAfter === true && /窗口外的旧档案/.test(hitUi.hit) && /全部邮件/.test(hitUi.note) && /单独取回/.test(hitUi.hit + hitUi.note)
+    && again.rows === 1 && again.hits === 0,
+    `搜索前在册=${oldBefore} 取回后在册=${oldAfter} 首搜=${JSON.stringify(hitUi)} 二次=${JSON.stringify(again)}`)
 
   // ---------- G4：断网 → 离线横幅 + 发送禁用 ----------
   const prevMaxUid = mock.maxUid('INBOX') // 重启前记下编号上界：同 UIDVALIDITY 下 UID 不得复用（否则 G5 注入的新邮件落在水位之下）
@@ -362,6 +393,31 @@ try {
     /ga@x\.com/.test(allTo) && /gb@x\.com/.test(allTo) && !/me@x\.com/.test(allTo) && /gc@x\.com/.test(allCc || '')
     && /^\s*ga@x\.com\s*$/i.test(oneTo) && !/^Cc:/im.test(raw8b) && toggleOn.on === true && toggleOn.pressed === 'true',
     `开关=${JSON.stringify(toggle)} 全部To=${JSON.stringify(allTo)} 全部Cc=${JSON.stringify(allCc)} 单回To=${JSON.stringify(oneTo)}`)
+
+  // ---------- G10：会话分页「加载更多」——一页 20 条，翻页补齐且不弹到件横幅 ----------
+  // 负向对照：翻页若走了 liveFetchThreads 的 alertIncoming，翻出来的老邮件会被当成「刚刚到件」刷一屏 📬；
+  // 若整表替换（不按 id 去重合并），已加载的第一页会被第二页抹掉 → 行数不增反降
+  const bulkMail = n => ['From: Bulk <bulk@x.com>', 'To: me@x.com', `Subject: E2E 翻页 ${n}`, `Message-ID: <e2e-page-${n}@x>`,
+    'Date: Sat, 21 Nov 2026 12:00:00 +0000', 'Content-Type: text/plain', '', `page body ${n}`, ''].join('\r\n')
+  for (let i = 1; i <= 24; i++) mock.inject(bulkMail(i))
+  await waitFor(`(async () => { try { const a = await (await fetch('/api/accounts', { signal: AbortSignal.timeout(2000) })).json();
+    const t = await (await fetch('/api/threads?account=' + a[0].id, { signal: AbortSignal.timeout(2000) })).json(); return t.threads.length >= 24 } catch { return false } })()`, 40000, '服务端会话积到一页以上')
+  await goto('#/?entered=1&tab=chats') // 整页重载：基线重置（这 24 封是老信，不该响）+ 首轮只取第一页
+  await waitFor(`!![...document.querySelectorAll('.load-more')].find(x => x.textContent.includes('加载更多会话'))`, 20000, '「加载更多会话」出现')
+  await sleep(1500) // 让注入期间的 SSE 增量刷新收尾：残留的 mail-new 会把这条用例变成掷骰子
+  const before10 = await evalJs(`(() => ({ n: document.querySelectorAll('.thread').length, rows: [...document.querySelectorAll('.thread')].map(x => x.innerText.replace(/\\s+/g, ' ').trim()) }))()`)
+  await evalJs(`(() => { window.__n = []; new MutationObserver(() => {
+    for (const t of document.querySelectorAll('.mm-toast')) { const s = t.textContent; if (s.includes('📬') && !window.__n.includes(s)) window.__n.push(s) }
+  }).observe(document.body, { childList: true, subtree: true }); return 'ok' })()`)
+  await evalJs(`(() => { [...document.querySelectorAll('.load-more')].find(x => x.textContent.includes('加载更多会话')).click(); return 'ok' })()`)
+  await waitFor(`!document.querySelector('.load-more')`, 20000, '翻页按钮随 hasMore 消失')
+  const after10 = await evalJs(`(async () => { const rows = [...document.querySelectorAll('.thread')].map(x => x.innerText.replace(/\\s+/g, ' ').trim());
+    const a = await (await fetch('/api/accounts')).json(); const t = await (await fetch('/api/threads?account=' + a[0].id)).json();
+    return { n: rows.length, uniq: new Set(rows).size, total: t.threads.length, toasts: (window.__n || []).length } })()`)
+  const expectAdd = Math.max(0, after10.total - 20) // 服务端超过第一页的部分，翻页后应全部补上（本地独有会话两边都算）
+  record('G10 会话分页「加载更多」：补齐、不重复、不当成新信来弹横幅',
+    before10.n >= 20 && after10.n - before10.n === expectAdd && after10.uniq === after10.n && after10.toasts === 0,
+    `第一页=${before10.n} 翻页后=${after10.n} 服务端总数=${after10.total} 应补=${expectAdd} 去重后=${after10.uniq} 📬=${after10.toasts}`)
 
   // ---------- G6：切 demo → 种子数据回归 ----------
   await evalJs(`localStorage.setItem('mailmessage-mode','demo'); 'ok'`)

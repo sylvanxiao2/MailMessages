@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { hydrate, keepLocalOnly } from './live-adapter.js'
+import { hydrate, keepLocalOnly, mergeOlderThreads, dedupeHits, threadIdOfHit, searchNote, folderLabel } from './live-adapter.js'
 test('hydrate 保留 overlay + accounts 映射 + contacts 去重', () => {
   const old = { accounts: [], threads: [{ id: 'a1:<m1@x>', pinned: true, muted: false, draftData: { subject: 'D' }, messages: [] }], contacts: [{ address: 'peer@x.com', name: '旧名', saved: true }] }
   const out = hydrate(old, { accounts: [{ id: 'a1', email: 'me@x.com', provider: 'mock' }], threads: [{ id: 'a1:<m1@x>', type: 'single', peer: 'peer@x.com', messages: [{ id: '<m1@x>' }], unread: 1 }], contacts: [{ address: 'peer@x.com', name: '新名', saved: false }, { address: 'b@x.com', name: 'B', saved: false }] })
@@ -48,3 +48,45 @@ test('keepLocalOnly：未发送的草稿线程也不得被增量抹掉', () => {
   const sent = [{ id: 'a2:<m9>', messages: [] }, { id: 'a1:<draft1>', messages: [{ id: '<m9>', from: 'me' }], draft: '', draftData: null }]
   assert.equal(keepLocalOnly(local, sent), sent)
 })
+
+/* ---------- ④-A 服务端搜索 + 会话分页 ---------- */
+// 翻页取回的是更老的会话。整表替换会把用户已翻到的页抹掉（一有新邮件，翻出来的历史会话又不见了），
+// 而重复 id 会让 React 撞 key、hydrate 的 overlay 找回第一份 → 必须按 id 去重后接在后面
+test('mergeOlderThreads：更老的一页按 id 去重接在后面，已有条目以本地版为准', () => {
+  const existing = [{ id: 'a1:<m1>', messages: [{ id: '<m1>' }] }, { id: 'a1:<m2>', pinned: true, messages: [] }]
+  const out = mergeOlderThreads(existing, [{ id: 'a1:<m3>', messages: [{ id: '<m3>' }] }, { id: 'a1:<m1>', messages: [] }])
+  assert.deepEqual(out.map(t => t.id), ['a1:<m1>', 'a1:<m2>', 'a1:<m3>'])
+  assert.equal(out[1].pinned, true, '本地版（带 overlay）不被页里的裸数据覆盖')
+  assert.equal(out[0].messages.length, 1)
+  assert.equal(mergeOlderThreads(existing, []), existing, '没有新条目即原样返回，不制造新数组')
+  assert.deepEqual(mergeOlderThreads(undefined, [{ id: 'x' }]).map(t => t.id), ['x'])
+})
+
+// 同一条会话既在「会话」段又在「邮件」段列出，用户会以为是两件事；命中去重要按 messageId
+test('dedupeHits：已在本地段出现的邮件不再重复列，窗口外（本地没有）的命中保留', () => {
+  const threads = [{ id: 'a1:<m1>', messages: [{ id: '<m1>' }, { id: '<m2>' }] }]
+  const hits = [{ messageId: '<m1>' }, { messageId: '<m2>' }, { messageId: '<old@x>', synced: false }]
+  assert.deepEqual(dedupeHits(hits, threads).map(h => h.messageId), ['<old@x>'])
+  assert.deepEqual(dedupeHits(null, threads), [])
+  assert.deepEqual(dedupeHits(hits, null).map(h => h.messageId), ['<m1>', '<m2>', '<old@x>'])
+})
+
+// 已同步的命中本地就有整条会话：直接开，不该再跑一趟网络（点开窗口外的信才需要 /messages/open）
+test('threadIdOfHit：命中已在缓存里 → 回它所属会话 id，否则 null', () => {
+  const threads = [{ id: 'a1:<m1>', messages: [{ id: '<m1>' }] }, { id: 'a1:<m9>', messages: [{ id: '<m9>' }, { id: '<old@x>' }] }]
+  assert.equal(threadIdOfHit(threads, { messageId: '<old@x>' }), 'a1:<m9>')
+  assert.equal(threadIdOfHit(threads, { messageId: '<nope>' }), null)
+  assert.equal(threadIdOfHit([], { messageId: '<m1>' }), null)
+})
+
+// 回落缓存搜时必须说清「只搜了最近 30 天」——否则用户以为邮箱里真没有这封信
+test('searchNote / folderLabel：来源与文件夹如实说明，不替服务商编造', () => {
+  assert.match(searchNote('imap'), /全部/)
+  assert.match(searchNote('cache'), /30 天/)
+  assert.match(searchNote('mixed'), /30 天/)
+  assert.equal(searchNote(''), '')
+  assert.equal(folderLabel('INBOX'), '收件箱')
+  assert.equal(folderLabel('Sent Messages'), 'Sent Messages', '各服务商叫法不同，原样显示别猜')
+  assert.equal(folderLabel(''), '')
+})
+

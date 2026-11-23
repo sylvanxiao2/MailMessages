@@ -35,6 +35,7 @@ const HINTS = {
   ATTACHMENT_TOO_LARGE: '附件过大，请在邮箱网页端下载',
   ATTACHMENT_FAILED: '附件下载失败，请确认邮箱同步在线后重试',
   SYNC_OFF: '邮件同步未就绪，请稍候或在「我 → 绑定邮箱」重连',
+  MESSAGE_NOT_FOUND: '这封信不在该邮箱已同步的文件夹里，请在邮箱网页端查看',
   NOT_LOOPBACK: '绑定邮箱请在运行本服务的电脑上打开 http://127.0.0.1:8787 完成；局域网里的手机只用来看信与回信',
   AUTH_REQUIRED: '请输入远程访问口令登录（口令在电脑上的「我 → 设置 → 远程访问」里设置）',
   AUTH_NOT_CONFIGURED: '远程访问尚未开放：请先在电脑上的「我 → 设置 → 远程访问」里设置口令',
@@ -47,10 +48,11 @@ const HINTS = {
 // 未归一（无 code）的意外错误只回固定文本：底层 message 可能带绝对路径或库内部信息，不进响应
 // e.hint 优先：同一错误码在不同监听端口下要给出能真正打开的地址
 const fail = (res, e, st = 400) => res.status(st).json({ code: e.code || 'SERVER', message: e.code ? e.message : '服务内部错误，请稍后重试', hint: e.hint || (e.code === 'VALIDATION' ? e.message : HINTS[e.code] || '请稍后重试') })
-const statusFor = e => e.code === 'NOT_FOUND' ? 404 : e.code === 'ATTACHMENT_TOO_LARGE' ? 413
+const statusFor = e => e.code === 'NOT_FOUND' || e.code === 'THREAD_NOT_FOUND' || e.code === 'MESSAGE_NOT_FOUND' ? 404 : e.code === 'ATTACHMENT_TOO_LARGE' ? 413
   : e.code === 'AUTH_REQUIRED' || e.code === 'LOGIN_FAILED' ? 401
   : e.code === 'AUTH_LOCKED' ? 429
   : e.code === 'NOT_LOOPBACK' || e.code === 'AUTH_NOT_CONFIGURED' ? 403 : (!e.code || e.code === 'SERVER') ? 500 : 400
+const intParam = (v, d, min, max) => { const n = Number.parseInt(v, 10); return Number.isFinite(n) ? Math.min(Math.max(n, min), max) : d }
 /** 请求是否到达本机回环地址：IPv4 127/8、IPv6 ::1、以及双栈下的 IPv4-mapped ::ffff:127.x
     地址取不到（undefined）按「非本机」处理——凭据红线宁可拒绝也不放行未知来源 */
 export const isLoopbackAddr = addr => /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ''))
@@ -225,7 +227,53 @@ export function createApp({ engine, wx = createWechat(), isLoopback = req => isL
 
   app.get('/api/threads', wrap(async (req, res) => {
     const rec = accountOr404(req.query.account)
-    res.json(buildThreads(engine.rawOf(rec.id), rec.id, rec.email)) // {threads, contacts}
+    const out = buildThreads(engine.rawOf(rec.id), rec.id, rec.email) // {threads, contacts}
+    // 会话分页：游标用上一页最后一条的线程 id（mapper 已按「最后一封时间」倒序，游标即时间序的稳定切片）。
+    // 不带 limit 时整量返回——老客户端与 e2e 的契约不变，前端从「加载更多」这一版起才带参
+    const limit = intParam(req.query.limit, 0, 0, 200)
+    const before = String(req.query.before || '')
+    let list = out.threads
+    if (before) { const i = list.findIndex(t => t.id === before); list = i < 0 ? [] : list.slice(i + 1) }
+    const hasMore = limit > 0 && list.length > limit
+    const threads = limit > 0 ? list.slice(0, limit) : list
+    res.json({ threads, contacts: out.contacts, hasMore, ...(hasMore ? { nextCursor: threads[threads.length - 1].id } : {}) })
+  }))
+
+  // 服务端搜索：先问服务商（覆盖整个邮箱，含 30 天同步窗口之外的信），服务商答不了才回落缓存。
+  // source 如实回给前端：cache 意味着「只搜了最近 30 天」，不能让人以为邮箱里真没有
+  app.get('/api/search', wrap(async (req, res) => {
+    const q = String(req.query.q || '').trim()
+    if (!q) throw err('VALIDATION', '请输入搜索关键词')
+    const account = String(req.query.account || '')
+    const limit = intParam(req.query.limit, 20, 1, 50)
+    const offset = intParam(req.query.offset, 0, 0, 5000)
+    // 不带 account = 当前范围是「全部邮箱」：逐账号搜再按时间合并
+    const ids = account ? [accountOr404(account).id] : vault.list().map(r => r.id)
+    const parts = (await Promise.all(ids.map(id => engine.searchMessages(id, { q, limit: offset + limit, offset: 0 })))).filter(p => !p.code)
+    if (account && !parts.length) throw err('SYNC_OFF', '该邮箱当前未同步')
+    const merged = parts.flatMap(p => p.hits).sort((a, b) => b.ts - a.ts).slice(offset, offset + limit)
+    const sources = new Set(parts.map(p => p.source))
+    res.json({
+      q, hits: merged,
+      total: parts.reduce((n, p) => n + p.total, 0),
+      hasMore: offset + limit < parts.reduce((n, p) => n + p.total, 0),
+      source: sources.size > 1 ? 'mixed' : [...sources][0] || 'cache',
+    })
+  }))
+
+  // 搜到的信不在本机缓存（窗口外/尚未同步）时按 UID 取回那一封，顺带把整条会话带回可直接打开
+  app.get('/api/messages/open', wrap(async (req, res) => {
+    const rec = accountOr404(req.query.account)
+    const uid = Number(req.query.uid)
+    if (!Number.isInteger(uid) || uid < 1) throw err('VALIDATION', '邮件编号无效')
+    const out = await engine.pullOne(rec.id, { folder: String(req.query.folder || ''), uid })
+    if (out.code) throw err(out.code === 'SYNC_OFF' ? 'SYNC_OFF' : out.code === 'REAUTH_NEEDED' ? 'REAUTH_NEEDED' : 'MESSAGE_NOT_FOUND', out.error || '邮件取回失败')
+    res.json({ thread: out.thread })
+  }))
+
+  app.get('/api/threads/:id', wrap(async (req, res) => {
+    const { th } = threadOr404(req.params.id)
+    res.json({ thread: th }) // 会话不在第一页时，前端按 id 单取（搜索结果与「加载更多」都靠它打开）
   }))
 
   app.get('/api/threads/:id/messages', wrap(async (req, res) => {

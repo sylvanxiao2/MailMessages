@@ -1,6 +1,7 @@
 import net from 'node:net'
-const mail = ({ from = 'Peer <peer@x.com>', to = 'me@x.com', subject = 'Hi', mid = '<m1@x>', extra = [], body = 'hello' }) =>
-  [`From: ${from}`, `To: ${to}`, `Subject: ${subject}`, `Date: Thu, 19 Nov 2026 01:00:00 +0000`, `Message-ID: ${mid}`, ...extra, 'Content-Type: text/plain', '', body, ''].join('\r\n')
+import { parse } from '../mime.mjs'
+export const mail = ({ from = 'Peer <peer@x.com>', to = 'me@x.com', subject = 'Hi', mid = '<m1@x>', extra = [], body = 'hello', date = 'Thu, 19 Nov 2026 01:00:00 +0000' }) =>
+  [`From: ${from}`, `To: ${to}`, `Subject: ${subject}`, `Date: ${date}`, `Message-ID: ${mid}`, ...extra, 'Content-Type: text/plain', '', body, ''].join('\r\n')
 // 附件夹具用可校验的二进制（非 ASCII），base64 往返一旦错位就能被发现
 export const ATTACH_BYTES = Buffer.from(Array.from({ length: 300 }, (_, i) => (i * 37) % 256))
 const attachMail = () => {
@@ -44,6 +45,38 @@ const mimeTree = raw => {
   return { root, parts }
 }
 const q = v => `"${String(v).replace(/["\\]/g, '\\$1')}"`
+// 服务商 SEARCH 的匹配口径：解码后的信头与正文做大小写不敏感子串匹配。
+// 不拿 raw 比：base64/QUOTED-PRINTABLE 的正文在 raw 里根本不存在明文，那样「搜不到」就成了假象
+const fieldsOf = m => {
+  const p = parse(m.raw)
+  const h = p.headers
+  const from = (h.get('from') || '').toLowerCase()
+  const to = [(h.get('to') || ''), (h.get('cc') || '')].join(' ').toLowerCase()
+  const subject = (h.get('subject') || '').toLowerCase()
+  const body = (p.text || '').toLowerCase()
+  return { subject, body, from, to, all: [subject, from, to, body].join('\n') }
+}
+// 只实现 TEXT/SUBJECT/BODY/FROM/TO 这五种字符串条件（全部 AND）。认不出的条件回 BAD：
+// 引擎把 BAD 当「服务商答不了」而回落缓存搜，若这里退化成「忽略该条件」就会搜出错信
+const criteriaOf = cond => {
+  const pairs = []
+  let rest = String(cond || '')
+  for (;;) {
+    rest = rest.replace(/^\s+/, '')
+    if (!rest) return pairs.length ? pairs : null
+    const m = rest.match(/^(TEXT|SUBJECT|BODY|FROM|TO)\s+"((?:[^"\\]|\\.)*)"/i)
+    if (!m) return null
+    const value = m[2].replace(/\\(.)/g, '$1').toLowerCase()
+    if (!value) return null
+    pairs.push({ key: m[1].toUpperCase(), value })
+    rest = rest.slice(m[0].length)
+  }
+}
+const matchedBy = (pairs, m) => pairs.every(({ key, value }) => {
+  const f = fieldsOf(m)
+  const hay = key === 'TEXT' ? f.all : key === 'SUBJECT' ? f.subject : key === 'BODY' ? f.body : key === 'FROM' ? f.from : f.to
+  return hay.includes(value)
+})
 // 字段序按 imapflow parseBodystructure 的读法：type sub params id desc enc size [lines] md5 disposition lang
 const bstruct = n => {
   if (n.children) return `(${n.children.map(bstruct).join(' ')} ${q(n.sub.toUpperCase())})`
@@ -81,8 +114,11 @@ const parseItems = s => {
 }
 // uidBase：同 UIDVALIDITY 下重启时续接编号——真实服务商的 UID 单调递增，客户端按水位增量拉；
 // 复用旧编号会让重启后注入的新邮件落在水位之下，永远拉不到
-export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sent'], uidBase = 0 } = {}) {
-  const all = {
+// mailbox：整体替换默认夹具（自定 UID/日期/信封，用于「同步窗口外的信」这类场景），缺哪个箱就用默认那个
+// searchUnsupported：SEARCH 一律回 BAD，用来验服务商不支持搜索时引擎回落缓存搜
+export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sent'], uidBase = 0, mailbox = null, searchUnsupported = false } = {}) {
+  const opts = { searchUnsupported }
+  const defaults = {
     INBOX: [
       { uid: 1 + uidBase, flags: new Set(), raw: mail({}) },
       { uid: 2 + uidBase, flags: new Set(['\\Seen']), raw: mail({ from: 'me@x.com', to: 'peer@x.com', subject: 'Re: Hi', mid: '<m2@x>', extra: ['In-Reply-To: <m1@x>'] }) },
@@ -90,10 +126,12 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
     ],
     Sent: [{ uid: 1 + uidBase, flags: new Set(['\\Seen']), raw: mail({ from: 'me@x.com', to: 'peer@x.com', subject: 'Re: Hi', mid: '<s1@x>' }) }],
   }
+  const all = mailbox ? { INBOX: mailbox.INBOX || defaults.INBOX, Sent: mailbox.Sent || defaults.Sent } : defaults
   // folders 选项：仅暴露列出的 mailbox；非 INBOX 的名字视为「已发送」的别名（真实服务商各异：Sent / Sent Messages / 已发送）
   const sentName = folders.find(f => f !== 'INBOX')
   const boxes = { ...(folders.includes('INBOX') ? { INBOX: all.INBOX } : {}) }
   if (sentName) boxes[sentName] = all.Sent
+  const uidNext = list => Math.max(0, ...list.map(x => x.uid)) + 1 // 空箱时 Math.max() 是 -Infinity
   let uidValidity = 1, failAuth = false, idleTag = 'idle'
   const sent = [], storeLog = [], idleSockets = new Set(), sockets = new Set()
   const track = sock => { sockets.add(sock); sock.on('error', () => {}); sock.on('close', () => sockets.delete(sock)) }
@@ -131,7 +169,7 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
           box = boxes[name]
           sock.selected = name // 真实服务商仅对选中 mailbox 的连接推送 EXISTS
           send(`* ${box.length} EXISTS`); send('* 0 RECENT')
-          send(`* OK [UIDVALIDITY ${uidValidity}]`); send(`* OK [UIDNEXT ${Math.max(...box.map(x => x.uid)) + 1}]`)
+          send(`* OK [UIDVALIDITY ${uidValidity}]`); send(`* OK [UIDNEXT ${uidNext(box)}]`)
           send(`${tag} OK [READ-WRITE]`)
         }
         else if (cmd === 'FETCH') {
@@ -194,6 +232,17 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
             }
           }
           send(`${tag} OK`)
+        }
+        else if (cmd === 'SEARCH') {
+          if (!box) { send(`${tag} NO no mailbox selected`); continue }
+          if (opts.searchUnsupported) { send(`${tag} BAD SEARCH unsupported`); continue }
+          const pairs = criteriaOf(args.replace(/^\s*CHARSET\s+\S+\s+/i, ' '))
+          if (!pairs) { send(`${tag} BAD unsupported search criteria`); continue }
+          const hits = box.filter(mm => matchedBy(pairs, mm))
+          // UID SEARCH 回 UID（引擎按 UID 回取细节），裸 SEARCH 回序号
+          const ids = hits.map(mm => (uidPrefix ? mm.uid : box.indexOf(mm) + 1))
+          if (ids.length) send(`* SEARCH ${ids.join(' ')}`)
+          send(`${tag} OK SEARCH completed`)
         }
         else if (cmd === 'IDLE') { idleTag = tag; idleSockets.add(sock); send('+ idling') }
         else if (cmd === 'LOGOUT') { sock.selected = null; send('* BYE'); send(`${tag} OK`); sock.end() }
