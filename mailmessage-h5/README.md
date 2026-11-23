@@ -45,7 +45,9 @@ MAILMSG_MOCK=1 node index.mjs
 - **附件按需下载**：会话里点开附件条目，本机服务才按 `UID + 文件夹 + IMAP 段号` 向邮箱取那一段字节（≤10MiB，`MAILMSG_MAX_ATT_BYTES` 可调，超限回 413 并提示去网页端下载）；图片就地预览，其余保存到下载目录。附件正文不进缓存、不落盘，响应带 `Content-Disposition: attachment` + `nosniff`，绝不在应用内渲染邮件附件。
 - **发附件（live）**：写信页「添加附件」直接选本地文件，随本次发送以 base64 走 `/api/send`（不上传到别处、也不落盘）。默认单封与合计各 ≤10MiB、单次 ≤10 个（`MAILMSG_MAX_SEND_BYTES` 可抬单封/合计，超限当场中文提示并指路网页端），服务端先校验字节再凭 SMTP 发信，收信方拿到的是标准 MIME 附件（文件名含中文走 RFC 5987）。附件内容只活在内存，**刷新页面即失效**：恢复草稿时会挑掉失效附件并提示重新添加，宁可整封不发也不会静默少带附件。
 - **回复 / 回复全部**：回复对象按「被回的那一封信」的信头算——别人的信回给他，自己发出的群发副本回给那封信的主收件人；打开「回复全部」才扩到发件人+原收件人，原抄送仍走 Cc（输入框上方 title 直接列出收件人）。自己永远不在收件人里，抄送不会被塞进 To。
-- 端到端自检（需先 `npm run build`）：`node test/e2e-live.mjs`（自起 mock+服务+headless Chrome，退出码 0=全过，十四项，含真实选文件发附件与回复全部的收件人断言）。
+- **搜索整个邮箱（live）**：邮件页的搜索框先问服务商（IMAP `UID SEARCH TEXT`），覆盖**整个邮箱**、含最近 30 天同步窗口之外的历史邮件；服务商答不了才回落本机缓存，并在结果上方如实写「仅搜了最近 30 天已同步的邮件」——不会把「没搜那么远」显示成「邮箱里没有」。搜到的信若不在本机缓存，点开那一刻才按 UID 取回那一封（顺带带回整条会话，可直接继续回信）；已在缓存里的直接开，不跑第二趟网络。会话名与没发出去的草稿仍由本地那段负责（服务端搜的是邮件，不是人名）。
+- **会话分页**：会话列表一次取 20 条，底部「加载更多会话」按游标取更老的一页，按线程 id 去重接在后面；来新信触发的增量刷新不会把已翻出的历史抹掉，翻页也不当新到件弹横幅。
+- 端到端自检（需先 `npm run build`）：`node test/e2e-live.mjs`（自起 mock+服务+headless Chrome，退出码 0=全过，十六项，含真实选文件发附件、回复全部的收件人断言、窗口外搜索命中取回与会话分页）。
 - 手机真机步骤与逐项清单见 **`docs/real-provider-checklists.md`** 的「iPhone 真机验证」一节。
 
 ## 三方接入（广告 / 游戏 / 小程序，可选）
@@ -105,6 +107,10 @@ MAILMSG_WX_APPID=wx… MAILMSG_WX_APPSECRET=… node index.mjs
 src/
   store.js            种子数据 + 全部业务动作 + useSyncExternalStore + hash boot
   api.js              live 模式对本机服务的 fetch/SSE 封装（错误归一 + 门禁码复核）
+  live-adapter.js     live 数据 → 本地状态的合并纯函数（hydrate / 草稿与自发线程接回 / 分页合并 / 命中去重 / 来源与文件夹文案）
+  live-adapter.test.mjs 上述合并口径单测（node --test）
+  reply.js            回复收件人纯函数（按被回那封信的信头展开 To/Cc，自己永不进收件人）
+  reply.test.mjs      回复收件人单测（node --test）
   gate.js             远程访问状态 → 界面决定的纯函数（open/locked/unconfigured/offline）+ 门禁错误码判定
   gate.test.mjs       门禁状态机纯函数单测（node --test）
   notify.js           到件通知决策纯函数（按账号基线差分 / 同会话聚合 / 权限四态 / 在看与免打扰不弹）
@@ -120,11 +126,11 @@ src/
 preview/              15 张无头 Chrome 截图（login、main-paper/night/candy、chat、chat-night、
                       compose、contacts、discover、discover-night、me、settings-candy、games-night、desktop 1280x900、edge-notfound）
 dist/                 已构建产物（离线可用）
-server/               live 模式本机服务（Node ≥22）：index/api/sync/mapper/mime/providers/vault/auth/wechat + test/（mock IMAP/SMTP + 单测集成）
+server/               live 模式本机服务（Node ≥22）：index/api/sync/mapper/mime/search/providers/vault/auth/wechat + test/（mock IMAP/SMTP + 单测集成）
 test/e2e-live.mjs     live 端到端自检（headless Chrome CDP，自起 mock+服务）
 test/e2e-adapters.mjs 三方接入端到端自检（假联盟素材站 + headless Chrome）
 DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态/走查验收/live 模式）
-verification.json     浏览器实测记录（46 项检查：demo 31 + live C32–C37 + 三方接入 C38 + 合并前审阅 C39 + 附件/嵌套正文/真机通道 C40–C44 + 远程访问门禁 C45 + 到件通知 C46，含产物 sha256 与局限说明）
+verification.json     浏览器实测记录（48 项检查：demo 31 + live C32–C37 + 三方接入 C38 + 合并前审阅 C39 + 附件/嵌套正文/真机通道 C40–C44 + 远程访问门禁 C45 + 到件通知 C46 + 发附件与回复全部 C47 + 服务端搜索与会话分页 C48，含产物 sha256 与局限说明）
 ```
 
 ## 实现说明
@@ -163,4 +169,5 @@ verification.json     浏览器实测记录（46 项检查：demo 31 + live C32�
 - 发附件 + 回复全部（C47）：附件走 `/api/send` JSON 内联 base64（不引 multipart 依赖、不上传别处、不落盘），字节只活在内存的 `uiFiles`，草稿只存 `{fid,name,size}`——`localStorage` 因此永不含附件内容（浏览器实测：落盘含文件名、不含 base64）；刷新后 fid 失效，恢复草稿当场挑掉气泡并提示「附件不随草稿保留」，发送前发现字节已丢则**整封不发**（绝不静默少带附件）。服务端 `prepareOutboundAttachments` 先校验数量/文件名/大小再凭 SMTP 发信（默认单封与合计各 10MiB、10 个，`MAILMSG_MAX_SEND_BYTES` 可抬），超限回结构化 413 + 中文 hint；`express.json` 上限抬到 25mb 只为让 handler 的提示赢过 body-parser 的裸 413。
   回复对象由纯函数 `src/reply.js` 决定，输入是**被回复那一封信的信头**而非会话成员表：单回取主收件人，回复全部才把发件人+原收件人进 To、原抄送保持 Cc；自己永不进收件人、跨 To/Cc 去重、信头缺失才退回成员表。该轮实测撞出真缺陷：客户端把自发信统一记成 `from:'me'`，认不出是自己就会把字面量 `me` 当地址上行，服务商回 `EENVELOPE No recipients defined`——现按自发约定处理并在出门前用 `isEmail` 兜底。
   顺带修掉老缺陷：草稿只挂在「服务端还没有这条线程」的本地线程上，`keepUnechoedSent` 只认「消息全部由我方发出」→ 写一半的草稿被一次增量刷新抹掉；改名 `keepLocalOnly` 后草稿线程一并接回，`liveRefresh` 也先把它喂进 hydrate（否则重载即丢）。四层测试 src 25 / server 78 / 根 `npm test` 汇总 114 / e2e-live 14（G7/G7b/G8 三条新增，两次负向对照各钉住一处：摘掉附件透传 → 实收无 multipart；摘掉 `me` 约定 → 第二封回信发不出去）/ e2e-adapters 15 全绿，demo 31 项检查零变化。
+- 服务端搜索与会话分页（C48）：搜索先问服务商（`UID SEARCH [CHARSET UTF-8] TEXT "…"`，INBOX 与已发送各一趟，覆盖 30 天/200 封同步窗口之外的历史），命中只 FETCH 信头、已在缓存的才补正文与附件；imapflow 把 SEARCH 失败折成 `false` 而不抛错，因此 `false` 一律当「搜不了」并回落本机缓存，来源三态 `imap/cache/mixed` 如实上屏（回落时明说「仅搜了最近 30 天」，绝不显示成「邮箱里没有」）。窗口外那封点开才走 `/api/messages/open` 按 UID 取回整封并带回整条会话（只允许本引擎同步过的文件夹，任意 mailbox 探测 404）；已同步的命中直接开本地会话。`/api/threads` 加 `limit/before`（不带 limit 整量返回，老契约逐字不变），前端「加载更多」按线程 id 去重接在后面、增量刷新不抹已翻出的历史、翻页绝不弹到件横幅。mock 因此补了真的 SEARCH 协议（对解码后的信头与正文比对，未知条件回 BAD 而非忽略条件）与 `mailbox`/`searchUnsupported` 两个测试开关。四层测试 src 38（含三方接入层 9）/ server 86 / 根 `npm test` 汇总 127 / e2e-live 16（G9 窗口外命中取回 + G10 分页补齐，两次负向对照：强制回落缓存 → 窗口外的信搜不到；整表替换且翻页走到件差分 → 翻页后只剩 10 条并弹 10 条横幅）/ e2e-adapters 15 全绿，demo 31 项检查零变化。真机侧各服务商对中文 SEARCH 的支持度未验（见 `docs/real-provider-checklists.md` C48 一节）。
 - 设计验收 qa 轮（C28–C31）：9 维度 5 项 deviations 全修复复验——11 个 `--grad-*` 入口渐变令牌×3 主题（paper 逐字不变、36 对比度配对零失败）、night todo 图标 on-primary、写信发送 disabled 态、字阶/白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；check 13 findings 复核 13/13 解决。
