@@ -47,9 +47,11 @@ async function cleanup() {
 }
 
 // ---------- CDP ----------
+// 超时消息带上表达式：waitFor 每 300ms 轮询一次，只报 method 名等于没报——卡住的那条断言才是线索
 const send = (method, params = {}) => new Promise((res, rej) => {
   const id = ++msgId; pending.set(id, { res, rej }); ws.send(JSON.stringify({ id, method, params }))
-  setTimeout(() => { if (pending.has(id)) { pending.delete(id); rej(new Error(`CDP ${method} 超时`)) } }, 30000)
+  const what = String(params.expression || params.url || '').replace(/\s+/g, ' ').slice(0, 90)
+  setTimeout(() => { if (pending.has(id)) { pending.delete(id); rej(new Error(`CDP ${method} 超时${what ? ' — ' + what : ''}`)) } }, 30000)
 })
 const evalJs = async expression => {
   const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
@@ -200,7 +202,9 @@ try {
 
   // ---------- G5：服务恢复 → 退避重连 → 续拉新邮件 ----------
   mock = await startMock({ imapPort: ports.imap, smtpPort: ports.smtp, uidBase: prevMaxUid }) // 同端口重启（fixtures 复位，UID 续接不复用）
-  await waitFor(`(async () => { const a = await (await fetch('/api/accounts')).json(); return a[0] && a[0].status === 'ready' })()`, 20000, '重连恢复 ready')
+  // 页内探测给 fetch 2s 上限：机器忙时挂住的请求会把这条 20s 预算变成一次 30s 的 CDP 超时，
+  // 报错只剩「超时」二字；让每次都尽快返回，预算才真的管得住，断言（status==='ready'）分毫未放
+  await waitFor(`(async () => { try { const a = await (await fetch('/api/accounts', { signal: AbortSignal.timeout(2000) })).json(); return a[0] && a[0].status === 'ready' } catch { return false } })()`, 20000, '重连恢复 ready')
   await goto('#/?entered=1&tab=chats')
   await sleep(800)
   mock.inject('From: Pusher <pusher@x.com>\r\nTo: me@x.com\r\nSubject: E2E 推送\r\nMessage-ID: <e2epush@x>\r\nDate: Fri, 20 Nov 2026 09:00:00 +0000\r\n\r\npushed via idle\r\n')

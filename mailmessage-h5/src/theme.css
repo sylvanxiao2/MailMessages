@@ -237,6 +237,17 @@ input, textarea, select { font-family: inherit; color: var(--ink); }
 .login .lbtn.ghost { background: rgba(255,255,255,.14); color: var(--hero-ink); backdrop-filter: blur(6px); }
 .login .lfoot { position: absolute; bottom: 26px; font-size: 11px; color: var(--hero-ink-2); }
 
+/* ---------- 远程访问门禁（登录屏复用 .login 底色） ---------- */
+.login .gate { width: 100%; max-width: 300px; }
+.login .gate .gate-title { font-size: 22px; letter-spacing: 3px; margin: 14px 0 10px; }
+.login .gate-desc { font-size: 13px; color: var(--hero-ink-2); line-height: 1.9; margin-bottom: 18px; }
+.login .gate-desc b { color: var(--hero-ink); }
+.login .gate-field { background: rgba(255,255,255,.16); border-radius: 12px; padding: 2px 12px; margin-bottom: 10px; text-align: left; --placeholder-color: rgba(255,255,255,.6); --color: var(--hero-ink); }
+.login .gate-err { color: #FFD9D9; font-size: 12.5px; line-height: 1.7; margin-bottom: 8px; }
+.login .gate-err .hint { display: block; color: var(--hero-ink-2); }
+.login .gate-foot { margin-top: 20px; font-size: 11px; line-height: 1.8; color: var(--hero-ink-2); }
+.gate-desc.pad { padding: 16px; color: var(--ink-2); }
+
 /* ---------- 主界面头部 / 邮箱范围下拉 ---------- */
 .main-head { flex: none; background: var(--surface); backdrop-filter: var(--glass); padding: 8px 14px 10px; box-shadow: var(--shadow-card); position: relative; z-index: 20; }
 .main-head .row { display: flex; align-items: center; justify-content: space-between; height: 40px; }

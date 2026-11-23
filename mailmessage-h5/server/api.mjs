@@ -2,6 +2,7 @@ import express from 'express'
 import { randomBytes } from 'node:crypto'
 import { ImapFlow } from 'imapflow'
 import nodemailer from 'nodemailer'
+import * as auth from './auth.mjs'
 import * as vault from './vault.mjs'
 import { PRESETS, assertKind, pkce, buildAuthUrl, exchangeCode, refreshToken } from './providers.mjs'
 import { buildThreads } from './mapper.mjs'
@@ -11,6 +12,18 @@ import { createWechat } from './wechat.mjs'
 // 改 PORT 后 OAuth 回调将失效（spec §2.1；入口 index.mjs 同步提示）
 const REDIRECT_URI = 'http://127.0.0.1:8787/api/oauth/callback'
 const STATE_TTL = 10 * 60e3 // state 内存存 10min TTL
+const COOKIE = 'mailmsg_session'
+const COOKIE_MAX_AGE = 30 * 86400 // 与 auth SESSION_TTL 同量级：口令一改，服务端即吊销全部会话，故可放长
+// HttpOnly：页面脚本读不走；SameSite=Lax：跨站 POST 带不出 cookie（本站不做 CSRF token，靠这两条 + CORS 白名单）
+const cookieHeader = (value, maxAge) => `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
+const cookieOf = req => {
+  const out = {}
+  for (const kv of String(req.headers.cookie || '').split(/;\s*/).filter(Boolean)) {
+    const i = kv.indexOf('=')
+    if (i > 0) out[kv.slice(0, i).trim()] = decodeURIComponent(kv.slice(i + 1))
+  }
+  return out[COOKIE] || ''
+}
 
 const HINTS = {
   AUTH_FAILED: '请确认已开通 IMAP/SMTP 并使用授权码（非登录密码）；Gmail 需应用专用密码或 OAuth',
@@ -22,12 +35,21 @@ const HINTS = {
   ATTACHMENT_FAILED: '附件下载失败，请确认邮箱同步在线后重试',
   SYNC_OFF: '邮件同步未就绪，请稍候或在「我 → 绑定邮箱」重连',
   NOT_LOOPBACK: '绑定邮箱请在运行本服务的电脑上打开 http://127.0.0.1:8787 完成；局域网里的手机只用来看信与回信',
+  AUTH_REQUIRED: '请输入远程访问口令登录（口令在电脑上的「我 → 设置 → 远程访问」里设置）',
+  AUTH_NOT_CONFIGURED: '远程访问尚未开放：请先在电脑上的「我 → 设置 → 远程访问」里设置口令',
+  AUTH_LOCKED: '口令尝试过多，请一分钟后再试',
+  // 注意与服务商侧的 AUTH_FAILED（授权码不对，400）区分：LOGIN_FAILED 是「本站门禁没过」，
+  // 两者混用会让 401 抢掉既有 IMAP 鉴权失败的 400 契约
+  LOGIN_FAILED: '口令不正确',
 }
 // brief Step 3 错误归一 helper；VALIDATION 的 hint 按 message（brief HINTS 表：VALIDATION→按 message）
 // 未归一（无 code）的意外错误只回固定文本：底层 message 可能带绝对路径或库内部信息，不进响应
-const fail = (res, e, st = 400) => res.status(st).json({ code: e.code || 'SERVER', message: e.code ? e.message : '服务内部错误，请稍后重试', hint: e.code === 'VALIDATION' ? e.message : HINTS[e.code] || '请稍后重试' })
+// e.hint 优先：同一错误码在不同监听端口下要给出能真正打开的地址
+const fail = (res, e, st = 400) => res.status(st).json({ code: e.code || 'SERVER', message: e.code ? e.message : '服务内部错误，请稍后重试', hint: e.hint || (e.code === 'VALIDATION' ? e.message : HINTS[e.code] || '请稍后重试') })
 const statusFor = e => e.code === 'NOT_FOUND' ? 404 : e.code === 'ATTACHMENT_TOO_LARGE' ? 413
-  : e.code === 'NOT_LOOPBACK' ? 403 : (!e.code || e.code === 'SERVER') ? 500 : 400
+  : e.code === 'AUTH_REQUIRED' || e.code === 'LOGIN_FAILED' ? 401
+  : e.code === 'AUTH_LOCKED' ? 429
+  : e.code === 'NOT_LOOPBACK' || e.code === 'AUTH_NOT_CONFIGURED' ? 403 : (!e.code || e.code === 'SERVER') ? 500 : 400
 /** 请求是否到达本机回环地址：IPv4 127/8、IPv6 ::1、以及双栈下的 IPv4-mapped ::ffff:127.x
     地址取不到（undefined）按「非本机」处理——凭据红线宁可拒绝也不放行未知来源 */
 export const isLoopbackAddr = addr => /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ''))
@@ -66,8 +88,70 @@ export function createApp({ engine, wx = createWechat(), isLoopback = req => isL
   app.use(express.json())
   // 凭据红线：绑定类接口只认从 loopback 进来的请求。放开局域网监听（MAILMSG_BIND）是为了让手机
   // 看信/回信，授权码与 OAuth 发起仍不得经局域网明文 HTTP 上本机；拒绝在试连与落库之前
+  // 提示里的端口取实际监听端口：改过 PORT 的人还按 8787 打开会连到别的程序（本机确实撞过端口）
   const requireLoopback = (req, res, next) => isLoopback(req) ? next()
-    : fail(res, err('NOT_LOOPBACK', '绑定邮箱只能在运行本服务的电脑上发起'), 403)
+    : fail(res, Object.assign(err('NOT_LOOPBACK', '绑定邮箱只能在运行本服务的电脑上发起'),
+      { hint: `绑定邮箱请在运行本服务的电脑上打开 http://127.0.0.1:${req.socket.localPort || 8787} 完成；局域网里的手机只用来看信与回信` }), 403)
+
+  // 远程访问门禁：本机 loopback 免登录（那本来就是「坐在这台电脑前」），其余来源必须先登录。
+  // 未设口令 = 远程通道关闭（fail closed）：MAILMSG_BIND 只让网络可达，不等于把邮件内容交出去。
+  // health / status / login 三个入口在门禁之外——前端要先能问到「要不要登录、能不能登录」。
+  // 只管 /api：静态外壳（index.html 与构建产物）里没有任何凭据，拦掉它等于让远程设备连口令输入框都打不开。
+  const openDoors = new Set(['/api/health', '/api/auth/status', '/api/auth/login'])
+  app.use((req, res, next) => {
+    if (!req.path.startsWith('/api/')) return next()
+    if (isLoopback(req)) return next()
+    if (openDoors.has(req.path)) return next()
+    if (auth.verify(cookieOf(req))) return next()
+    const e = auth.isConfigured() ? err('AUTH_REQUIRED', '请先登录远程访问口令')
+      : err('AUTH_NOT_CONFIGURED', '远程访问未开放：尚未设置访问口令')
+    return fail(res, e, statusFor(e))
+  })
+
+  // 登录状态：给前端决定「直接进 / 出登录页 / 提示先在电脑上设口令」；只回布尔与计数，不回任何口令或 token 痕迹
+  app.get('/api/auth/status', (req, res) => res.json({
+    local: isLoopback(req),
+    configured: auth.isConfigured(),
+    signedIn: Boolean(auth.verify(cookieOf(req))),
+    sessions: isLoopback(req) ? auth.sessions().length : 0,
+  }))
+
+  app.post('/api/auth/login', wrap(async (req, res) => {
+    if (!auth.isConfigured()) throw err('AUTH_NOT_CONFIGURED', '远程访问未开放：尚未设置访问口令')
+    if (!auth.allowAttempt()) throw err('AUTH_LOCKED', '口令尝试过多')
+    const { password } = req.body || {}
+    if (typeof password !== 'string' || !password) throw err('VALIDATION', '缺少 password')
+    if (!auth.verifyPassword(password)) { // 比对本身是 scrypt（几十毫秒），爆破只能拖慢这台机器
+      if (auth.lockedOut()) throw err('AUTH_LOCKED', '口令尝试过多')
+      throw err('LOGIN_FAILED', '口令不正确')
+    }
+    const s = auth.issue()
+    res.setHeader('Set-Cookie', cookieHeader(encodeURIComponent(s.token), COOKIE_MAX_AGE))
+    res.json({ ok: true, expiresAt: s.expiresAt })
+  }))
+
+  // 登出走门禁：只有已登录的会话能吊销自己（未登录时它本来就是 401，不额外开口子）
+  app.post('/api/auth/logout', wrap(async (req, res) => {
+    const sid = auth.verify(cookieOf(req))
+    if (sid) { try { auth.revoke(sid) } catch { /* 并发登出：已不在表里就是达到目的 */ } }
+    res.setHeader('Set-Cookie', cookieHeader('', 0))
+    res.json({ ok: true })
+  }))
+
+  // 口令与会话管理只认本机：远程设备能读信，不能改门禁本身（改口令会踢掉全部会话，这类动作必须坐在这台电脑前做）
+  app.post('/api/auth/password', requireLoopback, wrap(async (req, res) => {
+    auth.setPassword((req.body || {}).password) // 长度不合规由 auth 抛 VALIDATION
+    res.json({ ok: true, configured: true })
+  }))
+  app.delete('/api/auth/password', requireLoopback, wrap(async (req, res) => {
+    auth.clearPassword()
+    res.json({ ok: true, configured: false })
+  }))
+  app.get('/api/auth/sessions', requireLoopback, wrap(async (req, res) => res.json(auth.sessions())))
+  app.delete('/api/auth/sessions/:id', requireLoopback, wrap(async (req, res) => {
+    auth.revoke(req.params.id)
+    res.json({ ok: true })
+  }))
 
   // mock 标志仅供绑定页决定是否展示 Mock 预设；不暴露任何凭据信息
   app.get('/api/health', (req, res) => res.json({ ok: true, mode: 'live', version: '0.1.0', mock: process.env.MAILMSG_MOCK === '1' }))

@@ -257,7 +257,7 @@ export function BindLive() {
         {kind === 'oauth2'
           ? <button className="mm-btn primary block" disabled={busy} onClick={oauth}>{busy && <span className="mm-spinner" />}去授权</button>
           : <button className="mm-btn primary block" disabled={busy} onClick={submit}>{busy && <span className="mm-spinner" />}{busy ? '验证并绑定…' : '绑定'}</button>}
-        <div className="list-foot" style={{ textAlign: 'left' }}>凭据只经本页提交到本机服务（127.0.0.1:8787）加密保管；页面与接口永不回显凭据。绑定前会先试连 IMAP 验证。</div>
+        <div className="list-foot" style={{ textAlign: 'left' }}>凭据只经本页提交到运行本服务的电脑（http://127.0.0.1:{'' + (location.port || 8787)}）加密保管；页面与接口永不回显凭据。绑定前会先试连 IMAP 验证。</div>
       </div>
     </>
   )
@@ -312,6 +312,14 @@ export function Settings() {
         <Card style={{ marginTop: 0 }}>
           <Cell title="邮件签名" sub={state.me.signature} onClick={() => S.push('signature')} />
         </Card>
+        {S.mode() === 'live' && (
+          <>
+            <div className="sec-label">远程访问</div>
+            <Card style={{ marginTop: 0 }}>
+              <Cell title="访问口令与已登录设备" sub="手机等设备读取本机邮箱前先验口令 · 仅本机可改" onClick={() => S.push('remoteAccess')} />
+            </Card>
+          </>
+        )}
         <div className="sec-label">数据</div>
         <Card style={{ marginTop: 0 }}>
           <Cell title="三方接入" sub="广告 / 游戏 / 小程序数据源" onClick={() => S.push('adapters')} />

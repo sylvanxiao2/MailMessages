@@ -15,6 +15,7 @@ const { createSync } = await import('../sync.mjs')
 const { createApp, isLoopbackAddr } = await import('../api.mjs')
 const { PRESETS } = await import('../providers.mjs')
 const vault = await import('../vault.mjs')
+const auth = await import('../auth.mjs')
 
 // 挂起保护（同 sync.test.mjs）：超时即失败，而不是拖死整个测试进程
 const withTimeout = (p, ms, label) => {
@@ -217,7 +218,8 @@ test('GET /api/attachments 取回附件字节 + 参数校验 + 超限 413', asyn
 })
 
 // 局域网真机验证（MAILMSG_BIND 显式放开监听）后，手机能看信/回信，但凭据仍只准从本机提交：
-// 绑定类接口对非 loopback 请求 403，且拒绝必须发生在试连与落库之前
+// 绑定类接口对非 loopback 请求 403，且拒绝必须发生在试连与落库之前。
+// 加了应用层门禁之后，这里跑的是「手机已登录」的完整形态：过得了读信门禁，依旧过不了绑邮箱那道门（两层独立）。
 test('绑定类接口只认 loopback 请求（局域网可读，不交凭据）', async t => {
   const m = await startMock({})
   PRESETS.mock.imap.port = m.imapPort
@@ -225,13 +227,20 @@ test('绑定类接口只认 loopback 请求（局域网可读，不交凭据）'
   const engine = createSync()
   const srv = createApp({ engine, isLoopback: () => false }).listen(0, '127.0.0.1') // 注入：把请求当远端来的
   const dropAll = (eng, email) => { for (const a of vault.list().filter(x => x.email === email)) { eng.stop(a.id); vault.remove(a.id) } }
-  t.after(async () => { dropAll(engine, 'lan@x.com'); if (srv.listening) { srv.close(); srv.closeAllConnections() } await m.close() })
+  t.after(async () => { dropAll(engine, 'lan@x.com'); if (srv.listening) { srv.close(); srv.closeAllConnections() } await m.close(); auth.clearPassword() })
   await new Promise(r => srv.once('listening', r))
   const base = `http://127.0.0.1:${srv.address().port}`
-  const J = (p, o) => fetch(base + p, { headers: { 'Content-Type': 'application/json' }, ...o }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  const J = (p, o = {}) => fetch(base + p, { headers: { 'Content-Type': 'application/json', ...(o.cookie ? { Cookie: o.cookie } : {}) }, ...o }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  auth.clearPassword()
+  auth.setPassword('lan-guard#2026')
+  // 未登录连读信都到不了：门禁在业务之前（401 而不是 403 NOT_LOOPBACK，两层各说各的话）
+  assert.equal((await J('/api/threads?account=any')).status, 401)
+  const login = await fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'lan-guard#2026' }) })
+  const cookie = String(login.headers.get('set-cookie')).split(';')[0]
+  assert.match(cookie, /^mailmsg_session=/, '须先拿到已登录会话，才谈得上第二道门')
   for (const [p, body] of [['/api/accounts', { provider: 'mock', email: 'lan@x.com', kind: 'authcode', secret: 'any' }],
     ['/api/oauth/start', { provider: 'gmail', clientId: 'cid', email: 'me@gmail.com' }]]) {
-    const r = await J(p, { method: 'POST', body: JSON.stringify(body) })
+    const r = await J(p, { method: 'POST', body: JSON.stringify(body), cookie })
     assert.equal(r.status, 403, `${p} 非本机请求须拒绝`)
     assert.equal(r.body.code, 'NOT_LOOPBACK')
     assert.match(r.body.hint, /127\.0\.0\.1/, `hint 要给出路：${r.body.hint}`)

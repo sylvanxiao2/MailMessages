@@ -153,10 +153,14 @@ check 轮 13 findings 复核维持全解决（13/13）。预览：games-night �
   - 发送中 → 发送钮 disabled + spinner（`ui.sending`）。
   - 无账号 → `EmptyBox` CTA 引导绑定。
 - **安全红线**（设计层约束，非运行时才可改）：服务默认只绑 loopback（`MAILMSG_BIND` 可显式放局域网给手机做真机验证，但绑定类接口仍只认本机请求，非 loopback 来源 403）；CORS 仅 `localhost/127.0.0.1`；日志 secret/token 一律 `[redacted]`；`server/data/` 不入包；前端永不渲染邮件 HTML（仅 text/plain 或 html-to-text 结果）；首拉近 30 天、每文件夹 200 封。
+- **远程访问门禁（C45，与上面的凭据红线是两层）**：放开监听只让端口可达，读信资格由应用层口令决定。服务端 `auth.mjs` 管口令（scrypt `N=2¹⁵,r=8,p=1`，只落 salt+散列；口令 8–128 位；连错 5 次锁 60 秒）与会话（表里只存 sha256(token)，30 天到期，上界 20 条淘汰最旧；改/撤口令即吊销全部）；坏 `auth.json` 按「未配置」处理，远程一律拒。
+  门禁中间件只前缀匹配 `/api/`，`health/status/login` 三入口在外——静态外壳必须放行，否则远程浏览器连口令页都拿不到（实测撞过，已用负向对照钉住）。Cookie `HttpOnly; SameSite=Lax; Path=/`，同源才带（CORS 从不 `Allow-Credentials`，因此不设 CSRF token：跨源根本读不到 cookie）。
+  口令、会话的增删改查只认 loopback——远程设备能读信回信，不能改门禁本身。错误码 `AUTH_REQUIRED`(401)/`AUTH_NOT_CONFIGURED`(403)/`AUTH_LOCKED`(429)/`LOGIN_FAILED`(401) 与服务商侧 `AUTH_FAILED`(400) 分家，不抢既有契约。
+  前端把「状态 → 界面」抽成纯函数 `src/gate.js`（本机/已登录→进；远程未设口令→通道关闭页；远程未登录→口令页；**问不到状态按离线处理，绝不因探测失败凭空锁人**，那是同步横幅的活）；`req()` 撞上门禁码即复核一次，复核确认被拦才拆 SSE（否则网络抖动会把 1s×2 退避打回重连风暴）；SSE 读不到状态码，断流时也走同一条复核路。demo 模式永不探测（`ui.gate` 恒 open），31 项演示检查零变化。
 - **同步语义**（视图层的可见后果）：每 account/folder 的 `UIDVALIDITY + lastUid` 水位落 `server/data/state.json`（gitignore）；连接/重连首拉按窗口全量重建（30 天、每文件夹 200 封），水位只用于 IDLE 增量且增量走 UID FETCH；UIDVALIDITY 变更即清该文件夹缓存重拉。「已发送」文件夹名各服务商不同（163 已发送 / QQ Sent Messages / Gmail `[Gmail]/Sent Mail`），按 SPECIAL-USE + 候选名逐个 SELECT 探测；它只是副本来源，缺失或拉取失败不得把收信连接打成离线。
 - **已发送回显契约**：真实服务商把发出的信落进「已发送」，但本机服务只在建立连接时全量拉一次该文件夹。若不做处理，发信给新地址后的会话在服务端始终无回显，而下一次增量刷新以服务端线程列表为准 → 整条新会话被抹掉、重载也找不回。三处合力：发信成功后 `engine.syncSent` 补拉该文件夹（拉完把选中态交回 INBOX 再 IDLE，否则收不到 EXISTS 推送）；前端新建会话直接用服务端 id 规则 `account:根Message-ID`，回显到达即合并成同一线程；`liveFetchThreads` 用 `keepUnechoedSent` 接回「本地已有、服务端未返回、消息全部由我方发出」的线程，消息再按 Message-ID 去重（补拉的副本可能先到）。
 - **附件按需下载**：附件字节不进邮件缓存、不落盘、不进 `state.json`。同步时顺带取服务商的 `BODYSTRUCTURE`，附件清单（IMAP `part` 段号 + 名称/MIME/体积）随消息一起下发；点开才按 `UID + folder + section` 只取那一段字节（imapflow 负责解 base64/QP，并在累计超过 `MAILMSG_MAX_ATT_BYTES`（默认 10MiB）时停止拉取），取完把选中态交回 INBOX 再 IDLE。段号只认 `BODYSTRUCTURE`：自研 MIME 扁平解析推不出可靠的 section 编号，对不上就是取错字节。正文提取同样已改递归（C43）：带附件的邮件多是 `mixed → alternative + 附件`，只数顶层边界会把正文整段跳过（视图上表现为正文空白而附件照常）。响应固定 `Content-Disposition: attachment` + `X-Content-Type-Options: nosniff`（邮件附件可能是 HTML/脚本，绝不就地渲染）+ `Cache-Control: no-store`，中文名走 RFC 5987 `filename*`；视图侧图片就地预览、其余触发下载。超限/取不到都归一成带 hint 的错误（「请在邮箱网页端下载」），不回显服务商原文。demo 模式附件仍是静态展示（无 `part`，不可点）。
-- **验收**：verification C32–C37 + C39 + C40–C44（服务端 61 例单测、mock 全链路 API、浏览器 e2e 九条 GWT + demo 回归、edge 截图、合并前审阅与安全红线复核、附件按需下载服务端/接口/浏览器三层、嵌套 multipart 正文修复、iPhone 真机通道、真连接 C37 partial：163 绑定/收信/回复发出实测通过，IDLE·已读·Sent 副本·附件真机待回报，QQ/Gmail/Outlook 未验）。真服务商逐项手动验证见 `docs/real-provider-checklists.md`。
+- **验收**：verification C32–C37 + C39 + C40–C45（服务端 69 例单测、mock 全链路 API、浏览器 e2e 九条 GWT + demo 回归、edge 截图、合并前审阅与安全红线复核、附件按需下载服务端/接口/浏览器三层、嵌套 multipart 正文修复、iPhone 真机通道、远程访问门禁（服务端口令/会话 + `/api/` 前缀与静态外壳放行 + 前端状态机三层）、真连接 C37 partial：163 绑定/收信/回复发出实测通过，IDLE·已读·Sent 副本·附件真机待回报，QQ/Gmail/Outlook 未验）。真服务商逐项手动验证见 `docs/real-provider-checklists.md`。
 
 ## 12. 三方接入抽象层（2026-11-21）
 

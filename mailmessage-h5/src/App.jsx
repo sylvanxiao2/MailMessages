@@ -11,6 +11,8 @@ import ChatInfo from './views/ChatInfo.jsx'
 import { ContactDetail, Strangers, Groups, Tags } from './views/ContactsViews.jsx'
 import { Rss, Feed, Article, Ads, Games, Memory, Reaction, GameFrame, Minis, Todo, Fx, Weather, Adapters } from './views/DiscoverViews.jsx'
 import { Profile, EditProfile, Accounts, AddAccount, BindLive, Settings, Signature, About } from './views/MeViews.jsx'
+import { GateLogin, RemoteAccess } from './views/Remote.jsx'
+import { isGated } from './gate.js'
 
 const VIEWS = {
   login: Login, main: Main, chat: Chat, compose: Compose, picker: Picker, chatInfo: ChatInfo,
@@ -18,7 +20,7 @@ const VIEWS = {
   rss: Rss, feed: Feed, article: Article, ads: Ads, games: Games, memory: Memory, reaction: Reaction, game: GameFrame,
   minis: Minis, todo: Todo, fx: Fx, weather: Weather, adapters: Adapters,
   profile: Profile, editProfile: EditProfile, accounts: Accounts, addAccount: AddAccount, bindLive: BindLive,
-  settings: Settings, signature: Signature, about: About,
+  settings: Settings, signature: Signature, about: About, remoteAccess: RemoteAccess,
 }
 
 function StatusBar() {
@@ -57,12 +59,23 @@ function SideCaption() {
   )
 }
 
+function AppShell({ v, View, dir }) {
+  return (
+    <div key={S.ui.stack.length + ':' + v.name + ':' + (v.params.id || v.params.tab || '')}
+      className={'view ' + (dir === 'push' ? 'view-push' : dir === 'pop' ? 'view-pop' : '')}>
+      <View params={v.params} />
+    </div>
+  )
+}
+
 export default function App() {
   S.useStore()
   const state = S.getState()
   const v = S.topView()
   const View = VIEWS[v.name] || Login
   const dir = S.ui.navDir
+  // 远程门禁整屏接管：口令没输对之前，业务视图一个都不渲染（连挂载带来的请求都不发）
+  const gated = S.mode() === 'live' && isGated(S.ui.gate)
   return (
     <>
       <div className="ambient" />
@@ -71,10 +84,7 @@ export default function App() {
         <div className="phone" style={{ '--msg-font': (13.5 + state.settings.font * 1.5) + 'px' }}>
           <StatusBar />
           <div className="app-root" ref={el => { S.ui.overlayRoot = el }}>
-            <div key={S.ui.stack.length + ':' + v.name + ':' + (v.params.id || v.params.tab || '')}
-              className={'view ' + (dir === 'push' ? 'view-push' : dir === 'pop' ? 'view-pop' : '')}>
-              <View params={v.params} />
-            </div>
+            {gated ? <GateLogin /> : <AppShell v={v} View={View} dir={dir} />}
             <ToastHost />
           </div>
         </div>

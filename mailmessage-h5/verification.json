@@ -2,7 +2,7 @@
   "skill": "verification",
   "project": "MailMessage 邮信 · v2 H5 重设计 + QA/edge/check 轮 + live 真实邮件闭环 + 三方接入抽象层 + 附件按需下载",
   "artifact": "mailmessage-h5/（React 18.3.1 + antd-mobile 5.43 + Vite 7，dist 离线托管）",
-  "checked_at": "2026-11-23T03:05:00+08:00",
+  "checked_at": "2026-11-23T18:05:00+08:00",
   "baseline": "prototype/index.html（v1 单文件原型，冻结不改）；设计契约 mailmessage-h5/DESIGN.md",
   "environment": {
     "server": "python -m http.server 4173 --directory dist（本地静态托管）",
@@ -15,9 +15,9 @@
     "deep_link": "#/?entered=1&tab=<chats|contacts|discover|me>&theme=<paper|night|candy>&view=<chat|compose|settings|games|…>&id=&fid=&aid=&scope="
   },
   "build_sha256": {
-    "dist/index.html": "ca521158b844ad01d24f1d1df029a32b55ae56ebfa5f28554505791c920e6a8e",
-    "dist/assets/index-DWep83o3.js": "f4b3bd9c3425248963b9c6a62117d14244ed083278e22c52c9a1a8668d4ecc8a",
-    "dist/assets/index-B2RYHX-L.css": "be59bfdef7471c90c4cb44f5a7776f30088d056a202816f8a0b289eee6a18fd4"
+    "dist/index.html": "1c17cd2e13082f42f7a27c9d996451e2d7b82e9c0f2d77b28200b92f7a6c8549",
+    "dist/assets/index-BLJi0dSg.js": "b92ff3436c2400a03c85dc986342cd55f20c3cb587585ce274ba9efdf8d40c49",
+    "dist/assets/index-DTEi8Ws4.css": "b08d8310b19c7f25c56d4d05d49b9ca0efe319837489c610342f9c7eb5681337"
   },
   "checks": [
     {
@@ -327,6 +327,13 @@
       "method": "先写会失败的用例（把 isLoopback 注成恒 false 模拟局域网请求），再实现守卫；纯函数 isLoopbackAddr 逐地址验口径；跑满 server 单测 + e2e-live + e2e-adapters 确认默认路径零变化",
       "result": "pass",
       "evidence": "问题：服务只绑 127.0.0.1，iPhone Safari 无法访问另一台机器的回环地址（iOS 也没有免费的安装包路子，H5 用「添加到主屏幕」即可），真机项（IDLE 实时性、触摸手势、附件落盘目录）没法验。改法：`index.mjs` 的监听地址改读 `MAILMSG_BIND`，默认仍是 127.0.0.1（红线不动），显式设 0.0.0.0 才放局域网，并在启动日志打印识别到的局域网 IPv4 + 两行警示（明文 HTTP 风险、验完去掉变量重启）。凭据红线用守卫兜住：`POST /api/accounts` 与 `POST /api/oauth/start` 先过 requireLoopback，非本机来源 403 `NOT_LOOPBACK` + hint 指路回电脑绑定，拒绝发生在试连与落库之前（用例断言 vault 无该邮箱）；`isLoopbackAddr` 口径含 IPv4 127/8、::1、双栈 ::ffff:127.x，取不到地址按非本机拒绝。手机因此可正常收信/回信/看正文/点附件（这些接口不带凭据），带凭据的动作只能在电脑上做。前端零改动：`src/api.js` 的 BASE 是相对路径，手机从本机服务托管的 dist 打开即同源，不触发 CORS。回归：守卫用例在去掉中间件后实测失败（4 pass / 1 fail）、加回后通过；server 61 例（npm test 汇总 62）、根 npm test 76、e2e-live 9/9、e2e-adapters 15/15；默认 127.0.0.1 与既有绑定全链路测试行为不变。"
+    },
+    {
+      "id": "C45",
+      "name": "远程访问门禁：应用层口令 + 30 天会话，非本机来源的 /api 先过口令（口令与会话管理自身只认本机）",
+      "method": "先写会失败的用例再实现：auth.mjs 单元（未设口令拒绝 / scrypt 只落散列 / 会话签发-验证-伪造-过期 / 改撤口令吊销全部 / 连错 5 次锁定 / 会话表上界）→ api 集成（登录→可读、绑邮箱仍 403、登出即吊销、本机列/踢会话）→ 静态外壳负向对照（去掉前缀豁免后 GET / 由 200 变 403，实测先红后绿）→ 前端纯函数 gate.js（状态→界面四态、门禁码与服务商码分家）→ 真浏览器 + 真局域网 socket 全流程。跑满四层测试确认默认路径零变化。",
+      "result": "pass",
+      "evidence": "问题：MAILMSG_BIND 放开的是端口，端口一旦可达，同网段任何设备都能直接读到邮箱内容——凭据红线（绑定只认本机）挡不住「读信」。改法：读信资格改由应用层门禁给。server/auth.mjs：口令 scrypt N=2**15,r=8,p=1,maxmem 64MiB（Node 默认 32MiB 会被 128·N·r 顶穿），只落 salt+散列、口令 8–128 位、连错 5 次锁 60 秒；会话表只存 sha256(token)，30 天到期、上界 20 条淘汰最旧、改/撤口令立即全吊销；坏 auth.json 按「未配置」处理（fail closed）。api.mjs 门禁中间件只前缀匹配 /api/，health/auth.status/auth.login 三入口在外，非本机无会话即 401 AUTH_REQUIRED、未设口令 403 AUTH_NOT_CONFIGURED；口令与会话的增删改查一律 requireLoopback。Cookie HttpOnly; SameSite=Lax; Path=/（CORS 从不 Allow-Credentials，跨源读不到 cookie，故不设 CSRF token）。前端 src/gate.js 把状态翻译成界面决定（本机/已登录→进；未设口令→通道关闭页；未登录→口令页；问不到状态按离线处理，绝不因探测失败凭空锁人）；api.js 撞上门禁码即复核一次，复核确认被拦才拆 SSE（网络抖动不得把 1s×2 退避打成重连风暴），SSE 读不到状态码故断流也走同一条复核路；我 → 设置 → 远程访问（本机改/撤口令、看会话、逐个退出；远程只读 + 退出登录）。错误码 AUTH_REQUIRED/AUTH_NOT_CONFIGURED/AUTH_LOCKED/LOGIN_FAILED 与服务商侧 AUTH_FAILED(400) 严格分开，不改既有契约。附带修掉两处实测撞出的缺陷：①门禁原先跑在 express.static 之前，远程浏览器连口令页都拿不到（GET / 返回 401 JSON）——负向对照钉住「静态外壳必须放行」；②提示里写死 8787，本机实测另一程序占了 127.0.0.1:8787 会把人指到别的 App，改按 req.socket.localPort / location.port 生成。回归：去掉前缀豁免后静态外壳用例实测失败（403!==200）、去掉中间件后 2 条用例失败，加回即绿；server 69 例、src 15 例、根 npm test 87/87（四层汇总）、e2e-live 9/9（demo G6 仍 10 会话）、e2e-adapters 15/15；真浏览器实测：未设口令 403 → 设口令 → 错误口令被拒且提示不回显 → 解锁后读信/回信正常 → 本机改口令后远程下一次动作弹回登录页 → 远程点绑定仍 403 且凭据零回显。该轮另修 e2e-live 一处测试侧缺陷：CDP 超时消息不带表达式、页内探测 fetch 挂起时 20s 预算变成 30s 超时（机器忙时误报），现超时带上卡在哪个表达式、G5 就绪探测的 fetch 加 2s 上限，断言未放宽。"
     }
   ],
   "screenshots_sha256": {
@@ -366,13 +373,17 @@
     "mock 服务重启会重置 fixtures：真实服务商在同一 UIDVALIDITY 下不复用 UID，故 startMock 新增 `uidBase` 续接编号（e2e-live G4→G5 重启前用 `mock.maxUid('INBOX')` 取值）。若不续接，重启后注入的新邮件会合法地落在水位之下而拉不到——这是客户端按水位增量的正确行为，不是缺陷；G3 的收件人回归因此可以安全地向 INBOX 注入邮件",
     "嵌套 multipart（mixed → alternative + 附件）曾取不到正文（扁平扫描只数顶层边界）——已在本轮改为递归收集并修复（C43）：正文按「首个 text/plain 胜出」优先纯文本，三层 mixed→related→alternative 走查同样覆盖；残留口径：BODYSTRUCTURE 的 size 是编码后 octets（含 base64 分段换行），与解码后体积差百分之几，视图显示的体积按服务商口径",
     "附件按需下载为代码/测试级完成：mock 全链路（300 字节非 ASCII 二进制经 base64 分片往返逐字节比对、413/404/参数校验、浏览器真实点击落盘）全绿，但 QQ/163/Gmail/Outlook 真机的 `BODYSTRUCTURE` 应答差异未验证；10MiB 上限属内存态下载护栏，非「大附件支持」",
-    "局域网真机通道（C44）是 opt-in：`MAILMSG_BIND=0.0.0.0` 后邮件正文/附件经家庭 Wi-Fi 明文 HTTP 传输，且 Windows 防火墙需放行 8787；绑定与 OAuth 发起仍被服务端拒为 403（凭据不经局域网），因此 Gmail/Outlook 的 OAuth 绑定无法在手机上完成。真机侧本轮仅完成代码与测试，iPhone Safari 的实测（IDLE 实时性、加主屏幕后的表现、附件落「文件」App）待用户回报"
+    "局域网真机通道（C44）是 opt-in：`MAILMSG_BIND=0.0.0.0` 后邮件正文/附件经家庭 Wi-Fi 明文 HTTP 传输，且 Windows 防火墙需放行 8787；绑定与 OAuth 发起仍被服务端拒为 403（凭据不经局域网），因此 Gmail/Outlook 的 OAuth 绑定无法在手机上完成。真机侧本轮仅完成代码与测试，iPhone Safari 的实测（IDLE 实时性、加主屏幕后的表现、附件落「文件」App）待用户回报",
+    "远程门禁只挡「别的设备能不能读到内容」，挡不住同网段设备看到你在收发邮件（流量元数据、Host 头）——放开 MAILMSG_BIND 期间邮件正文与附件仍是局域网明文 HTTP。口令是当前唯一的远程防线，长期远程应走 Tailscale 一类隧道把明文 HTTP 包进加密通道，而不是把端口摊在网络上",
+    "门禁下的 iPhone 真机尚未复测（C44 那轮真机项本身也还没跑完）：Safari「添加到主屏幕」+ 口令页 + 30 天 cookie 在 iOS 隐私策略下的实际存活时长待用户真机回报",
+    "已被吊销的会话不会即时打断正在推流的 SSE：EventSource 读不到 HTTP 状态码，页面要等下一次请求或本次流断开才复核回登录页（复核仅在确认被拦时拆连接，避免网络抖动打断退避重连）",
+    "C45 的浏览器与 socket 实测在电脑本机 + 局域网 IPv4 上完成（含真机模拟远程来源）；未做跨 NAT 的公网路径验证——公网访问按红线仍属未授权场景"
   ],
   "package": {
     "file": "mailmessage-h5.zip（项目根目录）",
-    "entries": 65,
+    "entries": 72,
     "integrity": "zipfile.testzip() = None；不含 node_modules / server/data / .shot-tmp；zip 内 sha256 仅写入回复与项目记忆（不在包内自指哈希）",
     "contents": "src/ dist/ preview/ server/ test/e2e-live.mjs test/e2e-adapters.mjs index.html package.json package-lock.json vite.config.js README.md DESIGN.md verification.json"
   },
-  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决；live 轮 C32–C37：服务端 42 单测全绿、mock 全链路 API、浏览器 e2e 六条 GWT+demo 回归 7/7 稳定、edge 截图清单、真连接 not_run 待凭据。三方接入层 C38：抽象层 9 单测 + 微信签名 6 单测 + 浏览器端到端 15/15，未接联盟时 demo 三页 DOM/文案/内联样式逐字不变且零远端请求（共 38 项检查）。合并前审阅 C39：安全红线九项复核全 PASS，修复 live 发信后新会话被增量抹掉、意外错误回显底层文本、mock 不留已发送副本、SSE 建连空窗丢推送不自愈四项，四层测试 src 12 / server 52 / e2e-live 7（G3 加强）/ e2e-adapters 15 全绿（共 39 项检查；C37 真机 163 已 partial：绑定/收信/回复发送实测通过，IDLE·已读·Sent 副本待回报，QQ/Gmail/Outlook 未验）。附件按需下载 C40–C42：mock 先补真附件夹具（应答 BODYSTRUCTURE 段号与 BODY[n]<offset.len> 分片，300 字节非 ASCII 二进制经 base64 往返逐字节复核），服务端 attachmentOf 按 UID+section 只取那一段并交回 INBOX 再 IDLE，`GET /api/attachments` 归一 404/413/SYNC_OFF/REAUTH_NEEDED 且响应恒 attachment+nosniff+no-store，浏览器端图片就地预览、其余落下载目录，demo 模式附件仍是静态展示（代码/测试级完成，真机附件待回报）；同轮 e2e 加固（收件人填好后插一次真增量刷新）暴露并修复「hydrate 按地址归一联系人 id 把本地新建的随机 id 改写 → draft.to 悬空 → 收件人退化成随机串发给 SMTP」，该加固在回退修复后实测失败、修复后通过。四层测试 src 12 / server 61 例（npm test 汇总 62，含 mock-mail-server.mjs 文件级容器）/ e2e-live 9 / e2e-adapters 15 全绿（共 44 项检查；C37 仍 partial：IDLE·已读·Sent 副本·附件真机待回报，QQ/Gmail/Outlook 未连过）。C43 修复嵌套 multipart 正文丢失：mime.mjs 的扁平边界扫描改递归收集（mixed → alternative + 附件 这类真实结构此前正文取空、视图空白而附件照常），引擎层经 mock 验 imapflow 嵌套段号 1.1/1.2 + 2 与按段取回字节逐字节相等；两条新用例在回退修复后实测失败，非空断言。C44 开 iPhone 真机通道：MAILMSG_BIND 默认仍 127.0.0.1，显式放开局域网时绑定类接口以 requireLoopback 拒 403（凭据只在电脑上提交），isLoopbackAddr 口径与守卫用例（注入恒 false 模拟远端；去掉中间件实测失败）入 server 单测"
+  "summary": "31 项检查全 pass（QA 轮 C13–C16 + edge 轮 C17–C21 + check 轮 C22–C27 + qa 验收轮 C28–C31）：qa 验收轮 9 维度核查 5 项 deviations（0 blocker/2 major/3 minor）全部修复复验——11 个 --grad-* 入口渐变令牌×3 主题（paper 逐字不变、night/candy 主题系重配，36 对比度配对 fails=[]）、night todo 图标改 on-primary（6.34–8.85）、写信发送 disabled 态（空草稿 0.4 不可点）、字阶表与装饰色白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；games-night 重拍 + discover-night 新增；check 轮 13 findings 维持全解决；live 轮 C32–C37：服务端 42 单测全绿、mock 全链路 API、浏览器 e2e 六条 GWT+demo 回归 7/7 稳定、edge 截图清单、真连接 not_run 待凭据。三方接入层 C38：抽象层 9 单测 + 微信签名 6 单测 + 浏览器端到端 15/15，未接联盟时 demo 三页 DOM/文案/内联样式逐字不变且零远端请求（共 38 项检查）。合并前审阅 C39：安全红线九项复核全 PASS，修复 live 发信后新会话被增量抹掉、意外错误回显底层文本、mock 不留已发送副本、SSE 建连空窗丢推送不自愈四项，四层测试 src 12 / server 52 / e2e-live 7（G3 加强）/ e2e-adapters 15 全绿（共 39 项检查；C37 真机 163 已 partial：绑定/收信/回复发送实测通过，IDLE·已读·Sent 副本待回报，QQ/Gmail/Outlook 未验）。附件按需下载 C40–C42：mock 先补真附件夹具（应答 BODYSTRUCTURE 段号与 BODY[n]<offset.len> 分片，300 字节非 ASCII 二进制经 base64 往返逐字节复核），服务端 attachmentOf 按 UID+section 只取那一段并交回 INBOX 再 IDLE，`GET /api/attachments` 归一 404/413/SYNC_OFF/REAUTH_NEEDED 且响应恒 attachment+nosniff+no-store，浏览器端图片就地预览、其余落下载目录，demo 模式附件仍是静态展示（代码/测试级完成，真机附件待回报）；同轮 e2e 加固（收件人填好后插一次真增量刷新）暴露并修复「hydrate 按地址归一联系人 id 把本地新建的随机 id 改写 → draft.to 悬空 → 收件人退化成随机串发给 SMTP」，该加固在回退修复后实测失败、修复后通过。四层测试 src 12 / server 61 例（npm test 汇总 62，含 mock-mail-server.mjs 文件级容器）/ e2e-live 9 / e2e-adapters 15 全绿（共 44 项检查；C37 仍 partial：IDLE·已读·Sent 副本·附件真机待回报，QQ/Gmail/Outlook 未连过）。C43 修复嵌套 multipart 正文丢失：mime.mjs 的扁平边界扫描改递归收集（mixed → alternative + 附件 这类真实结构此前正文取空、视图空白而附件照常），引擎层经 mock 验 imapflow 嵌套段号 1.1/1.2 + 2 与按段取回字节逐字节相等；两条新用例在回退修复后实测失败，非空断言。C44 开 iPhone 真机通道：MAILMSG_BIND 默认仍 127.0.0.1，显式放开局域网时绑定类接口以 requireLoopback 拒 403（凭据只在电脑上提交），isLoopbackAddr 口径与守卫用例（注入恒 false 模拟远端；去掉中间件实测失败）入 server 单测。远程访问门禁 C45（块①应用层登录+会话）：非本机来源的所有 /api/* 先过口令（scrypt 散列 + 30 天 sha256 会话 cookie，连错 5 次锁 60 秒、改/撤口令即全吊销、未设口令 fail closed 403），口令与会话管理自身只认 loopback；门禁中间件只前缀匹配 /api/（静态外壳必须放行，否则远程连口令页都打不开——实测撞出并用负向对照钉住）；前端 src/gate.js 把状态翻译成界面四态（问不到状态按离线处理，绝不因探测失败凭空锁人），撞上门禁码复核一次才拆 SSE；新增码 AUTH_REQUIRED/AUTH_NOT_CONFIGURED/AUTH_LOCKED/LOGIN_FAILED 与服务商侧 AUTH_FAILED 分家。四层测试 src 15 / server 69 / 根 npm test 汇总 87 / e2e-live 9 / e2e-adapters 15 全绿，demo 31 项检查零变化（共 45 项检查）"
 }

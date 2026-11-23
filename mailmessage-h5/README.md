@@ -36,7 +36,9 @@ MAILMSG_MOCK=1 node index.mjs
 
 - **凭据红线**：授权码/密码/OAuth Client ID 只在绑定页提交到本机服务并加密保管，接口/页面/日志永不回显；`server/data/` 不入包。
 - **服务默认只绑 `127.0.0.1`**，CORS 仅放行 localhost/127.0.0.1；前端永不渲染邮件 HTML（仅纯文本）。
-- **手机真机验证（可选，仅可信局域网）**：`MAILMSG_BIND=0.0.0.0 node index.mjs` 后，启动日志会打印本机局域网 IPv4，iPhone 与电脑连同一个 Wi-Fi，Safari 打开 `http://<该地址>:8787`（Windows 首次需放行防火墙 8787），再「共享 → 添加到主屏幕」就是全屏 App 式体验。这是 H5，**不需要也不能做 `.ipa` 安装包**。**凭据红线不因放开监听而让步**：绑定与 OAuth 发起只认从本机来的请求，手机上点绑定会得到 403 与提示「请在电脑上打开 127.0.0.1 完成绑定」——所以流程是「电脑绑好 → 手机看信/回信/点附件/等 IDLE 推送」，验完去掉 `MAILMSG_BIND` 重启回 loopback。Gmail/Outlook 的 OAuth 回调地址必须逐字是 `http://127.0.0.1:8787/...`，换设备就对不上，因此 OAuth 类只能在电脑上绑。
+- **手机真机验证（可选，仅可信局域网）**：先在电脑上放开监听 `MAILMSG_BIND=0.0.0.0 node index.mjs`，启动日志会打印本机局域网 IPv4；**再在电脑上（本机标签页）我 → 设置 → 远程访问 → 设置口令**，否则手机打开只会看到「远程访问未开放」。iPhone 与电脑连同一个 Wi-Fi，Safari 打开 `http://<该地址>:8787`（Windows 首次需放行防火墙 8787），输口令解锁后「共享 → 添加到主屏幕」就是全屏 App 式体验。这是 H5，**不需要也不能做 `.ipa` 安装包**。**凭据红线不因放开监听而让步**：绑定与 OAuth 发起只认从本机来的请求，手机上点绑定会得到 403 与提示「请在电脑上打开 127.0.0.1 完成绑定」——所以流程是「电脑绑好 → 手机看信/回信/点附件/等 IDLE 推送」，验完去掉 `MAILMSG_BIND` 重启回 loopback。Gmail/Outlook 的 OAuth 回调地址必须逐字是 `http://127.0.0.1:8787/...`，换设备就对不上，因此 OAuth 类只能在电脑上绑。
+- **远程访问门禁（应用层第二道）**：非本机来源访问 `/api/*` 必须先过口令（scrypt 校验 + 30 天会话 cookie，HttpOnly/SameSite=Lax）；口令错误连续 5 次锁一分钟，口令与会话表存在服务数据目录 `auth.json`（只存散列，不存明文，也不存原始 token）。
+  改口令或清除口令立即吊销全部会话；已登录设备可在本机「远程访问」页逐个退出。**未设口令时远程一律 403**，本机 `127.0.0.1` 免登录。
 - **首拉近 30 天、每文件夹（INBOX+Sent）最多 200 封**；IDLE 实时推送、断线指数退避重连、已读双向同步、UIDVALIDITY 变更全量重建。
 - 真实服务商（QQ/网易/Gmail/Outlook）逐项手动验证见 **`docs/real-provider-checklists.md`**。其中**网易 163（授权码）已真机实测**：绑定转「已同步」、近 30 天会话与中文主题正常、回复已发出；
   该轮暴露的「已发送文件夹名不是 Sent → 引擎永久离线 → 回复发不出去」已修复（该文件文末有实测记录）。IDLE 实时性、已读同步、Sent 副本尚待逐项回报，QQ/Gmail/Outlook 未连过。
@@ -85,7 +87,7 @@ MAILMSG_WX_APPID=wx… MAILMSG_WX_APPSECRET=… node index.mjs
   游戏（邮票翻翻乐 8 对、眼疾手快；最佳成绩**按邮箱范围**记录）、小程序（邮件待办按邮箱增删改+撤销；汇率换算/今日天气全邮箱通用）。
   三类内容均可切换为第三方 provider（广告联盟 / H5 游戏平台 / 微信小程序），默认本地内置，见「三方接入」。
 - **我**：资料（邮信号/昵称/签名/头像色+图案）、绑定邮箱（统计/查看=切范围跳邮件/设主/解绑确认+撤销并转移孤儿会话/绑定新邮箱）、
-  设置（通知/声音开关整行可点、三主题切换、聊天字号 5 档、签名、导出 JSON 下载、退出登录清存储）、关于。
+  设置（通知/声音开关整行可点、三主题切换、聊天字号 5 档、签名、导出 JSON 下载、退出登录清存储；live 模式另有「数据模式」与「访问口令与已登录设备」）、关于。
 - **全局**：toast + 每动作独立撤销、视图 push/pop 200ms 滑入淡出（尊重 `prefers-reduced-motion`）、
   原型说明段落折叠为一行提示 + 「?」弹窗；桌面 ≥1060px 居中手机框 + 左侧品牌说明。
 
@@ -100,22 +102,25 @@ MAILMSG_WX_APPID=wx… MAILMSG_WX_APPSECRET=… node index.mjs
 ```
 src/
   store.js            种子数据 + 全部业务动作 + useSyncExternalStore + hash boot
+  api.js              live 模式对本机服务的 fetch/SSE 封装（错误归一 + 门禁码复核）
+  gate.js             远程访问状态 → 界面决定的纯函数（open/locked/unconfigured/offline）+ 门禁错误码判定
+  gate.test.mjs       门禁状态机纯函数单测（node --test）
   adapters.js         三方接入抽象层：广告/游戏/小程序 provider 契约 + 素材映射 + 微信开放标签判定
   adapters.test.mjs   抽象层纯函数单测（node --test）
   icons.jsx           全部功能图标为内联 SVG（emoji 仅作内容：记忆卡面/头像图案）
   ui.jsx              Avatar/Cell/Empty/PageNav/Dialog/ActionSheet/ToastHost 等共享件
   theme.css           三主题 tokens + antd-mobile 变量覆写 + 全部布局样式
-  App.jsx             视图栈路由 + 手机框 + 状态栏 + 桌面侧栏
+  App.jsx             视图栈路由 + 手机框 + 状态栏 + 桌面侧栏（被门禁挡住时改渲染口令页）
   views/              Login / Main / Chat / Compose / Picker / ChatInfo /
-                      ContactsViews / DiscoverViews / MeViews
+                      ContactsViews / DiscoverViews / MeViews / Remote（登录页 + 口令与会话管理）
 preview/              15 张无头 Chrome 截图（login、main-paper/night/candy、chat、chat-night、
                       compose、contacts、discover、discover-night、me、settings-candy、games-night、desktop 1280x900、edge-notfound）
 dist/                 已构建产物（离线可用）
-server/               live 模式本机服务（Node ≥22）：index/api/sync/mapper/mime/providers/vault/wechat + test/（mock IMAP/SMTP + 单测集成）
+server/               live 模式本机服务（Node ≥22）：index/api/sync/mapper/mime/providers/vault/auth/wechat + test/（mock IMAP/SMTP + 单测集成）
 test/e2e-live.mjs     live 端到端自检（headless Chrome CDP，自起 mock+服务）
 test/e2e-adapters.mjs 三方接入端到端自检（假联盟素材站 + headless Chrome）
 DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态/走查验收/live 模式）
-verification.json     浏览器实测记录（44 项检查：demo 31 + live C32–C37 + 三方接入 C38 + 合并前审阅 C39 + 附件/嵌套正文/真机通道 C40–C44，含产物 sha256 与局限说明）
+verification.json     浏览器实测记录（45 项检查：demo 31 + live C32–C37 + 三方接入 C38 + 合并前审阅 C39 + 附件/嵌套正文/真机通道 C40–C44 + 远程访问门禁 C45，含产物 sha256 与局限说明）
 ```
 
 ## 实现说明
@@ -141,4 +146,9 @@ verification.json     浏览器实测记录（44 项检查：demo 31 + live C32�
 - iPhone 真机通道（C44）：监听地址改读 `MAILMSG_BIND`（默认仍 `127.0.0.1`，红线不动），显式放开时启动日志打印局域网地址并两行警示；
   `POST /api/accounts` 与 `/api/oauth/start` 先过 `requireLoopback`，非本机来源 403 `NOT_LOOPBACK` + hint 指路回电脑，**拒绝发生在试连与落库之前**；
   `isLoopbackAddr` 认 IPv4 127/8、`::1`、双栈 `::ffff:127.x`，取不到地址按非本机拒绝。前端零改动（API 走相对路径，手机从本机服务托管的 dist 打开即同源）。
+- 远程访问口令与会话（C45）：`MAILMSG_BIND` 放开的是端口，读信资格改由应用层门禁给。`server/auth.mjs` 管口令（scrypt N=2¹⁵/r=8，只落 salt+散列）与会话（存 sha256(token)，30 天，表上界 20，改/撤口令即全吊销，连错 5 次锁 60 秒）；
+  `api.mjs` 的门禁中间件只挂在 `/api/` 之前（静态外壳放行——否则手机连口令页都打不开，这缺陷是浏览器实测撞出来的），`health/status/login` 三个入口在外，其余非本机请求无会话即 401/403；
+  口令与会话管理自身只认 loopback。新增码 `AUTH_REQUIRED/AUTH_NOT_CONFIGURED/AUTH_LOCKED/LOGIN_FAILED` 与服务商侧 `AUTH_FAILED`（400）严格分开，不改既有契约。
+  前端 `src/gate.js` 是把状态翻译成界面决定的纯函数（服务问不到就当离线、绝不凭空锁人），登录屏、`我 → 设置 → 远程访问`（本机改口令/看会话/逐个退出，远程只读 + 退出登录）；
+  会话被吊销后页面下一次请求或断流即回登录页（复核只在确认被拦时拆连接，避免网络抖动打断退避重连）。提示里的端口按实际监听端口生成：本机实测另一程序占了 `127.0.0.1:8787`，写死 8787 会把人指到别的 App。
 - 设计验收 qa 轮（C28–C31）：9 维度 5 项 deviations 全修复复验——11 个 `--grad-*` 入口渐变令牌×3 主题（paper 逐字不变、36 对比度配对零失败）、night todo 图标 on-primary、写信发送 disabled 态、字阶/白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；check 13 findings 复核 13/13 解决。

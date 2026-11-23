@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import { req, events, getMode, fetchAttachment } from './api.js'
+import { req, events, getMode, fetchAttachment, onGate } from './api.js'
+import { GATE, gateStateOf, isGated } from './gate.js'
 import { hydrate, keepUnechoedSent } from './live-adapter.js'
 import {
   localAds, remoteAds, localGames, remoteGames, localMinis, remoteMinis,
@@ -210,6 +211,7 @@ export const ui = {
   search: '',
   overlayRoot: null,
   sync: null, // live 同步状态：syncing/ready/offline/reauth（demo 不使用）
+  gate: 'open', // live 远程门禁：open/locked/unconfigured/offline（demo 恒 open，不探测）
   sending: false, // live 发送中（Compose/Chat 按钮 disabled + spinner）
   remote: { ads: [], games: [], minis: [], loading: null, error: { ads: '', games: '', minis: '' } }, // 三方素材（不持久化，避免陈旧投放）
   wx: { done: false, ready: false, pending: false, reason: '' }, // 微信 JS-SDK 开放标签就绪态
@@ -699,6 +701,12 @@ export const openAttachment = (msg, att) => fetchAttachment({
   account: msg.account || (liveAcct() || {}).id, folder: msg.folder, uid: msg.uid, part: att.part,
 })
 async function bootLive() {
+  // 门禁先问一句：非本机来源在拿到会话之前，连 SSE 都不该去敲（服务端回 403，白重试一轮）
+  const g = await gateProbe()
+  if (isGated(g)) return
+  startLive()
+}
+function startLive() {
   ui.sync = 'syncing'; emit()
   const pull = async () => { const a = liveAcct(); if (!a) return; try { await liveFetchThreads(a.id); emit() } catch (e) { /* 下次事件/重连再拉 */ } }
   // 先订阅 SSE 再首拉：服务未启动时也能经 sync-status 事件自动恢复
@@ -709,9 +717,44 @@ async function bootLive() {
     onOpen: pull,
     onStatus: s => { if (s && s.account) liveStatus[s.account] = s.status; liveSyncUi(); emit() },
     onReauth: s => { if (s && s.account) liveStatus[s.account] = 'reauth'; liveSyncUi(); emit() },
+    onGateError: gateRecheck,
   })
-  try { await liveRefresh() } catch (e) { ui.sync = 'offline'; emit() }
+  liveRefresh().catch(() => { ui.sync = 'offline'; emit() })
 }
+
+/* ---------- 远程访问门禁（仅 live；demo 恒 open，见 gate.js） ---------- */
+/** 问一次 /auth/status 并落定 ui.gate。服务没起来时按 open 处理：那是离线问题，不能伪装成「未授权」把登录页糊上去 */
+export async function gateProbe() {
+  let g = GATE.OPEN
+  try { const s = await req('/auth/status'); g = gateStateOf(s) } catch (e) { /* NETWORK / 老版本服务无此接口：不拦 */ }
+  ui.gate = g; emit()
+  return g
+}
+/** 登录：成功即接管 SSE 与首拉；失败把归一错误原样交回视图（口令错 / 锁定期 hint 不同，视图要说不同的话） */
+export async function gateUnlock(password) {
+  try { await req('/auth/login', { method: 'POST', body: { password } }) } catch (e) { return e }
+  ui.gate = GATE.OPEN
+  if (!liveEventsClose) startLive()
+  else await liveRefresh().catch(() => { ui.sync = 'offline' })
+  return null
+}
+/** 退出本机登录：吊销会话后重新问状态——电脑本机免登录，所以本机上按这一下不会把自己关在门外 */
+export async function gateSignOut() {
+  await req('/auth/logout', { method: 'POST' }).catch(() => { /* 会话本来就没了：结果一致 */ })
+  stopLive()
+  const g = await gateProbe()
+  if (!isGated(g)) startLive()
+  return g
+}
+/** 会话没了 / 电脑上撤了口令 / 进了锁定窗口：先问清楚再动手。
+    问出「被拦」才拆掉 SSE（否则网络抖动会把退避重连打回 1s 重来，等于自己制造重连风暴） */
+async function gateRecheck() {
+  if (getMode() !== 'live' || isGated(ui.gate)) return
+  const g = await gateProbe()
+  if (isGated(g)) { stopLive(); toast('远程访问会话已结束，请重新登录') }
+}
+// 请求层撞上门禁码（401/403）即复核一次；SSE 断流读不到状态码，也走同一条路分辨
+onGate(gateRecheck)
 async function liveSendMail() {
   const sendAcct = composeAcct()
   if (!sendAcct) { toast('请先绑定邮箱账号'); return false }
@@ -875,7 +918,7 @@ export async function wxSetup() {
 
 /* ================= 启动：主题 + URL hash 深链（用于预览截图） ================= */
 document.documentElement.dataset.theme = state.settings.theme
-const VIEW_NAMES = ['chat', 'compose', 'picker', 'chatInfo', 'contactDetail', 'newFriends', 'groups', 'tags', 'rss', 'feed', 'article', 'ads', 'games', 'memory', 'reaction', 'game', 'minis', 'todo', 'fx', 'weather', 'adapters', 'profile', 'editProfile', 'accounts', 'addAccount', 'bindLive', 'settings', 'signature', 'about']
+const VIEW_NAMES = ['chat', 'compose', 'picker', 'chatInfo', 'contactDetail', 'newFriends', 'groups', 'tags', 'rss', 'feed', 'article', 'ads', 'games', 'memory', 'reaction', 'game', 'minis', 'todo', 'fx', 'weather', 'adapters', 'profile', 'editProfile', 'accounts', 'addAccount', 'bindLive', 'settings', 'signature', 'about', 'remoteAccess']
 const TAB_NAMES = ['chats', 'contacts', 'discover', 'me']
 ;(function bootFromHash() {
   try {
