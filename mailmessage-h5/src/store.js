@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react'
 import { req, events, getMode, fetchAttachment, onGate } from './api.js'
 import { GATE, gateStateOf, isGated } from './gate.js'
 import { PERM, createInboundTracker, permState, planOf, shouldAlert } from './notify.js'
-import { hydrate, keepUnechoedSent } from './live-adapter.js'
+import { hydrate, keepLocalOnly } from './live-adapter.js'
+import { replyRecipients } from './reply.js'
 import {
   localAds, remoteAds, localGames, remoteGames, localMinis, remoteMinis,
   mapRemoteAd, mapRemoteGame, mapRemoteMini, parseGameScore, isWeChat, weappUsable,
@@ -28,6 +29,12 @@ export function fmtList(ts) {
 }
 export function fmtFull(ts) { const d = new Date(ts); return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${fmtClock(ts)}` }
 export function fmtDiv(ts) { const d = new Date(ts); return d.toDateString() === new Date().toDateString() ? fmtClock(ts) : fmtList(ts) + ' ' + fmtClock(ts) }
+// 与 server/mapper.mjs 同口径（收信侧的附件体积由服务端格式化，发信侧选文件要在本地显示，两处必须长得一样）
+export function fmtSize(b) {
+  const n = Number(b)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  return n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`
+}
 export function pinyinGroup(name) {
   const map = { '周': 'Z', '苏': 'S', '陈': 'C', '林': 'L', '何': 'H', '顾': 'G', '老': 'L', '秦': 'Q', '阿': 'A', '方': 'F', '唐': 'T', '韩': 'H', '邮': 'Y' }
   return map[name[0]] || '#'
@@ -305,7 +312,10 @@ export function pop() {
 export function resumeDraft(id) {
   const t = thread(id); if (!t?.draftData) return
   const d = t.draftData
-  ui.draft = { to: [...d.to], cc: [...(d.cc || [])], subject: d.subject || '', body: d.body || '', attachments: [...(d.attachments || [])], from: t.id }
+  // live 的附件字节只在内存（见 pickFiles）：刷新后 fid 已取不到内容，气泡留着就是骗人，当场挑掉并说明
+  const atts = (d.attachments || []).filter(a => !a.fid || uiFiles.has(a.fid))
+  if (atts.length !== (d.attachments || []).length) toast('附件不随草稿保留，请重新添加')
+  ui.draft = { to: [...d.to], cc: [...(d.cc || [])], subject: d.subject || '', body: d.body || '', attachments: atts, from: t.id }
   ui.rawTo = ''
   push('compose')
 }
@@ -411,8 +421,16 @@ export function sendMail() {
   simulateReply(t, 2600 + Math.random() * 1800)
   return true
 }
-export function sendReply(id, subject, body) {
-  if (getMode() === 'live') return liveReply(id, subject, body)
+// 视图侧只问两件事：这封「回复」和「回复全部」各发给谁（决定是否出开关、开关上写什么）
+export function replyTargets(id) {
+  const t = thread(id); if (!t) return null
+  const own = state.accounts.find(a => a.id === t.account)?.email || primaryAcct()?.email
+  const members = threadMembers(t).map(cid => contact(cid)?.email || cid)
+  const last = lastMsg(t)
+  return { one: replyRecipients(last, own, false, members), all: replyRecipients(last, own, true, members) }
+}
+export function sendReply(id, subject, body, all = false) {
+  if (getMode() === 'live') return liveReply(id, subject, body, all)
   const t = thread(id); if (!t) return false
   if (!body.trim()) { toast('写点什么再发送吧'); return false }
   t.messages.push({ id: uid(), from: 'me', subject: subject.trim() || 'Re: (无主题)', body: body.trim() + '\n\n——\n' + state.me.signature, ts: now(), attachments: [], account: t.account })
@@ -684,7 +702,7 @@ async function liveFetchThreads(accountId) {
   const others = state.threads.filter(t => t.account !== accountId) // 保留其他账号已拉取的线程及其 overlay
   const mine = state.threads.filter(t => t.account === accountId)
   Object.assign(state, hydrate(state, { accounts: state.accounts, threads: [...others, ...data.threads], contacts: data.contacts }))
-  state.threads = keepUnechoedSent(mine, state.threads) // 已发送只在连接时全量拉，本地新发会话不得被这次增量抹掉
+  state.threads = keepLocalOnly(mine, state.threads) // 已发送只在连接时全量拉，本地新发会话不得被这次增量抹掉
   alertIncoming(accountId)
 }
 export function stopLive() { if (liveEventsClose) { liveEventsClose(); liveEventsClose = null } }
@@ -694,7 +712,11 @@ export async function liveRefresh() {
   inboundByAcct.clear() // 绑定/解绑/换凭据之后一切从头算基线：这一轮拉到的都是历史，不该响
   const accounts = await req('/accounts')
   accounts.forEach(a => { liveStatus[a.id] = a.status })
-  Object.assign(state, hydrate(state, { accounts, threads: [], contacts: [] }))
+  // 缺陷修正：这里按「服务端为准」清空线程，可服务端只回当前账号的信，本地独有线程（还没发出草稿的会话、
+  // 已发送未回显的新会话）在这一刻无处可回 → 写草稿时刷新一下页面，整条草稿就消失了。先原样接进 hydrate，
+  // 下面的 liveFetchThreads 再按 id 与服务端结果自然合并（keepLocalOnly 只补服务端没有的）
+  const localOnly = keepLocalOnly(state.threads, [])
+  Object.assign(state, hydrate(state, { accounts, threads: localOnly, contacts: [] }))
   if (state.filter !== 'all' && !state.accounts.some(a => a.id === state.filter)) state.filter = 'all'
   const cur = liveAcct()
   if (cur) { try { await liveFetchThreads(cur.id) } catch (e) { liveStatus[cur.id] = 'offline' } }
@@ -821,6 +843,61 @@ async function gateRecheck() {
 }
 // 请求层撞上门禁码（401/403）即复核一次；SSE 断流读不到状态码，也走同一条路分辨
 onGate(gateRecheck)
+
+/* ================= live 发附件：字节只活在内存里 =================
+   草稿会随 state 落 localStorage（pop() 存 draftData.attachments），base64 混进去一次就可能撑爆配额、
+   连带整份草稿写不进去。所以附件条目只存 {fid,name,size}，真字节放这张表；
+   页面刷新后 fid 取不到字节 → 发送前挡下并让人重加，而不是静默发出一封少附件的信。
+   上限与服务端同口径（server/attachment.mjs）：本地先拦，省一趟注定失败的 10MB 上行。 */
+const MAX_SEND_BYTES = 10 * 1024 * 1024, MAX_SEND_COUNT = 10
+const uiFiles = new Map() // fid → base64
+const readB64 = f => new Promise((res, rej) => {
+  const r = new FileReader()
+  r.onload = () => { const s = String(r.result); res(s.slice(s.indexOf(',') + 1)) } // data:<mime>;base64,<payload>
+  r.onerror = () => rej(r.error || new Error('read'))
+  r.readAsDataURL(f)
+})
+export async function pickFiles(fileList) {
+  const files = Array.from(fileList || [])
+  if (!files.length) return true
+  if (ui.draft.attachments.length + files.length > MAX_SEND_COUNT) { toast(`一次最多添加 ${MAX_SEND_COUNT} 个附件`); return false }
+  let total = ui.draft.attachments.reduce((s, a) => s + (a.bytes || 0), 0)
+  let added = 0
+  for (const f of files) {
+    if (!f.size) { toast(`「${f.name}」是空文件，已跳过`); continue }
+    if (f.size > MAX_SEND_BYTES) { toast(`「${f.name}」超过 ${fmtSize(MAX_SEND_BYTES)} 上限，请压缩后重试`); continue }
+    if (total + f.size > MAX_SEND_BYTES) { toast(`附件总大小超过 ${fmtSize(MAX_SEND_BYTES)} 上限，后面的附件未添加`); break }
+    let fid
+    try {
+      fid = uid()
+      uiFiles.set(fid, await readB64(f))
+      ui.draft.attachments.push({ fid, name: f.name, size: fmtSize(f.size), bytes: f.size })
+      total += f.size; added++
+    } catch {
+      uiFiles.delete(fid)
+      toast(`「${f.name}」读取失败，请重试`)
+    }
+  }
+  if (added) { emit(); toast(`已添加 ${added} 个附件`) }
+  return added > 0
+}
+export function dropAttach(i) {
+  const [a] = ui.draft.attachments.splice(i, 1)
+  if (a?.fid) uiFiles.delete(a.fid)
+  emit()
+}
+// 上行用的附件条目；返回 null 表示有附件已在刷新中丢了字节，须拦下这次发送
+function outboundAttachments() {
+  const out = []
+  for (const a of ui.draft.attachments) {
+    const content = a.fid ? uiFiles.get(a.fid) : undefined
+    if (!a.fid) continue // demo 池子里的假附件（live 模式选不到它，防御性跳过）
+    if (!content) return null
+    out.push({ name: a.name, content })
+  }
+  return out
+}
+
 async function liveSendMail() {
   const sendAcct = composeAcct()
   if (!sendAcct) { toast('请先绑定邮箱账号'); return false }
@@ -832,9 +909,11 @@ async function liveSendMail() {
   if (to.concat(cc).some(x => !x)) { toast('收件人已失效，请重新填写收件人'); return false }
   const subject = ui.draft.subject.trim() || '(无主题)'
   const body = (ui.draft.body.trim() || '（空正文）') + '\n\n——\n' + state.me.signature
+  const atts = outboundAttachments()
+  if (atts === null) { toast('附件内容已失效（页面刷新过），请重新添加后再发送'); return false }
   let r
   ui.sending = true; emit()
-  try { r = await req('/send', { method: 'POST', body: { account: sendAcct.id, to, cc, subject, body } }) }
+  try { r = await req('/send', { method: 'POST', body: { account: sendAcct.id, to, cc, subject, body, ...(atts.length ? { attachments: atts } : {}) } }) }
   catch (e) { toast(e.hint || e.message || '发送失败'); return false } // 草稿保留（ui.draft / t.draftData 不动）
   finally { ui.sending = false; emit() }
   const t = findOrCreateThread([...new Set([...ui.draft.to, ...ui.draft.cc])], sendAcct.id)
@@ -842,8 +921,9 @@ async function liveSendMail() {
   if (!t.messages.length && !String(t.id).startsWith(sendAcct.id + ':')) t.id = `${sendAcct.id}:${r.messageId}`
   const src = ui.draft.from ? thread(ui.draft.from) : null
   if (src && src !== t) { src.draft = ''; src.draftData = null }
-  if (!t.messages.some(m => m.id === r.messageId)) t.messages.push({ id: r.messageId, from: 'me', subject, body, ts: now(), attachments: [...ui.draft.attachments], cc: [...ui.draft.cc], account: sendAcct.id }) // 补拉的已发送可能先到，按 Message-ID 去重
+  if (!t.messages.some(m => m.id === r.messageId)) t.messages.push({ id: r.messageId, from: 'me', subject, body, ts: now(), attachments: ui.draft.attachments.map(({ name, size }) => ({ name, size })), cc: [...ui.draft.cc], account: sendAcct.id }) // 补拉的已发送可能先到，按 Message-ID 去重
   t.draft = ''; t.draftData = null; t.unread = 0
+  uiFiles.clear() // 字节已交给 SMTP：内存不留副本，气泡只保留 name/size（fid 随之失效，也不会有第二条草稿引用它）
   const strangerN = threadMembers(t).map(contact).filter(c => c && !c.saved).length
   ui.draft = { to: [], cc: [], subject: '', body: '', attachments: [], from: null }
   ui.rawTo = ''
@@ -854,20 +934,28 @@ async function liveSendMail() {
   if (strangerN) setTimeout(() => toast(`📭 ${strangerN} 个地址未存通讯录，可在会话顶部一键存入`), 1200)
   return true
 }
-async function liveReply(id, subject, body) {
+async function liveReply(id, subject, body, all = false) {
   const t = thread(id); if (!t) return false
   if (!body.trim()) { toast('写点什么再发送吧'); return false }
-  const to = threadMembers(t).map(cid => contact(cid)?.email || cid)
+  const own = state.accounts.find(a => a.id === t.account)?.email || primaryAcct()?.email
   const last = lastMsg(t)
+  // 收件人按「被回的那封信」的信头算，而不是整条会话的成员表：后者会把抄送的人也拉进收件人，
+  // 且本地乐观追加的 me 信没有 to/cc，故成员表只作兜底（replyRecipients 内部处理）
+  const members = threadMembers(t).map(cid => contact(cid)?.email || cid)
+  const { to: toRaw, cc: ccRaw } = replyRecipients(last, own, all, members)
+  // 出门前只留真地址：me 占位、联系人 id 之类的 token 一旦上行，服务商只回「没有收件人」，用户看不出所以然
+  const to = toRaw.filter(isEmail)
+  const cc = ccRaw.filter(isEmail)
+  if (!to.length && !cc.length) { toast('找不到回复对象，请改用「写邮件」'); return false }
   const subj = subject.trim() || 'Re: (无主题)'
   const text = body.trim() + '\n\n——\n' + state.me.signature
   let r
   ui.sending = true; emit()
   try {
-    r = await req('/send', { method: 'POST', body: { account: t.account, to, cc: [], subject: subj, body: text, ...(last ? { inReplyTo: last.id, references: [last.id] } : {}) } })
+    r = await req('/send', { method: 'POST', body: { account: t.account, to, cc, subject: subj, body: text, ...(last ? { inReplyTo: last.id, references: [last.id] } : {}) } })
   } catch (e) { toast(e.hint || e.message || '发送失败'); return false } // 草稿保留（t.draft 不动）
   finally { ui.sending = false; emit() }
-  if (!t.messages.some(m => m.id === r.messageId)) t.messages.push({ id: r.messageId, from: 'me', subject: subj, body: text, ts: now(), attachments: [], account: t.account }) // 同上：已发送补拉先到则不重复追加
+  if (!t.messages.some(m => m.id === r.messageId)) t.messages.push({ id: r.messageId, from: 'me', subject: subj, body: text, ts: now(), attachments: [], to, cc, account: t.account }) // 同上：已发送补拉先到则不重复追加；带上 to/cc，服务端回显前「回复全部」也有信头可依
   t.draft = ''
   save(); beep('send')
   return true

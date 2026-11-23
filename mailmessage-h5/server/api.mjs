@@ -7,6 +7,7 @@ import * as vault from './vault.mjs'
 import { PRESETS, assertKind, pkce, buildAuthUrl, exchangeCode, refreshToken } from './providers.mjs'
 import { buildThreads } from './mapper.mjs'
 import { createWechat } from './wechat.mjs'
+import { prepareOutboundAttachments } from './attachment.mjs'
 
 // OAuth redirect_uri 固定 8787：PORT env 可改监听端口，但服务商侧登记的回调地址不变，
 // 改 PORT 后 OAuth 回调将失效（spec §2.1；入口 index.mjs 同步提示）
@@ -53,7 +54,7 @@ const statusFor = e => e.code === 'NOT_FOUND' ? 404 : e.code === 'ATTACHMENT_TOO
 /** 请求是否到达本机回环地址：IPv4 127/8、IPv6 ::1、以及双栈下的 IPv4-mapped ::ffff:127.x
     地址取不到（undefined）按「非本机」处理——凭据红线宁可拒绝也不放行未知来源 */
 export const isLoopbackAddr = addr => /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ''))
-const err = (code, message) => Object.assign(new Error(message), { code })
+const err = (code, message, hint) => Object.assign(new Error(message), { code, ...(hint ? { hint } : {}) })
 // express4 不自动捕获 async 异常：统一包一层走错误归一
 const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => fail(res, e, statusFor(e)))
 
@@ -85,7 +86,10 @@ export function createApp({ engine, wx = createWechat(), isLoopback = req => isL
     if (req.method === 'OPTIONS') return res.sendStatus(204)
     next()
   })
-  app.use(express.json())
+  // 发附件走 JSON base64（不引 multipart 依赖）：express 默认 100kb 会在进 handler 前枪毙整个请求，
+  // 用户只能看到没有中文提示的裸 413。真正的把关在 handler 里（prepareOutboundAttachments，默认单封 10MiB
+  // = base64 约 13.4MiB），这里的上限只需高过它；改 MAILMSG_MAX_SEND_BYTES 时要同步改 MAILMSG_MAX_SEND_BODY。
+  app.use(express.json({ limit: process.env.MAILMSG_MAX_SEND_BODY || '25mb' }))
   // 凭据红线：绑定类接口只认从 loopback 进来的请求。放开局域网监听（MAILMSG_BIND）是为了让手机
   // 看信/回信，授权码与 OAuth 发起仍不得经局域网明文 HTTP 上本机；拒绝在试连与落库之前
   // 提示里的端口取实际监听端口：改过 PORT 的人还按 8787 打开会连到别的程序（本机确实撞过端口）
@@ -239,9 +243,12 @@ export function createApp({ engine, wx = createWechat(), isLoopback = req => isL
   }))
 
   app.post('/api/send', wrap(async (req, res) => {
-    const { account, to, cc, subject, body, inReplyTo, references } = req.body || {}
+    const { account, to, cc, subject, body, inReplyTo, references, attachments } = req.body || {}
     const rec = accountOr404(account)
     if (!Array.isArray(to) || !to.length || to.some(x => typeof x !== 'string' || !x.trim())) throw err('VALIDATION', '收件人不能为空')
+    // 发附件：先校验体积/数量/文件名再凭 SMTP 发信——超限的信注定被服务商退回，不该拿真连接去试（字节只过内存，不落盘不进日志）
+    const att = prepareOutboundAttachments(attachments)
+    if (!att.ok) throw err(att.code, att.message, att.hint)
     let auth
     if (rec.kind === 'oauth2') {
       // 同 sync.authFor 模式：临期先刷新；refresh 失效抛 REAUTH_NEEDED 原样透出
@@ -261,6 +268,7 @@ export function createApp({ engine, wx = createWechat(), isLoopback = req => isL
       const info = await transport.sendMail({
         from: rec.email, to, cc: cc || [], subject: subject || '', text: body || '',
         ...(inReplyTo ? { inReplyTo } : {}), ...(references ? { references } : {}), // 回复链透传
+        ...(att.attachments.length ? { attachments: att.attachments } : {}), // 无附件时不注入空字段：纯文本信的 MIME 与旧实现一致
       })
       res.json({ messageId: info.messageId })
       engine.syncSent?.(rec.id) // 补拉已发送，新会话立刻在服务端有回显（不阻塞响应，失败只记 sentError）

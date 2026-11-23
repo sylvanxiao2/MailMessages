@@ -10,6 +10,8 @@ export default function Compose() {
   const draft = S.ui.draft
   const sendAcct = S.composeAcct()
   const raw = S.ui.rawTo
+  const live = S.mode() === 'live'
+  const fileRef = useRef(null)
   const setRaw = v => { S.ui.rawTo = v; S.emit() }
   const bodyRef = useRef(null)
   const commitRaw = () => {
@@ -94,10 +96,17 @@ export default function Compose() {
               {draft.attachments.map((a, i) => (
                 <span className="attach-chip" key={i}><Icon name="clip" size={13} /> {a.name} · {a.size}
                   <button className="rm" style={{ border: 'none', background: 'none', color: 'inherit', cursor: 'pointer', display: 'grid', placeItems: 'center' }}
-                    onClick={() => { draft.attachments.splice(i, 1); S.emit() }}><Icon name="close" size={11} strokeWidth={2.4} /></button>
+                    onClick={() => S.dropAttach(i)}><Icon name="close" size={11} strokeWidth={2.4} /></button>
                 </span>
               ))}
-              <button className="navbtn" style={{ color: 'var(--ink-2)' }} aria-label="添加附件" onClick={S.addAttach}><Icon name="clip" size={18} /></button>
+              {/* live 选真实文件（隐藏 input 触发，demo 保持原假附件）；字节只在内存，刷新即失，故不随草稿保存 */}
+              <button className="navbtn" style={{ color: 'var(--ink-2)' }} aria-label="添加附件"
+                onClick={() => (live ? fileRef.current?.click() : S.addAttach())}><Icon name="clip" size={18} /></button>
+              {live && (
+                <input ref={fileRef} type="file" multiple hidden aria-label="选择附件文件"
+                  onChange={e => { S.pickFiles(e.target.files); e.target.value = '' }} />
+              )}
+              {live && draft.attachments.length > 0 && <div className="compose-note" style={{ flexBasis: '100%' }}>附件随本次发送上传，刷新页面后需重新添加</div>}
             </div>
           </div>
         </div>

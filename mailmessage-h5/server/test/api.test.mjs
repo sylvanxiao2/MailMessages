@@ -217,6 +217,65 @@ test('GET /api/attachments 取回附件字节 + 参数校验 + 超限 413', asyn
   assert.equal((await J('/api/accounts')).body.find(a => a.id === acc).status, 'ready')
 })
 
+// 块③ 发附件 + 回复全部：附件必须真的成为 MIME 的一部分（字段对上不等于信里带了文件），
+// 且超界/畸形的请求要在建 SMTP 连接之前就被拦下——拿真连接去发一封注定被服务商退掉的信既慢又白挨退信
+test('POST /api/send：附件成真 MIME、Cc 头随回复全部上行、超界不发信', async t => {
+  const m = await startMock({})
+  PRESETS.mock.imap.port = m.imapPort
+  PRESETS.mock.smtp.port = m.smtpPort
+  const engine = createSync()
+  const app = createApp({ engine })
+  const srv = app.listen(0, '127.0.0.1')
+  let acc
+  t.after(async () => { if (acc) { engine.stop(acc); vault.remove(acc) } if (srv.listening) { srv.close(); srv.closeAllConnections() } await m.close() })
+  await new Promise(r => srv.once('listening', r))
+  const base = `http://127.0.0.1:${srv.address().port}`
+  const J = (p, o) => fetch(base + p, { headers: { 'Content-Type': 'application/json' }, ...o }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  const send = body => J('/api/send', { method: 'POST', body: JSON.stringify({ account: acc, to: ['a@x.com'], subject: 'S', body: 'plain body marker', ...body }) })
+  acc = (await J('/api/accounts', { method: 'POST', body: JSON.stringify({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' }) })).body.id
+  const PAY = Buffer.from(Array.from({ length: 600 }, (_, i) => (i * 97) % 256)) // 非 ASCII 二进制：转码或截断都会被字节比对抓到
+  const n0 = m.sent.length
+  let r = await send({ cc: ['b@x.com', 'c@x.com'], attachments: [{ name: 'data-2.bin', type: 'application/octet-stream', content: PAY.toString('base64') }] })
+  assert.equal(r.status, 200, `带附件须发送成功：${JSON.stringify(r.body)}`)
+  assert.equal(m.sent.length, n0 + 1, 'SMTP 须实收这一封')
+  const raw = String(m.sent.at(-1))
+  assert.match(raw, /^Cc: b@x\.com, c@x\.com$/im, `回复全部的 Cc 头未上行：${raw.slice(0, 300)}`)
+  const bm = raw.match(/boundary="?([^"\r\n;]+)"?/i)
+  assert.ok(bm, `须为 multipart：${raw.slice(0, 300)}`)
+  const att = raw.split('--' + bm[1]).find(p => /Content-Disposition: attachment/i.test(p))
+  assert.ok(att, '附件段缺失')
+  assert.match(att, /Content-Transfer-Encoding: base64/i)
+  assert.match(att, /filename="?data-2\.bin"?/i, `附件文件名须原样上行：${att.slice(0, 200)}`)
+  const b64 = att.slice(att.indexOf('\r\n\r\n') + 4).replace(/[\s-]/g, '')
+  assert.ok(Buffer.from(b64, 'base64').equals(PAY), '附件解码字节须与原文一致')
+  // 正文不因 multipart 化而丢失（ASCII 标记，避开 QP/base64 两种传输编码的歧义）
+  assert.ok(raw.includes('plain body marker'), `正文段缺失：${raw.slice(0, 300)}`)
+  // 中文文件名：须按 RFC 2231 带字符集上行，不得退化成问号或乱码
+  r = await send({ attachments: [{ name: '报表.bin', content: Buffer.from('x').toString('base64') }] })
+  assert.equal(r.status, 200)
+  assert.match(String(m.sent.at(-1)), /filename\*\d*\*=utf-8''%E6%8A%A5%E8%A1%A8\.bin/i)
+  // 无附件的普通信保持旧形状：不得凭空长出一个附件段
+  r = await send({})
+  assert.equal(r.status, 200)
+  assert.doesNotMatch(String(m.sent.at(-1)), /Content-Disposition: attachment/i)
+  // 超上限 → 413 + 发送口径 hint（不是下载口径），且一封都没发出去
+  process.env.MAILMSG_MAX_SEND_BYTES = '1024'
+  const n1 = m.sent.length
+  r = await send({ attachments: [{ name: 'big.bin', content: Buffer.alloc(4000, 3).toString('base64') }] })
+  assert.equal(r.status, 413)
+  assert.equal(r.body.code, 'ATTACHMENT_TOO_LARGE')
+  assert.match(r.body.hint, /压缩|更小|网页端|发送/, `hint 须给出路：${r.body.hint}`)
+  assert.equal(m.sent.length, n1, '超界的信不得碰 SMTP')
+  // 畸形附件 → 400 VALIDATION，同样不发信；响应不回显附件内容
+  r = await send({ attachments: [{ content: PAY.toString('base64') }] })
+  assert.equal(r.status, 400)
+  assert.equal(r.body.code, 'VALIDATION')
+  assert.ok(r.body.hint)
+  assert.equal(m.sent.length, n1)
+  assert.ok(!JSON.stringify(r.body).includes(PAY.toString('base64')), '响应不得回显附件内容')
+  delete process.env.MAILMSG_MAX_SEND_BYTES
+})
+
 // 局域网真机验证（MAILMSG_BIND 显式放开监听）后，手机能看信/回信，但凭据仍只准从本机提交：
 // 绑定类接口对非 loopback 请求 403，且拒绝必须发生在试连与落库之前。
 // 加了应用层门禁之后，这里跑的是「手机已登录」的完整形态：过得了读信门禁，依旧过不了绑邮箱那道门（两层独立）。

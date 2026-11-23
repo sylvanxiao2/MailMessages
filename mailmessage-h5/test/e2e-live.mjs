@@ -2,7 +2,7 @@
 // 断言 spec §9 八条 GWT 中浏览器可验六条 + 附件按需下载 + demo 回归。退出码 0=全过，非 0=有失败（不改断言迁就实现）。
 // 运行：cd mailmessage-h5 && npm run build && node test/e2e-live.mjs
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
@@ -67,6 +67,14 @@ const waitFor = async (expr, ms, label) => {
 let navN = 0
 const appUrl = hash => `${ORIGIN}/?v=${++navN}${hash}`
 const goto = async hash => { await send('Page.navigate', { url: appUrl(hash) }) }
+// mock.sent 归测试进程所有（页内取不到）：发信类断言等的是「SMTP 真收到第 n 封」，不是等 DOM
+const waitSent = async n => {
+  const t0 = Date.now()
+  while (mock.sent.length < n) {
+    if (Date.now() - t0 > 12000) throw new Error(`waitSent 超时：期望 ${n} 封，实收 ${mock.sent.length} 封`)
+    await sleep(300)
+  }
+}
 
 try {
   // ---------- 起 mock + 后端 ----------
@@ -88,7 +96,7 @@ try {
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
   ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result) } }
   ws.onclose = () => { for (const p of pending.values()) p.rej(new Error('ws closed')); pending.clear() }
-  await send('Page.enable'); await send('Runtime.enable')
+  await send('Page.enable'); await send('Runtime.enable'); await send('DOM.enable') // DOM：G7 用 setFileInputFiles 真实选文件
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
 
   // 进 live 模式（首载 demo，置 localStorage 后 reload）
@@ -255,6 +263,106 @@ try {
     permHonest && /不支持|拒绝|授权|通知/.test(notifRow.note),
     `note=${JSON.stringify(notifRow.note)} checked=${afterToggle.checked} toast=${JSON.stringify(afterToggle.toasts)}`)
 
+  // ---------- G7：compose 选真实文件发附件（浏览器选文件 → 字节只在内存 → SMTP 实收 multipart） ----------
+  // 回归目标有两层：附件真进了 MIME（不是字段对上就算），以及 base64 绝不进 localStorage
+  // （草稿随 state 落盘，一次 10MB 附件能把整份草稿写崩）
+  const FILE = Buffer.from(Array.from({ length: 700 }, (_, i) => (i * 41) % 256))
+  const FILE_B64 = FILE.toString('base64')
+  const filePath = join(dataDir, 'e2e-attach.bin')
+  writeFileSync(filePath, FILE)
+  await goto('#/?entered=1&tab=chats&view=compose')
+  await waitFor(`!!document.querySelector('.rcpt-input')`, 12000, 'compose 表单就绪(附件)')
+  await evalJs(`(() => {
+    const setV = (el, v) => { const s = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value').set; s.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })) }
+    const rc = document.querySelector('.rcpt-input'); setV(rc, 'attpeer@x.com')
+    rc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    const subj = [...document.querySelectorAll('input')].find(i => i.placeholder?.includes('主题')); setV(subj, 'E2E 附件')
+    setV(document.querySelector('textarea'), 'ATT-BODY')
+    return 'ok'
+  })()`)
+  const fileInput = (await send('DOM.querySelector', { nodeId: (await send('DOM.getDocument')).root.nodeId, selector: 'input[type=file]' })).nodeId
+  if (!fileInput) throw new Error('live compose 未渲染文件选择 input')
+  await send('DOM.setFileInputFiles', { nodeId: fileInput, files: [filePath] })
+  await waitFor(`!!document.querySelector('.attach-chip')`, 8000, '附件气泡出现')
+  const chipText = await evalJs(`document.querySelector('.attach-chip').innerText.replace(/\\s+/g, ' ').trim()`)
+  // 存草稿（返回上一级 → pop 落盘），再核对落盘内容里没有 base64
+  await evalJs(`document.querySelector('.adm-nav-bar-back-arrow').click()`)
+  await sleep(900)
+  const persisted = await evalJs(`(() => { const s = localStorage.getItem('mailmessage-h5-live-v1') || ''; return { hasB64: s.includes(${JSON.stringify(FILE_B64)}), hasName: s.includes('e2e-attach.bin') } })()`)
+  await evalJs(`(() => { const r = [...document.querySelectorAll('.thread')].find(x => x.innerText.includes('E2E 附件')); if (r) r.click(); return !!r })()`)
+  await waitFor(`!!document.querySelector('.draft-bar')`, 8000, '草稿条出现')
+  await evalJs(`[...document.querySelectorAll('.draft-bar button')].find(b => b.textContent.includes('继续编辑')).click()`)
+  await waitFor(`!!document.querySelector('.attach-chip')`, 8000, '草稿恢复后附件气泡仍在')
+  const sentBefore7 = mock.sent.length
+  await evalJs(`[...document.querySelectorAll('button')].find(x => x.textContent.trim() === '发送').click()`)
+  await waitSent(sentBefore7 + 1)
+  const raw7 = String(mock.sent[mock.sent.length - 1])
+  const bnd7 = (/boundary="?([^"\r\n;]+)"?/i.exec(raw7) || [])[1]
+  const part7 = bnd7 ? raw7.split('--' + bnd7).find(p => /Content-Disposition: attachment/i.test(p)) : ''
+  const attBytes7 = part7 ? Buffer.from(part7.slice(part7.indexOf('\r\n\r\n') + 4).replace(/[\s-]/g, ''), 'base64') : null
+  const bubble7 = await evalJs(`document.body.innerText.includes('ATT-BODY') && !!document.querySelector('.msg.me .mattach')`)
+  record('G7 选文件发附件→SMTP 实收 multipart（字节一致、不落 localStorage、气泡回显）',
+    /e2e-attach\.bin/.test(chipText) && /700 B/.test(chipText) && !persisted.hasB64 && persisted.hasName
+    && /^To:\s*attpeer@x\.com/im.test(raw7) && !!attBytes7 && attBytes7.equals(FILE) && bubble7,
+    `chip=${JSON.stringify(chipText)} 落盘含base64=${persisted.hasB64} 落盘含文件名=${persisted.hasName} 附件字节=${attBytes7?.length} 气泡=${bubble7}`)
+
+  // ---------- G7b：刷新丢字节 → 草稿恢复当场挑掉气泡并说明（不得静默少发附件） ----------
+  await goto('#/?entered=1&tab=chats&view=compose')
+  await waitFor(`!!document.querySelector('.rcpt-input')`, 12000, 'compose 表单就绪(丢字节)')
+  await evalJs(`(() => {
+    const setV = (el, v) => { const s = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value').set; s.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })) }
+    const rc = document.querySelector('.rcpt-input'); setV(rc, 'lostpeer@x.com')
+    rc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    const subj = [...document.querySelectorAll('input')].find(i => i.placeholder?.includes('主题')); setV(subj, 'E2E 丢附件')
+    setV(document.querySelector('textarea'), 'LOST-ATT')
+    return 'ok'
+  })()`)
+  await send('DOM.setFileInputFiles', { nodeId: (await send('DOM.querySelector', { nodeId: (await send('DOM.getDocument')).root.nodeId, selector: 'input[type=file]' })).nodeId, files: [filePath] })
+  await waitFor(`!!document.querySelector('.attach-chip')`, 8000, '附件气泡出现(丢字节)')
+  await evalJs(`document.querySelector('.adm-nav-bar-back-arrow').click()`) // 存草稿
+  await sleep(700)
+  await goto('#/?entered=1&tab=chats') // 整页重载：内存字节随之消失
+  await waitFor(`[...document.querySelectorAll('.thread')].some(x => x.innerText.includes('E2E 丢附件'))`, 12000, '草稿会话在列表')
+  await evalJs(`(() => { [...document.querySelectorAll('.thread')].find(x => x.innerText.includes('E2E 丢附件')).click(); return 'ok' })()`)
+  await waitFor(`!!document.querySelector('.draft-bar')`, 8000, '草稿条出现(丢字节)')
+  await evalJs(`[...document.querySelectorAll('.draft-bar button')].find(b => b.textContent.includes('继续编辑')).click()`)
+  await sleep(900)
+  const lost = await evalJs(`(() => ({ chips: document.querySelectorAll('.attach-chip').length,
+    warned: [...document.querySelectorAll('.mm-toast')].some(t => t.textContent.includes('附件不随草稿保留')) }))()`)
+  record('G7b 刷新后附件字节失效→恢复草稿即挑掉气泡并提示', lost.chips === 0 && lost.warned, `chips=${lost.chips} 提示=${lost.warned}`)
+
+  // ---------- G8：回复全部（收件人取自被回的信头，抄送进 Cc 而非 To） ----------
+  mock.inject(['From: Group A <ga@x.com>', 'To: me@x.com, gb@x.com', 'Cc: gc@x.com', 'Subject: E2E 全员',
+    'Message-ID: <e2e-all-1@x>', 'Date: Fri, 20 Nov 2026 10:00:00 +0000', 'Content-Type: text/plain', '', 'group body', ''].join('\r\n'))
+  await goto('#/?entered=1&tab=chats')
+  await waitFor(`[...document.querySelectorAll('.thread')].some(x => x.innerText.includes('E2E 全员'))`, 15000, '群发信上屏')
+  await evalJs(`(() => { [...document.querySelectorAll('.thread')].find(x => x.innerText.includes('E2E 全员')).click(); return 'ok' })()`)
+  await waitFor(`!!document.querySelector('.inputrow textarea')`, 8000, '回复输入区就绪')
+  await waitFor(`!!document.querySelector('.ra-toggle')`, 8000, '回复全部开关出现')
+  const toggle = await evalJs(`(() => { const b = document.querySelector('.ra-toggle'); return { text: b.textContent.trim(), title: b.title, on: b.classList.contains('on') } })()`)
+  // 先「回复全部」：此刻最后一条还是对方发来的群发信，收件人必须按信头展开
+  await evalJs(`(() => { document.querySelector('.ra-toggle').click(); return 'ok' })()`)
+  const toggleOn = await evalJs(`(() => { const b = document.querySelector('.ra-toggle'); return { on: b.classList.contains('on'), pressed: b.getAttribute('aria-pressed'), title: b.title } })()`)
+  await evalJs(`(() => { const setV = (el, v) => { const s = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value').set; s.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })) }; setV(document.querySelector('.inputrow textarea'), 'ALLREPLY-1'); return 'ok' })()`)
+  const sentBefore8 = mock.sent.length
+  await evalJs(`document.querySelector('.sendbtn').click()`)
+  await waitSent(sentBefore8 + 1)
+  const raw8 = String(mock.sent[mock.sent.length - 1])
+  const allTo = (/^To:\s*(.+)$/im.exec(raw8) || [])[1]
+  const allCc = (/^Cc:\s*(.+)$/im.exec(raw8) || [])[1]
+  // 再「回复」：最后一条已是我方发出的信 → 只发第一个收件人，且不带动不动抄送全体
+  // 第二封必须等第一封在页面上收尾（气泡上屏 = sending 已复位）：SMTP 一落信就点按钮会撞进 ui.sending 的静默 return
+  await waitFor(`document.body.innerText.includes('ALLREPLY-1')`, 10000, '回复全部气泡上屏')
+  await evalJs(`(() => { const setV = (el, v) => { const s = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value').set; s.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })) }; setV(document.querySelector('.inputrow textarea'), 'ONLYME-2'); return 'ok' })()`)
+  await evalJs(`document.querySelector('.sendbtn').click()`)
+  await waitSent(sentBefore8 + 2)
+  const raw8b = String(mock.sent[mock.sent.length - 1])
+  const oneTo = (/^To:\s*(.+)$/im.exec(raw8b) || [])[1]
+  record('G8 回复全部：To 展开原收件人、Cc 保持抄送；回复只发主收件人',
+    /ga@x\.com/.test(allTo) && /gb@x\.com/.test(allTo) && !/me@x\.com/.test(allTo) && /gc@x\.com/.test(allCc || '')
+    && /^\s*ga@x\.com\s*$/i.test(oneTo) && !/^Cc:/im.test(raw8b) && toggleOn.on === true && toggleOn.pressed === 'true',
+    `开关=${JSON.stringify(toggle)} 全部To=${JSON.stringify(allTo)} 全部Cc=${JSON.stringify(allCc)} 单回To=${JSON.stringify(oneTo)}`)
+
   // ---------- G6：切 demo → 种子数据回归 ----------
   await evalJs(`localStorage.setItem('mailmessage-mode','demo'); 'ok'`)
   await goto('#/?entered=1&tab=chats')
@@ -262,6 +370,7 @@ try {
   const demoCount = await evalJs(`document.querySelectorAll('.thread').length`)
   record('G6 切 demo→种子回归（10 会话）', demoCount === 10, `thread=${demoCount}`)
 } catch (e) {
+  if (process.env.E2E_VERBOSE) console.error(e.stack) // 定位到行：只有 e.message 时，页内 eval 的语法错连是 G 几都分不清
   record('e2e 执行异常', false, e.message)
 } finally {
   await cleanup()

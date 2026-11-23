@@ -81,6 +81,7 @@ export default function Chat({ params }) {
   const [subject, setSubject] = useState('Re: ' + lastSubject)
   const [body, setBody] = useState('')
   const [detail, setDetail] = useState(null)
+  const [replyAll, setReplyAll] = useState(false)
   const msgCount = t?.messages.length || 0
   const typing = S.ui.typingThread === params.id
   useEffect(() => { const s = scrollRef.current; if (s) s.scrollTop = s.scrollHeight }, [msgCount, typing, params.id])
@@ -91,7 +92,12 @@ export default function Chat({ params }) {
   const ac = S.acctOf(t)
   const sub = typing ? '正在输入…' : `${t.type === 'group' ? t.members.length + ' 位成员 · ' : ''}${ac ? S.acctLabel(ac) + ' 邮箱 · ' + ac.email : ''}`
   const unsaved = S.threadMembers(t).map(S.contact).filter(c => c && !c.saved)
-  const send = async () => { if (S.ui.sending) return; if (await S.sendReply(t.id, subject, body)) setBody('') }
+  // live 才有「回复全部」：demo 的回信是往会话里塞一条，发给谁不影响；真实邮件发错范围就是发错人
+  const tg = S.mode() === 'live' ? S.replyTargets(t.id) : null
+  const rcpt = tg ? (replyAll ? tg.all : tg.one) : null
+  const canAll = !!tg && tg.all.to.length + tg.all.cc.length > tg.one.to.length
+  const rcTitle = rcpt ? `收件人：${rcpt.to.join('、') || '（无）'}${rcpt.cc.length ? ` ｜抄送：${rcpt.cc.join('、')}` : ''}` : ''
+  const send = async () => { if (S.ui.sending) return; if (await S.sendReply(t.id, subject, body, replyAll)) { setBody(''); setReplyAll(false) } }
   let lastTs = 0
   return (
     <>
@@ -146,10 +152,14 @@ export default function Chat({ params }) {
         <div className="reply-subject">
           <span className="rs-label">主题</span>
           <Input value={subject} onChange={setSubject} maxLength={60} aria-label="回复主题" />
+          {canAll && (
+            <button type="button" className={'ra-toggle' + (replyAll ? ' on' : '')} aria-pressed={replyAll}
+              title={rcTitle} onClick={() => setReplyAll(v => !v)}>回复全部</button>
+          )}
         </div>
         <div className="inputrow">
           <TextArea ref={replyRef} value={body} onChange={setBody} rows={1} autoSize={{ minRows: 1, maxRows: 4 }}
-            placeholder={`写邮件回复 ${name}…`} onEnterPress={send} />
+            placeholder={rcTitle ? `${rcTitle} 写邮件回复…` : `写邮件回复 ${name}…`} onEnterPress={send} />
           <button className="sendbtn" disabled={!body.trim() || S.ui.sending || (S.mode() === 'live' && S.ui.sync === 'offline')} onClick={send}>{S.ui.sending ? <span className="mm-spinner" /> : null}{S.ui.sending ? '发送中' : '发送'}</button>
         </div>
       </div>

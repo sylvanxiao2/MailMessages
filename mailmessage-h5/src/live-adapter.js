@@ -64,11 +64,12 @@ export function hydrate(old, data) {
   return { accounts, threads, contacts }
 }
 
-/** 服务端仅在建立连接时全量拉一次「已发送」，会话期内发出的信没有服务端回显。
+/** 服务端只在建立连接时全量拉一次「已发送」，会话期内发出的信没有服务端回显。
  *  hydrate 以服务端线程列表为准，会把本地新建的会话整条抹掉（发信给新地址 → 一次增量刷新后气泡消失）。
- *  这里把「本地已有、服务端未返回、且消息全部由我方发出」的线程接回去；服务端回显到达后按 id 自然合并。 */
-export function keepUnechoedSent(oldThreads, nextThreads) {
+ *  这里把「本地已有、服务端未返回、且消息全部由我方发出」的线程接回去；服务端回显到达后按 id 自然合并。
+ *  未发送的草稿同理挂在一条服务端根本不存在的线程上（一封消息都还没有），漏掉它等于写草稿时来一封信就丢草稿。 */
+export function keepLocalOnly(oldThreads, nextThreads) {
   const ids = new Set(nextThreads.map(t => t.id))
-  const keep = (oldThreads || []).filter(t => !ids.has(t.id) && (t.messages || []).length && t.messages.every(m => m.from === 'me'))
+  const keep = (oldThreads || []).filter(t => !ids.has(t.id) && (t.draftData || ((t.messages || []).length && t.messages.every(m => m.from === 'me'))))
   return keep.length ? [...nextThreads, ...keep] : nextThreads
 }
