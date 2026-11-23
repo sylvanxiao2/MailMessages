@@ -7,3 +7,5 @@ Thumbs.db
 mailmessage-h5/server/data/
 mailmessage-h5/server/node_modules/
 .zion-mcp/
+# Qoder Sites 本机发布绑定记录（含 action/project id，按机器而异，不入版本库）
+*.qoder.site
