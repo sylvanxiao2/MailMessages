@@ -64,10 +64,10 @@ export async function fetchAttachment({ account, folder, uid, part } = {}) {
     onOpen 在每次连接建立成功时回调——未连接期间的事件服务端不会补发，靠它对齐当前状态。返回 closeFn。
     onGateError 在每次断流时回调：EventSource 读不到状态码，只能靠重问一次门禁分辨「会话没了」还是「网络抖了」。 */
 export function events({ onMail, onStatus, onReauth, onOpen, onGateError } = {}) {
-  let es = null, timer = null, delay = 1000, closed = false
+  let es = null, timer = null, delay = 1000, closed = false, frozen = false
   const bind = (name, fn) => es.addEventListener(name, e => { try { fn && fn(JSON.parse(e.data)) } catch (err) { /* 忽略坏 payload */ } })
   const connect = () => {
-    if (closed) return
+    if (closed || frozen) return
     es = new EventSource(BASE + '/events')
     bind('mail-new', onMail)
     bind('sync-status', onStatus)
@@ -82,7 +82,21 @@ export function events({ onMail, onStatus, onReauth, onOpen, onGateError } = {})
     }
   }
   connect()
-  return () => { closed = true; clearTimeout(timer); if (es) es.close() }
+  /* 整页离开时若文档进了 back/forward cache（浏览器留整份页面以便回退），它那条 EventSource 还挂着：
+     同源一共 6 条连接，缓存页占掉一条、里面还在收事件改状态，可见页的请求就排队到超时。
+     冻结即断、恢复再连——恢复后 onOpen 的补拉顺带把缓存期间漏掉的事件对齐。 */
+  const onHide = ev => {
+    if (!ev.persisted || closed || frozen) return
+    frozen = true; clearTimeout(timer)
+    if (es) { es.close(); es = null }
+  }
+  const onShow = () => { if (!frozen || closed) return; frozen = false; connect() }
+  addEventListener('pagehide', onHide)
+  addEventListener('pageshow', onShow)
+  return () => {
+    closed = true; clearTimeout(timer); if (es) es.close()
+    removeEventListener('pagehide', onHide); removeEventListener('pageshow', onShow)
+  }
 }
 
 const MODE_KEY = 'mailmessage-mode'

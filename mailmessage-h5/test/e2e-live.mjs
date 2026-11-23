@@ -211,6 +211,50 @@ try {
   await waitFor(`document.body.innerText.includes('E2E 推送')`, 15000, '续拉新邮件')
   record('G5 恢复→退避重连→IDLE 续拉新邮件', true, 'E2E 推送 已上屏')
 
+  // ---------- G5b：到件通知（重载建基线静默 → 新信横幅 → 正在看的会话不打扰 → 系统通知按权限如实落位） ----------
+  await goto('#/?entered=1&tab=chats') // 整页重载：首轮拉取只建基线，E2E 推送 属历史信，不该响
+  await waitFor(`[...document.querySelectorAll('.thread')].some(x => x.textContent.includes('E2E 推送'))`, 15000, '基线会话就绪')
+  await sleep(600) // 若首轮误报，toast 此刻应已挂在屏（存活 2.4s）
+  const baselineSilent = await evalJs(`![...document.querySelectorAll('.mm-toast')].some(t => t.textContent.includes('📬'))`)
+  // 横幅只活 2.4s，轮询容易擦边错过：装个观察器把每条 📬 横幅原文钉在 window.__n 上
+  await evalJs(`(() => { window.__n = []; new MutationObserver(() => {
+    for (const t of document.querySelectorAll('.mm-toast')) { const s = t.textContent; if (s.includes('📬') && !window.__n.includes(s)) window.__n.push(s) }
+  }).observe(document.body, { childList: true, subtree: true }); return 'ok' })()`)
+  mock.inject('From: Notifier <notifier@x.com>\r\nTo: me@x.com\r\nSubject: E2E 通知\r\nMessage-ID: <e2enotify@x>\r\nDate: Fri, 20 Nov 2026 09:30:00 +0000\r\n\r\nnotice body\r\n')
+  await waitFor(`(window.__n || []).some(s => s.includes('E2E 通知'))`, 15000, '到件横幅')
+  const notifToast = await evalJs(`window.__n.find(s => s.includes('E2E 通知'))`)
+  const unreadBadge = await evalJs(`(() => { const row = [...document.querySelectorAll('.thread')].find(x => x.textContent.includes('E2E 通知')); const b = row && row.querySelector('.adm-badge'); return b ? b.textContent.trim() : null })()`)
+  // 点进该会话后同会话再来信（同主题 → 服务端归入同一条会话）：正文必须上屏，但不得为正在读的会话弹横幅
+  await evalJs(`(() => { const row = [...document.querySelectorAll('.thread')].find(x => x.textContent.includes('E2E 通知')); row.click(); return 'ok' })()`)
+  await waitFor(`!!document.querySelector('.msg')`, 12000, '进入会话')
+  const toastsBefore = await evalJs(`(window.__n || []).length`)
+  await sleep(2500) // 让上一封的拉取周期走完：两封挤进同一批时，第二条横幅根本没有机会单独出现，断言就成了空转
+  mock.inject('From: Notifier <notifier@x.com>\r\nTo: me@x.com\r\nSubject: Re: E2E 通知\r\nMessage-ID: <e2einchat@x>\r\nDate: Fri, 20 Nov 2026 09:31:00 +0000\r\n\r\nINCHAT-2\r\n')
+  await waitFor(`document.body.innerText.includes('INCHAT-2')`, 15000, '打开中的会话续收新信')
+  await sleep(800)
+  // 同会话（服务端按去掉 Re: 的主题归根）的新的一封信：正在读它就不该再弹横幅。主题带 Re: → 横幅文案与上一条可区分，
+  // 观察器的按文本去重不会把它吞掉，负向对照（去掉 shouldAlert 过滤）才钉得住
+  const openChatSilent = (await evalJs(`(window.__n || []).length`)) === toastsBefore
+    && await evalJs(`!(window.__n || []).some(s => s.includes('Re: E2E 通知'))`)
+  // 设置页 live 专属开关：未授权不得让开关呈现「已开」，且必须如实说明当前权限态
+  await goto('#/?entered=1&tab=me&view=settings')
+  await waitFor(`[...document.querySelectorAll('.form-row')].some(r => r.textContent.includes('系统通知'))`, 12000, '系统通知开关')
+  const perm = await evalJs(`typeof Notification !== 'undefined' ? Notification.permission : 'none'`)
+  const notifRow = await evalJs(`(() => { const r = [...document.querySelectorAll('.form-row')].find(x => x.textContent.includes('系统通知'));
+    return { row: r.textContent.trim(), note: [...document.querySelectorAll('.gate-desc.pad')].map(x => x.textContent.trim()).join('|') } })()`)
+  await evalJs(`(() => { const r = [...document.querySelectorAll('.form-row')].find(x => x.textContent.includes('系统通知')); r.click(); return 'ok' })()`)
+  await sleep(700)
+  const afterToggle = await evalJs(`(() => { const r = [...document.querySelectorAll('.form-row')].find(x => x.textContent.includes('系统通知'));
+    const sw = r && r.querySelector('.adm-switch'); return { checked: sw ? sw.getAttribute('aria-checked') : null,
+      toasts: [...document.querySelectorAll('.mm-toast')].map(t => t.textContent.trim()) } })()`)
+  const permHonest = afterToggle.checked === 'true' ? perm === 'granted' : perm !== 'granted'
+  record('G5b 到件通知：基线静默 + 新信横幅/未读 + 在看会话静默',
+    baselineSilent && /E2E 通知/.test(notifToast || '') && unreadBadge === '1' && openChatSilent,
+    `基线静默=${baselineSilent} 横幅=${JSON.stringify(notifToast)} 未读=${unreadBadge} 在看静默=${openChatSilent}`)
+  record('G5b 系统通知开关按权限落位（headless 权限=' + perm + '）',
+    permHonest && /不支持|拒绝|授权|通知/.test(notifRow.note),
+    `note=${JSON.stringify(notifRow.note)} checked=${afterToggle.checked} toast=${JSON.stringify(afterToggle.toasts)}`)
+
   // ---------- G6：切 demo → 种子数据回归 ----------
   await evalJs(`localStorage.setItem('mailmessage-mode','demo'); 'ok'`)
   await goto('#/?entered=1&tab=chats')

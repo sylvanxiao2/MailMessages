@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { req, events, getMode, fetchAttachment, onGate } from './api.js'
 import { GATE, gateStateOf, isGated } from './gate.js'
+import { PERM, createInboundTracker, permState, planOf, shouldAlert } from './notify.js'
 import { hydrate, keepUnechoedSent } from './live-adapter.js'
 import {
   localAds, remoteAds, localGames, remoteGames, localMinis, remoteMinis,
@@ -144,7 +145,7 @@ function seed() {
       { id: 'td2', account: 'a2', text: '给老白转账镜头定金', done: false },
       { id: 'td3', account: 'a3', text: '整理周六徒步装备', done: true },
     ],
-    settings: { notify: true, sound: true, theme: 'paper', font: 1 },
+    settings: { notify: true, sound: true, desktopNotif: false, theme: 'paper', font: 1 },
     dismissedAds: [],
     bestReact: {},
     bestMem: {},
@@ -671,6 +672,12 @@ export function scheduleIncoming(force) {
 let liveEventsClose = null
 const liveStatus = {} // account id → ready/syncing/offline/reauth（来自 GET /accounts 与 SSE）
 const liveAcct = () => scopeAcct() || primaryAcct()
+// 到件通知按账号各有一套基线：切到从没拉过的账号，它的历史信不是新信（否则一换范围就被自己的旧邮件轰炸）
+const inboundByAcct = new Map()
+const trackerFor = id => {
+  if (!inboundByAcct.has(id)) inboundByAcct.set(id, createInboundTracker())
+  return inboundByAcct.get(id)
+}
 function liveSyncUi() { const a = liveAcct(); ui.sync = a ? (liveStatus[a.id] || 'syncing') : (state.accounts.length ? 'offline' : null) }
 async function liveFetchThreads(accountId) {
   const data = await req(`/threads?account=${encodeURIComponent(accountId)}`)
@@ -678,11 +685,13 @@ async function liveFetchThreads(accountId) {
   const mine = state.threads.filter(t => t.account === accountId)
   Object.assign(state, hydrate(state, { accounts: state.accounts, threads: [...others, ...data.threads], contacts: data.contacts }))
   state.threads = keepUnechoedSent(mine, state.threads) // 已发送只在连接时全量拉，本地新发会话不得被这次增量抹掉
+  alertIncoming(accountId)
 }
 export function stopLive() { if (liveEventsClose) { liveEventsClose(); liveEventsClose = null } }
 export const liveStatusOf = id => liveStatus[id] || null
 /** 重新拉取账号 + 当前范围线程（绑定/解绑/离线重试后调用）；失败抛给调用方归一 */
 export async function liveRefresh() {
+  inboundByAcct.clear() // 绑定/解绑/换凭据之后一切从头算基线：这一轮拉到的都是历史，不该响
   const accounts = await req('/accounts')
   accounts.forEach(a => { liveStatus[a.id] = a.status })
   Object.assign(state, hydrate(state, { accounts, threads: [], contacts: [] }))
@@ -715,11 +724,68 @@ function startLive() {
     // 缺陷修正：SSE 建连前服务端发出的事件不会补发（页面刚重载、断网重连）→ 新邮件要等下一个事件才上屏。
     // 连接建立成功即补拉一次对齐，不依赖「恰好没有事件落在空窗期」
     onOpen: pull,
-    onStatus: s => { if (s && s.account) liveStatus[s.account] = s.status; liveSyncUi(); emit() },
+    onStatus: s => {
+      if (!s || !s.account) return
+      const prev = liveStatus[s.account]
+      liveStatus[s.account] = s.status; liveSyncUi(); emit()
+      // 页面恰好在「同步中」窗口里加载完：这一轮拉到的是旧快照，服务端随后取回的新邮件不会再发 mail-new（增量已在那轮吃掉）。
+      // 状态由非 ready 翻回 ready 就是缺失的对齐信号，补拉一次；只认翻边沿，故不会每轮心跳重拉
+      if (s.status === 'ready' && prev && prev !== 'ready' && (liveAcct() || {}).id === s.account) {
+        trackerFor(s.account).reset() // 这一拉是补齐基线，不是「刚刚到件」：开机时同步中的历史信不该弹横幅
+        pull()
+      }
+    },
     onReauth: s => { if (s && s.account) liveStatus[s.account] = 'reauth'; liveSyncUi(); emit() },
     onGateError: gateRecheck,
   })
   liveRefresh().catch(() => { ui.sync = 'offline'; emit() })
+}
+
+/* ---------- 到件通知（仅 live；demo 的模拟来信走 scheduleIncoming，两条路互不干扰） ---------- */
+const hasNotif = () => typeof Notification !== 'undefined' && typeof Notification.requestPermission === 'function'
+/** 供设置页如实描述环境：iOS 非 HTTPS、无痕策略、老浏览器都会让 Notification 缺席 —— 那是「不支持」，不是「用户关了」 */
+export const notifPermState = () => permState({ supported: hasNotif(), permission: hasNotif() ? Notification.permission : null })
+function systemNotify(p, t) {
+  if (!state.settings.desktopNotif || notifPermState() !== PERM.GRANTED) return
+  try {
+    const n = new Notification(p.title, { body: p.body, tag: p.tag }) // tag=会话 id：同会话的新信替换旧通知，不堆一串
+    n.onclick = ev => { ev.preventDefault(); window.focus(); openChat(t ? t.id : p.threadId); n.close() }
+  } catch (e) {
+    // Android Chrome 要求经 ServiceWorker 才能构造通知：静默降级，应用内横幅与提示音照旧
+  }
+}
+/** 一轮拉取里新出现的入站信 → 按会话聚合成一条提示。未读计数不在这儿动：服务端每轮都下发真实 unread */
+function alertIncoming(accountId) {
+  if (getMode() !== 'live') return
+  const fresh = trackerFor(accountId).diff(state.threads.filter(x => x.account === accountId))
+  if (!fresh.length) return
+  const top = topView()
+  const openThreadId = top.name === 'chat' ? top.params.id : null
+  const plan = planOf(fresh, state.threads, threadName)
+    .filter(p => shouldAlert({ notify: state.settings.notify, openThreadId, threadId: p.threadId }))
+  if (!plan.length) return
+  beep('recv') // 一轮只响一声，三封来信不该哒哒哒三下
+  for (const p of plan) {
+    const t = thread(p.threadId)
+    const lab = acctLabel(t ? acctOf(t) : null)
+    toast(`📬 ${p.title}${lab ? `（${lab} 邮箱）` : ''}：${p.body}`)
+    systemNotify(p, t)
+  }
+}
+/** 系统通知开关：只在用户主动打开时才请求权限（绝不在加载时抢弹窗） */
+export async function setDesktopNotif(on) {
+  if (!on) { state.settings.desktopNotif = false; save(); toast('已关闭系统通知，应用内横幅照旧'); return 'off' }
+  const p = notifPermState()
+  if (p === PERM.UNSUPPORTED) { toast('当前浏览器环境不支持系统通知 · 需在 HTTPS 或本机 127.0.0.1 下使用，iOS 请「添加到主屏幕」后在系统设置里允许'); return 'unsupported' }
+  if (p === PERM.DENIED) { toast('浏览器已拒绝通知权限 · 请在地址栏的站点设置里改回「允许」（应用内横幅与提示音不受影响）'); return 'denied' }
+  let granted = p === PERM.GRANTED
+  if (p === PERM.PROMPT) {
+    try { granted = (await Notification.requestPermission()) === 'granted' } catch (e) { granted = false }
+  }
+  state.settings.desktopNotif = granted
+  save()
+  toast(granted ? '已开启系统通知：新邮件到达时弹系统横幅' : '未获得通知权限，已保持关闭')
+  return granted ? 'granted' : 'denied'
 }
 
 /* ---------- 远程访问门禁（仅 live；demo 恒 open，见 gate.js） ---------- */

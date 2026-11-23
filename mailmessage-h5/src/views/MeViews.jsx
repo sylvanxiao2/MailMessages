@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Input, Selector, Switch, TextArea } from 'antd-mobile'
 import * as S from '../store.js'
 import { req, setMode } from '../api.js'
+import { PERM } from '../notify.js'
 import { BrandLogo, Icon } from '../icons.jsx'
 import { Cell, Card, EmptyBox, MeAvatar, NavTextBtn, PageNav, confirmDialog } from '../ui.jsx'
 
@@ -265,6 +266,12 @@ export function BindLive() {
 
 /* ---------- 设置 ---------- */
 const FONT_LABELS = ['小', '标准', '大', '特大', '超大']
+const NOTIF_NOTE = {
+  [PERM.UNSUPPORTED]: '当前浏览器不支持系统通知，邮件仍会以横幅与提示音提醒',
+  [PERM.DENIED]: '浏览器已拒绝通知授权，需在地址栏站点设置中恢复',
+  [PERM.PROMPT]: '开启后浏览器会弹出系统授权请求',
+  [PERM.GRANTED]: '已授权：来信在应用内横幅之外另发系统通知',
+}
 const THEME_SWATCH = {
   paper: 'linear-gradient(135deg,#F3F1EA 40%,#07824F 40%,#07824F 70%,#FFB020 70%)',
   night: 'linear-gradient(135deg,#0A100D 40%,#2BD98A 40%,#2BD98A 70%,#FFC24D 70%)',
@@ -283,6 +290,14 @@ export function Settings() {
         <div className="form-block">
           <div className="form-row" onClick={e => { if (!e.target.closest('.adm-switch')) S.toggleSetting('notify') }}><label>接收通知</label><span style={{ flex: 1 }} /><Switch checked={s.notify} onChange={() => S.toggleSetting('notify')} /></div>
           <div className="form-row" onClick={e => { if (!e.target.closest('.adm-switch')) S.toggleSetting('sound') }}><label>提示音</label><span style={{ flex: 1 }} /><Switch checked={s.sound} onChange={() => S.toggleSetting('sound')} /></div>
+          {S.mode() === 'live' && (
+            <>
+              <div className="form-row" onClick={e => { if (!e.target.closest('.adm-switch')) S.setDesktopNotif(!s.desktopNotif) }}>
+                <label>系统通知</label><span style={{ flex: 1 }} /><Switch checked={!!s.desktopNotif} onChange={v => S.setDesktopNotif(v)} />
+              </div>
+              <div className="gate-desc pad">{NOTIF_NOTE[S.notifPermState()] || NOTIF_NOTE.prompt}</div>
+            </>
+          )}
         </div>
         <div className="sec-label">外观风格 · 当前：{themeName}</div>
         <div className="form-block">
