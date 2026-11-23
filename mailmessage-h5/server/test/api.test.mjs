@@ -12,7 +12,7 @@ const mock = await startMock({})
 process.env.MAILMSG_MOCK_IMAP_PORT = String(mock.imapPort)
 process.env.MAILMSG_MOCK_SMTP_PORT = String(mock.smtpPort)
 const { createSync } = await import('../sync.mjs')
-const { createApp } = await import('../api.mjs')
+const { createApp, isLoopbackAddr } = await import('../api.mjs')
 const { PRESETS } = await import('../providers.mjs')
 const vault = await import('../vault.mjs')
 
@@ -214,4 +214,44 @@ test('GET /api/attachments 取回附件字节 + 参数校验 + 超限 413', asyn
   delete process.env.MAILMSG_MAX_ATT_BYTES
   // 下载不得影响同步：账户仍 ready
   assert.equal((await J('/api/accounts')).body.find(a => a.id === acc).status, 'ready')
+})
+
+// 局域网真机验证（MAILMSG_BIND 显式放开监听）后，手机能看信/回信，但凭据仍只准从本机提交：
+// 绑定类接口对非 loopback 请求 403，且拒绝必须发生在试连与落库之前
+test('绑定类接口只认 loopback 请求（局域网可读，不交凭据）', async t => {
+  const m = await startMock({})
+  PRESETS.mock.imap.port = m.imapPort
+  PRESETS.mock.smtp.port = m.smtpPort
+  const engine = createSync()
+  const srv = createApp({ engine, isLoopback: () => false }).listen(0, '127.0.0.1') // 注入：把请求当远端来的
+  const dropAll = (eng, email) => { for (const a of vault.list().filter(x => x.email === email)) { eng.stop(a.id); vault.remove(a.id) } }
+  t.after(async () => { dropAll(engine, 'lan@x.com'); if (srv.listening) { srv.close(); srv.closeAllConnections() } await m.close() })
+  await new Promise(r => srv.once('listening', r))
+  const base = `http://127.0.0.1:${srv.address().port}`
+  const J = (p, o) => fetch(base + p, { headers: { 'Content-Type': 'application/json' }, ...o }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
+  for (const [p, body] of [['/api/accounts', { provider: 'mock', email: 'lan@x.com', kind: 'authcode', secret: 'any' }],
+    ['/api/oauth/start', { provider: 'gmail', clientId: 'cid', email: 'me@gmail.com' }]]) {
+    const r = await J(p, { method: 'POST', body: JSON.stringify(body) })
+    assert.equal(r.status, 403, `${p} 非本机请求须拒绝`)
+    assert.equal(r.body.code, 'NOT_LOOPBACK')
+    assert.match(r.body.hint, /127\.0\.0\.1/, `hint 要给出路：${r.body.hint}`)
+    assert.ok(!JSON.stringify(r.body).includes('any'), '响应不得回显凭据')
+  }
+  assert.ok(!vault.list().some(a => a.email === 'lan@x.com'), '拒绝须发生在落库之前')
+  // 纯函数口径：IPv4 回环 / IPv6 回环 / IPv4-mapped 回环放行；局域网、公网、未定义地址拒绝
+  for (const [addr, ok] of [['127.0.0.1', true], ['127.5.5.5', true], ['::1', true], ['::ffff:127.0.0.1', true],
+    ['192.168.40.122', false], ['10.0.0.5', false], ['::ffff:192.168.1.7', false], ['::', false], [undefined, false]]) {
+    assert.equal(isLoopbackAddr(addr), ok, `isLoopbackAddr(${addr})`)
+  }
+  // 默认参数：电脑上的绑定页（本机请求）不得被守卫挡住
+  const engine2 = createSync()
+  const srv2 = createApp({ engine: engine2 }).listen(0, '127.0.0.1')
+  let acc2
+  t.after(async () => { if (acc2) engine2.stop(acc2); dropAll(engine2, 'ok@x.com'); srv2.close(); srv2.closeAllConnections() })
+  await new Promise(r => srv2.once('listening', r))
+  const res2 = await fetch(`http://127.0.0.1:${srv2.address().port}/api/accounts`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: 'mock', email: 'ok@x.com', kind: 'authcode', secret: 'any' }) })
+  assert.equal(res2.status, 201, `本机绑定应放行：${JSON.stringify(await res2.json().catch(() => null))}`)
+  acc2 = (await res2.json().catch(() => ({})))?.id
+  if (acc2) vault.remove(acc2)
 })

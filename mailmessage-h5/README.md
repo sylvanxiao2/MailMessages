@@ -35,12 +35,14 @@ MAILMSG_MOCK=1 node index.mjs
 ```
 
 - **凭据红线**：授权码/密码/OAuth Client ID 只在绑定页提交到本机服务并加密保管，接口/页面/日志永不回显；`server/data/` 不入包。
-- **服务只绑 `127.0.0.1`**，CORS 仅放行 localhost/127.0.0.1；前端永不渲染邮件 HTML（仅纯文本）。
+- **服务默认只绑 `127.0.0.1`**，CORS 仅放行 localhost/127.0.0.1；前端永不渲染邮件 HTML（仅纯文本）。
+- **手机真机验证（可选，仅可信局域网）**：`MAILMSG_BIND=0.0.0.0 node index.mjs` 后，启动日志会打印本机局域网 IPv4，iPhone 与电脑连同一个 Wi-Fi，Safari 打开 `http://<该地址>:8787`（Windows 首次需放行防火墙 8787），再「共享 → 添加到主屏幕」就是全屏 App 式体验。这是 H5，**不需要也不能做 `.ipa` 安装包**。**凭据红线不因放开监听而让步**：绑定与 OAuth 发起只认从本机来的请求，手机上点绑定会得到 403 与提示「请在电脑上打开 127.0.0.1 完成绑定」——所以流程是「电脑绑好 → 手机看信/回信/点附件/等 IDLE 推送」，验完去掉 `MAILMSG_BIND` 重启回 loopback。Gmail/Outlook 的 OAuth 回调地址必须逐字是 `http://127.0.0.1:8787/...`，换设备就对不上，因此 OAuth 类只能在电脑上绑。
 - **首拉近 30 天、每文件夹（INBOX+Sent）最多 200 封**；IDLE 实时推送、断线指数退避重连、已读双向同步、UIDVALIDITY 变更全量重建。
 - 真实服务商（QQ/网易/Gmail/Outlook）逐项手动验证见 **`docs/real-provider-checklists.md`**。其中**网易 163（授权码）已真机实测**：绑定转「已同步」、近 30 天会话与中文主题正常、回复已发出；
   该轮暴露的「已发送文件夹名不是 Sent → 引擎永久离线 → 回复发不出去」已修复（该文件文末有实测记录）。IDLE 实时性、已读同步、Sent 副本尚待逐项回报，QQ/Gmail/Outlook 未连过。
 - **附件按需下载**：会话里点开附件条目，本机服务才按 `UID + 文件夹 + IMAP 段号` 向邮箱取那一段字节（≤10MiB，`MAILMSG_MAX_ATT_BYTES` 可调，超限回 413 并提示去网页端下载）；图片就地预览，其余保存到下载目录。附件正文不进缓存、不落盘，响应带 `Content-Disposition: attachment` + `nosniff`，绝不在应用内渲染邮件附件。
 - 端到端自检（需先 `npm run build`）：`node test/e2e-live.mjs`（自起 mock+服务+headless Chrome，退出码 0=全过，九项）。
+- 手机真机步骤与逐项清单见 **`docs/real-provider-checklists.md`** 的「iPhone 真机验证」一节。
 
 ## 三方接入（广告 / 游戏 / 小程序，可选）
 
@@ -113,7 +115,7 @@ server/               live 模式本机服务（Node ≥22）：index/api/sync/m
 test/e2e-live.mjs     live 端到端自检（headless Chrome CDP，自起 mock+服务）
 test/e2e-adapters.mjs 三方接入端到端自检（假联盟素材站 + headless Chrome）
 DESIGN.md             三主题设计系统（令牌表/字阶/组件/对比度实测/深链/异常态/走查验收/live 模式）
-verification.json     浏览器实测记录（43 项检查：demo 31 + live C32–C37 + 三方接入 C38 + 合并前审阅 C39 + 附件按需下载与嵌套正文 C40–C43，含产物 sha256 与局限说明）
+verification.json     浏览器实测记录（44 项检查：demo 31 + live C32–C37 + 三方接入 C38 + 合并前审阅 C39 + 附件/嵌套正文/真机通道 C40–C44，含产物 sha256 与局限说明）
 ```
 
 ## 实现说明
@@ -136,4 +138,7 @@ verification.json     浏览器实测记录（43 项检查：demo 31 + live C32�
 - 15 张预览截图逐张目视无溢出/裁切/不可读；桌面与移动布局均验证；QA 轮全视图 × 三主题对比度/几何复扫零失败（verification.json C13–C16）。
 - 异常态 edge 轮（C17–C21）：发件人 read-only 跟随邮箱范围；搜索/待办/广告空态区分并可恢复；5 详情视图 not-found 带返回出口（修复 lastMsg 空安全启动崩溃）；汇率负数钳制与输入长度上限；新增元素三主题对比度 ≥4.5:1。六态矩阵 14 屏 47 态见 `spark-output/edge/mailmessage.md`。
 - 设计走查 check 轮（C22–C27）：13 项发现全修复复验——草稿无损闭环（固定草稿横幅+继续编辑）、抄送成为群成员、深链白名单、发现徽标 99+、反应游戏定时器清理、裸输入地址跨页保留、标签编辑落地、待办 aria 动态、下拉 Escape、解绑撤销恢复范围、签名去重、天气横向滚动条主题化；320×568 九屏无溢出；draft-bar 三主题对比度 5.24/9.16/5.61。
+- iPhone 真机通道（C44）：监听地址改读 `MAILMSG_BIND`（默认仍 `127.0.0.1`，红线不动），显式放开时启动日志打印局域网地址并两行警示；
+  `POST /api/accounts` 与 `/api/oauth/start` 先过 `requireLoopback`，非本机来源 403 `NOT_LOOPBACK` + hint 指路回电脑，**拒绝发生在试连与落库之前**；
+  `isLoopbackAddr` 认 IPv4 127/8、`::1`、双栈 `::ffff:127.x`，取不到地址按非本机拒绝。前端零改动（API 走相对路径，手机从本机服务托管的 dist 打开即同源）。
 - 设计验收 qa 轮（C28–C31）：9 维度 5 项 deviations 全修复复验——11 个 `--grad-*` 入口渐变令牌×3 主题（paper 逐字不变、36 对比度配对零失败）、night todo 图标 on-primary、写信发送 disabled 态、字阶/白名单文档对齐；响应式四断点（900/1280/320/667×375）实测无溢出；check 13 findings 复核 13/13 解决。

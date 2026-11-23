@@ -21,11 +21,16 @@ const HINTS = {
   ATTACHMENT_TOO_LARGE: '附件过大，请在邮箱网页端下载',
   ATTACHMENT_FAILED: '附件下载失败，请确认邮箱同步在线后重试',
   SYNC_OFF: '邮件同步未就绪，请稍候或在「我 → 绑定邮箱」重连',
+  NOT_LOOPBACK: '绑定邮箱请在运行本服务的电脑上打开 http://127.0.0.1:8787 完成；局域网里的手机只用来看信与回信',
 }
 // brief Step 3 错误归一 helper；VALIDATION 的 hint 按 message（brief HINTS 表：VALIDATION→按 message）
 // 未归一（无 code）的意外错误只回固定文本：底层 message 可能带绝对路径或库内部信息，不进响应
 const fail = (res, e, st = 400) => res.status(st).json({ code: e.code || 'SERVER', message: e.code ? e.message : '服务内部错误，请稍后重试', hint: e.code === 'VALIDATION' ? e.message : HINTS[e.code] || '请稍后重试' })
-const statusFor = e => e.code === 'NOT_FOUND' ? 404 : e.code === 'ATTACHMENT_TOO_LARGE' ? 413 : (!e.code || e.code === 'SERVER') ? 500 : 400
+const statusFor = e => e.code === 'NOT_FOUND' ? 404 : e.code === 'ATTACHMENT_TOO_LARGE' ? 413
+  : e.code === 'NOT_LOOPBACK' ? 403 : (!e.code || e.code === 'SERVER') ? 500 : 400
+/** 请求是否到达本机回环地址：IPv4 127/8、IPv6 ::1、以及双栈下的 IPv4-mapped ::ffff:127.x
+    地址取不到（undefined）按「非本机」处理——凭据红线宁可拒绝也不放行未知来源 */
+export const isLoopbackAddr = addr => /^(127\.|::1$|::ffff:127\.)/.test(String(addr || ''))
 const err = (code, message) => Object.assign(new Error(message), { code })
 // express4 不自动捕获 async 异常：统一包一层走错误归一
 const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => fail(res, e, statusFor(e)))
@@ -42,7 +47,8 @@ async function trialConnect(provider, auth) {
   try { await client.logout() } catch { try { client.close() } catch { /* 已断开 */ } }
 }
 
-export function createApp({ engine, wx = createWechat() }) {
+// isLoopback 可注入仅供测试（真机联调时监听会放开到局域网，见 index.mjs 的 MAILMSG_BIND）
+export function createApp({ engine, wx = createWechat(), isLoopback = req => isLoopbackAddr(req.socket && req.socket.localAddress) }) {
   const app = express()
   const states = new Map() // oauth state → {provider,clientId,email,verifier,expiresAt}
   // CORS：仅放行 loopback http 源（spec §2），其余源不设 ACAO
@@ -58,6 +64,10 @@ export function createApp({ engine, wx = createWechat() }) {
     next()
   })
   app.use(express.json())
+  // 凭据红线：绑定类接口只认从 loopback 进来的请求。放开局域网监听（MAILMSG_BIND）是为了让手机
+  // 看信/回信，授权码与 OAuth 发起仍不得经局域网明文 HTTP 上本机；拒绝在试连与落库之前
+  const requireLoopback = (req, res, next) => isLoopback(req) ? next()
+    : fail(res, err('NOT_LOOPBACK', '绑定邮箱只能在运行本服务的电脑上发起'), 403)
 
   // mock 标志仅供绑定页决定是否展示 Mock 预设；不暴露任何凭据信息
   app.get('/api/health', (req, res) => res.json({ ok: true, mode: 'live', version: '0.1.0', mock: process.env.MAILMSG_MOCK === '1' }))
@@ -65,7 +75,7 @@ export function createApp({ engine, wx = createWechat() }) {
   // 列表：vault.list() 白名单形状 + 运行状态，无任何凭据字段
   app.get('/api/accounts', (req, res) => res.json(vault.list().map(r => ({ ...r, status: engine.status(r.id), error: engine.errorOf(r.id) }))))
 
-  app.post('/api/accounts', wrap(async (req, res) => {
+  app.post('/api/accounts', requireLoopback, wrap(async (req, res) => {
     const { provider, email, kind, secret } = req.body || {}
     if (!provider || !email || !kind || !secret) throw err('VALIDATION', '缺少必填字段：provider/email/kind/secret')
     if (kind === 'oauth2') throw err('VALIDATION', 'oauth2 请通过 /api/oauth/start 授权绑定')
@@ -85,7 +95,7 @@ export function createApp({ engine, wx = createWechat() }) {
     res.json({ ok: true })
   }))
 
-  app.post('/api/oauth/start', wrap(async (req, res) => {
+  app.post('/api/oauth/start', requireLoopback, wrap(async (req, res) => {
     // email 随 start 收集并存入 state：exchangeCode 不返回邮箱，而试连/落库需要 user
     const { provider, clientId, email } = req.body || {}
     if (!provider || !clientId || !email) throw err('VALIDATION', '缺少必填字段：provider/clientId/email')
