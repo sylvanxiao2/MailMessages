@@ -245,6 +245,10 @@ function MeTab() {
       <Card>
         <Cell icon={<Icon name="mail" size={20} />} iconBg="var(--grad-tag)" title="绑定邮箱"
           sub={`${state.accounts.length} 个账号 · 主账号 ${state.accounts.find(a => a.primary)?.email || '未设置'}`} onClick={() => S.push('accounts')} />
+        {S.mode() === 'live' && (
+          <Cell icon={<Icon name="trash" size={20} />} iconBg="var(--grad-inbox)" iconColor="#4A2E00" title="回收站"
+            sub="删除的邮件在邮箱服务商那边 · 可恢复或彻底删除" onClick={() => S.push('trash')} />
+        )}
         <Cell icon={<Icon name="gear" size={20} />} iconBg="var(--grad-settings)" title="设置" sub="通知 · 外观风格 · 字号 · 签名" onClick={() => S.push('settings')} />
         <Cell icon={<Icon name="info" size={20} />} iconBg="var(--grad-about)" iconColor="#4A2E00" title="关于邮信" onClick={() => S.push('about')} />
       </Card>

@@ -223,8 +223,22 @@ export async function threadSheet(id) {
   else if (key === 'read') S.markReadToggle(id)
   else if (key === 'mute') S.toggleThread(id, 'muted')
   else if (key === 'clear') {
-    if (await confirmDialog({ title: '清空聊天记录？', content: `将删除该会话的 ${t.messages.length} 封邮件，可在提示中撤销。`, okText: '清空', danger: true })) S.clearChat(id)
+    const live = S.mode() === 'live'
+    if (await confirmDialog({
+      title: '清空聊天记录？',
+      content: live
+        ? `只清掉本机上这个会话的历史显示，邮箱里的 ${t.messages.length} 封邮件不会被删除；收到该会话的新邮件时，旧邮件会随同步重新出现。`
+        : `将删除该会话的 ${t.messages.length} 封邮件，可在提示中撤销。`,
+      okText: '清空', danger: true,
+    })) S.clearChat(id)
   } else if (key === 'del') {
-    if (await confirmDialog({ title: '删除该会话？', content: `「${S.threadName(t)}」将从列表移除，可撤销。`, okText: '删除', danger: true })) S.delThread(id)
+    const live = S.mode() === 'live'
+    if (await confirmDialog({
+      title: '删除该会话？',
+      content: live
+        ? `「${S.threadName(t)}」的邮件会在邮箱里被删除（一般进该邮箱的回收站），提示条里可撤销。`
+        : `「${S.threadName(t)}」将从列表移除，可撤销。`,
+      okText: '删除', danger: true,
+    })) S.delThread(id)
   }
 }

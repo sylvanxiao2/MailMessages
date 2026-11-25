@@ -10,7 +10,7 @@ import Picker from './views/Picker.jsx'
 import ChatInfo from './views/ChatInfo.jsx'
 import { ContactDetail, Strangers, Groups, Tags } from './views/ContactsViews.jsx'
 import { Rss, Feed, Article, Ads, Games, Memory, Reaction, GameFrame, Minis, Todo, Fx, Weather, Adapters } from './views/DiscoverViews.jsx'
-import { Profile, EditProfile, Accounts, AddAccount, BindLive, Settings, Signature, About } from './views/MeViews.jsx'
+import { Profile, EditProfile, Accounts, AddAccount, BindLive, Settings, Signature, About, Trash } from './views/MeViews.jsx'
 import { GateLogin, RemoteAccess } from './views/Remote.jsx'
 import { isGated } from './gate.js'
 
@@ -20,7 +20,7 @@ const VIEWS = {
   rss: Rss, feed: Feed, article: Article, ads: Ads, games: Games, memory: Memory, reaction: Reaction, game: GameFrame,
   minis: Minis, todo: Todo, fx: Fx, weather: Weather, adapters: Adapters,
   profile: Profile, editProfile: EditProfile, accounts: Accounts, addAccount: AddAccount, bindLive: BindLive,
-  settings: Settings, signature: Signature, about: About, remoteAccess: RemoteAccess,
+  settings: Settings, signature: Signature, about: About, remoteAccess: RemoteAccess, trash: Trash,
 }
 
 function StatusBar() {

@@ -36,6 +36,7 @@ const profile = mkdtempSync(join(tmpdir(), 'e2e-chrome-'))
 const ORIGIN = `http://127.0.0.1:${ports.backend}`
 let mock, backend, chrome, ws, msgId = 0
 const pending = new Map()
+let deleteStub = null
 
 async function cleanup() {
   try { ws?.close() } catch {}
@@ -61,6 +62,20 @@ const evalJs = async expression => {
 const waitFor = async (expr, ms, label) => {
   const t0 = Date.now()
   while (Date.now() - t0 < ms) { if (await evalJs(expr)) return true; await sleep(300) }
+  if (process.env.E2E_VERBOSE) {
+    const snap = await evalJs(`(async () => {
+      let trash = null
+      try {
+        const accounts = await (await fetch('/api/accounts')).json()
+        const id = accounts[0] && accounts[0].id
+        const r = await fetch('/api/trash?account=' + id)
+        trash = { status: r.status, body: await r.json() }
+      } catch (e) { trash = { error: String(e) } }
+      return { hash: location.hash, text: document.body.innerText.slice(0, 2500),
+        rows: [...document.querySelectorAll('.acct-item .aemail')].map(x => x.textContent.trim()), trash }
+    })()`)
+    console.error('[waitFor] ' + label + '\n' + JSON.stringify(snap, null, 2))
+  }
   throw new Error(`waitFor 超时(${ms}ms): ${label}`)
 }
 // 仅改 hash 属同文档导航不触发 bootFromHash；加 ?v= 查询位强制整页重载
@@ -78,7 +93,8 @@ const waitSent = async n => {
 
 try {
   // ---------- 起 mock + 后端 ----------
-  mock = await startMock({ imapPort: ports.imap, smtpPort: ports.smtp })
+  // ④-B：带独立回收箱（SPECIAL-USE 报 \Trash），删除才走得到「COPY 进回收站 + UID EXPUNGE」这条真实路径
+  mock = await startMock({ imapPort: ports.imap, smtpPort: ports.smtp, folders: ['INBOX', 'Sent', 'Trash'] })
   // ④-A 夹具：一封 2020 年的信。首拉按 30 天窗口过滤，IDLE 也永远不会推它（注入在连接建立之前），
   // 所以它从头到尾不在本机缓存里 —— 只有服务商侧 IMAP SEARCH 能命中它
   mock.inject(['From: Old Friend <old@x.com>', 'To: me@x.com', 'Subject: 窗口外的旧档案', 'Date: Wed, 01 Jan 2020 00:00:00 +0000',
@@ -98,7 +114,24 @@ try {
   const target = await waitForTarget(ports.cdp)
   ws = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej })
-  ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result) } }
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data)
+    if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result) }
+    if (process.env.E2E_VERBOSE && m.method === 'Runtime.exceptionThrown') console.error('[page exception] ' + JSON.stringify(m.params.exceptionDetails))
+    if (process.env.E2E_VERBOSE && m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) console.error('[page console] ' + m.params.type + ' ' + JSON.stringify(m.params.args.map(a => a.value || a.description)))
+    if (m.method === 'Fetch.requestPaused') {
+      const { requestId, request } = m.params
+      if (deleteStub && new URL(request.url).pathname === '/api/messages/delete') {
+        const payload = deleteStub
+        deleteStub = null
+        send('Fetch.fulfillRequest', { requestId, responseCode: 200,
+          responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+          body: Buffer.from(JSON.stringify(payload)).toString('base64') }).catch(e => console.error(e))
+      } else {
+        send('Fetch.continueRequest', { requestId }).catch(e => console.error(e))
+      }
+    }
+  }
   ws.onclose = () => { for (const p of pending.values()) p.rej(new Error('ws closed')); pending.clear() }
   await send('Page.enable'); await send('Runtime.enable'); await send('DOM.enable') // DOM：G7 用 setFileInputFiles 真实选文件
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
@@ -240,7 +273,7 @@ try {
   record('G4 断网→离线横幅 + 发送禁用', offlineDom.banner && sendDisabled === true, `banner=${offlineDom.banner} disabled=${sendDisabled}`)
 
   // ---------- G5：服务恢复 → 退避重连 → 续拉新邮件 ----------
-  mock = await startMock({ imapPort: ports.imap, smtpPort: ports.smtp, uidBase: prevMaxUid }) // 同端口重启（fixtures 复位，UID 续接不复用）
+  mock = await startMock({ imapPort: ports.imap, smtpPort: ports.smtp, uidBase: prevMaxUid, folders: ['INBOX', 'Sent', 'Trash'] }) // 同端口重启（fixtures 复位，UID 续接不复用；回收箱必须一起续上，否则重连后引擎按「无回收站」降级成软删除）
   // 页内探测给 fetch 2s 上限：机器忙时挂住的请求会把这条 20s 预算变成一次 30s 的 CDP 超时，
   // 报错只剩「超时」二字；让每次都尽快返回，预算才真的管得住，断言（status==='ready'）分毫未放
   await waitFor(`(async () => { try { const a = await (await fetch('/api/accounts', { signal: AbortSignal.timeout(2000) })).json(); return a[0] && a[0].status === 'ready' } catch { return false } })()`, 20000, '重连恢复 ready')
@@ -419,12 +452,154 @@ try {
     before10.n >= 20 && after10.n - before10.n === expectAdd && after10.uniq === after10.n && after10.toasts === 0,
     `第一页=${before10.n} 翻页后=${after10.n} 服务端总数=${after10.total} 应补=${expectAdd} 去重后=${after10.uniq} 📬=${after10.toasts}`)
 
+  // ---------- ④-B 删除三态：会话删除落到服务商、回收站页恢复、彻底删除真清除 ----------
+  // 页内动作全靠文案定位（⋯ 面板 / 确认框 / 提示条撤销都是文案，不是测试专属的 data-*）
+  const tapSheet = async text => {
+    await waitFor(`!![...document.querySelectorAll('.adm-action-sheet-button-item')].find(a => a.textContent.trim() === ${JSON.stringify(text)})`, 8000, '操作项 ' + text)
+    await evalJs(`(() => { [...document.querySelectorAll('.adm-action-sheet-button-item')].find(a => a.textContent.trim() === ${JSON.stringify(text)}).click(); return 'ok' })()`)
+  }
+  const tapDialog = async text => {
+    await waitFor(`!![...document.querySelectorAll('.adm-dialog-button')].find(b => b.textContent.trim() === ${JSON.stringify(text)})`, 8000, '确认按钮 ' + text)
+    return evalJs(`(() => { const c = document.querySelector('.adm-dialog-content'); const t = c ? c.textContent.trim() : ''
+      ;[...document.querySelectorAll('.adm-dialog-button')].find(b => b.textContent.trim() === ${JSON.stringify(text)}).click(); return t })()`)
+  }
+  const delThreadUI = async rowText => {
+    const found = await evalJs(`(() => { const r = [...document.querySelectorAll('.thread')].find(x => x.textContent.includes(${JSON.stringify(rowText)})); if (!r) return false; r.querySelector('.more-btn').click(); return true })()`)
+    if (!found) throw new Error('会话行未找到: ' + rowText)
+    await tapSheet('删除会话')
+    const confirmText = await tapDialog('删除')
+    await waitFor(`[...document.querySelectorAll('.mm-toast')].some(t => /回收站|已删除|标记删除|删除失败|部分完成/.test(t.textContent))`, 15000, '删除结果提示')
+    return { confirmText, toasts: await evalJs(`[...document.querySelectorAll('.mm-toast')].map(t => t.textContent.trim())`) }
+  }
+  // 服务商侧有没有这封信只看 /api/threads（引擎缓存就是它的真相），轮询到期望值为止
+  const waitSrvHas = async (subject, want) => {
+    try {
+      await waitFor(`(async () => { try {
+        const a = await (await fetch('/api/accounts', { signal: AbortSignal.timeout(3000) })).json()
+        const t = await (await fetch('/api/threads?account=' + a[0].id, { signal: AbortSignal.timeout(3000) })).json()
+        return t.threads.some(x => (x.messages || []).some(m => (m.subject || '').includes(${JSON.stringify(subject)}))) === ${want}
+      } catch { return false } })()`, 20000, `服务商侧「${subject}」存在=${want}`)
+      return true
+    } catch { return false }
+  }
+  const mail = (from, subject, mid, body) => ['From: ' + from, 'To: me@x.com', 'Subject: ' + subject, 'Message-ID: ' + mid,
+    'Date: Sat, 21 Nov 2026 18:00:00 +0000', 'Content-Type: text/plain', '', body, ''].join('\r\n')
+
+  // G11：负向对照 —— 摘掉 deleteMessages 的 COPY（改成只打 \Deleted）→「回收站 1 封」失败；
+  //      摘掉撤销回调里的 /messages/restore →「服务商侧邮件复得=false」这条超时（撤销只把行放回列表，信还在回收站）
+  const inbox0 = mock.boxOf('INBOX').length
+  mock.inject(mail('Del Peer <del@x.com>', 'E2E 待删除', '<e2e-del-1@x>', 'DEL-BODY-1'))
+  await goto('#/?entered=1&tab=chats')
+  await waitFor(`[...document.querySelectorAll('.thread')].some(x => x.textContent.includes('E2E 待删除'))`, 20000, '待删除会话上屏')
+  const del1 = await delThreadUI('E2E 待删除')
+  const afterDel = { inbox: mock.boxOf('INBOX').length, trash: mock.boxOf('Trash').length }
+  const rowGone = await evalJs(`!document.body.innerText.includes('E2E 待删除')`)
+  await waitSrvHas('E2E 待删除', false)
+  const undoOk = await waitFor(`(() => { const t = [...document.querySelectorAll('.mm-toast')].find(x => x.textContent.includes('回收站'))
+    const b = t && t.querySelector('.undo'); if (!b) return false; b.click(); return true })()`, 9000, '删除提示里的「撤销」')
+  const rowBack = await waitFor(`[...document.querySelectorAll('.thread')].some(x => x.textContent.includes('E2E 待删除'))`, 20000, '撤销后会话回到列表')
+  const srvBack = await waitSrvHas('E2E 待删除', true)
+  const afterUndo = { inbox: mock.boxOf('INBOX').length, trash: mock.boxOf('Trash').length }
+  record('G11 删除会话→服务商回收站（COPY + UID EXPUNGE），撤销原路搬回',
+    /回收站/.test(del1.confirmText) && del1.toasts.some(t => /回收站/.test(t)) && rowGone && undoOk && rowBack && srvBack
+    && afterDel.trash === 1 && afterDel.inbox === inbox0 && afterUndo.trash === 0 && afterUndo.inbox === inbox0 + 1,
+    `确认=${JSON.stringify(del1.confirmText.slice(0, 24))} toast=${JSON.stringify(del1.toasts)} 删后 收件箱${afterDel.inbox}/回收站${afterDel.trash} 撤销后 收件箱${afterUndo.inbox}/回收站${afterUndo.trash} 行消失=${rowGone} 撤销=${undoOk}/${rowBack}/${srvBack}（基线收件箱=${inbox0}）`)
+
+  mock.inject(mail('Partial Peer <partial@x.com>', 'E2E 部分失败', '<e2e-del-partial@x>', 'PARTIAL-BODY'))
+  await goto('#/?entered=1&tab=chats')
+  await waitFor(`[...document.querySelectorAll('.thread')].some(x => x.textContent.includes('E2E 部分失败'))`, 20000, '部分失败会话上屏')
+  await evalJs(`(() => {
+    const before = performance.getEntriesByType('resource').filter(x => x.name.includes('/api/messages/restore')).length
+    window.__restoreBefore = before
+    return before
+  })()`)
+  deleteStub = { partial: true, deleted: 0, moved: [], failed: [{ folder: 'INBOX', uid: 1 }], error: '部分完成：服务商未接受搬移' }
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/messages/delete', requestStage: 'Request' }] })
+  const partialDel = await delThreadUI('E2E 部分失败')
+  const partialToast = await evalJs(`(() => { const t = [...document.querySelectorAll('.mm-toast')].find(x => x.textContent.includes('部分完成')); return t ? { text: t.textContent.trim(), undo: !!t.querySelector('.undo') } : null })()`)
+  if (partialToast?.undo) await evalJs(`[...document.querySelectorAll('.mm-toast')].find(x => x.textContent.includes('部分完成')).querySelector('.undo').click()`)
+  await sleep(500)
+  const emptyRestore = await evalJs(`performance.getEntriesByType('resource').filter(x => x.name.includes('/api/messages/restore')).length > window.__restoreBefore`)
+  await send('Fetch.disable')
+  const partialNoUndo = !!partialToast && /部分完成/.test(partialToast.text) && !partialToast.undo
+  record('G11b 部分完成但零可撤销引用：不显示无效撤销，也不发空恢复请求',
+    partialNoUndo && !emptyRestore && partialDel.toasts.some(t => /部分完成/.test(t)),
+    `toast=${JSON.stringify(partialToast)} 删除提示=${JSON.stringify(partialDel.toasts)} 空恢复请求=${emptyRestore}`)
+  const inboxAfterPartial = mock.boxOf('INBOX').length
+
+  // G12：回收站页（live 独有入口）——列出、展开全文而不并回会话、恢复回原箱
+  mock.inject(mail('Trash Peer <trash@x.com>', 'E2E 回收站信', '<e2e-del-2@x>', 'TRASH-BODY-2'))
+  await goto('#/?entered=1&tab=chats')
+  await waitFor(`[...document.querySelectorAll('.thread')].some(x => x.textContent.includes('E2E 回收站信'))`, 20000, '待回收会话上屏')
+  await delThreadUI('E2E 回收站信')
+  await goto('#/?entered=1&tab=me')
+  await waitFor(`[...document.querySelectorAll('.mm-cell .ctitle')].some(x => x.textContent.trim() === '回收站')`, 15000, '「我」页回收站入口')
+  await evalJs(`(() => { [...document.querySelectorAll('.mm-cell .ctitle')].find(x => x.textContent.trim() === '回收站').click(); return 'ok' })()`)
+  await waitFor(`[...document.querySelectorAll('.acct-item .aemail')].some(x => x.textContent.includes('E2E 回收站信'))`, 25000, '回收站列出删除的信')
+  await goto('#/?entered=1&tab=me&view=trash')
+  await waitFor(`[...document.querySelectorAll('.acct-item .aemail')].some(x => x.textContent.includes('E2E 回收站信'))`, 20000, '回收站深链直达')
+  const trashDeepLink = await evalJs(`location.hash.includes('view=trash') && [...document.querySelectorAll('.nav-title')].some(x => x.textContent.includes('回收站'))`)
+  const trashHint = await evalJs(`(document.querySelector('.mm-hint .hint-line') || {}).textContent || ''`)
+  await evalJs(`(() => { [...document.querySelectorAll('.acct-item .aemail')].find(x => x.textContent.includes('E2E 回收站信')).click(); return 'ok' })()`)
+  await waitFor(`!!document.querySelector('.trash-mail')`, 25000, '回收站里展开全文')
+  const trashBody = await evalJs(`[...document.querySelectorAll('.trash-mail')].map(x => x.textContent).join('|')`)
+  const stillOut = await waitSrvHas('E2E 回收站信', false) // 取全文只喂这一行，不得把已删的信写回会话
+  await evalJs(`(() => { const r = [...document.querySelectorAll('.acct-item')].find(x => x.textContent.includes('E2E 回收站信'))
+    ;[...r.querySelectorAll('.aacts button')].find(b => b.textContent.trim() === '恢复').click(); return 'ok' })()`)
+  await waitFor(`!!document.querySelector('.mm-empty')`, 25000, '恢复后回收站空了')
+  const restored = await waitSrvHas('E2E 回收站信', true)
+  const afterRestore = { inbox: mock.boxOf('INBOX').length, trash: mock.boxOf('Trash').length }
+  record('G12 回收站页：列出→展开全文（不并回会话）→恢复到收件箱',
+    trashDeepLink && /Trash/.test(trashHint) && /TRASH-BODY-2/.test(trashBody) && stillOut && restored
+    && afterRestore.trash === 0 && afterRestore.inbox === inboxAfterPartial + 1,
+    `深链=${trashDeepLink} 说明=${JSON.stringify(trashHint.trim())} 全文=${/TRASH-BODY-2/.test(trashBody)} 仍在回收站不进会话=${stillOut} 恢复=${restored} 恢复后 收件箱${afterRestore.inbox}/回收站${afterRestore.trash}（部分失败前基线=${inboxAfterPartial}）`)
+
+  // G13：彻底删除走 UID EXPUNGE —— 回收站清空且收件箱不因此多出一封（不是「恢复」穿了「清除」的马甲）
+  mock.inject(mail('Purge Peer <purge@x.com>', 'E2E 待清除', '<e2e-del-3@x>', 'PURGE-BODY-3'))
+  await goto('#/?entered=1&tab=chats')
+  await waitFor(`[...document.querySelectorAll('.thread')].some(x => x.textContent.includes('E2E 待清除'))`, 20000, '待清除会话上屏')
+  await delThreadUI('E2E 待清除')
+  const inboxBeforePurge = mock.boxOf('INBOX').length
+  await goto('#/?entered=1&tab=me')
+  await waitFor(`[...document.querySelectorAll('.mm-cell .ctitle')].some(x => x.textContent.trim() === '回收站')`, 15000, '回收站入口(清除)')
+  await evalJs(`(() => { [...document.querySelectorAll('.mm-cell .ctitle')].find(x => x.textContent.trim() === '回收站').click(); return 'ok' })()`)
+  await waitFor(`[...document.querySelectorAll('.acct-item .aemail')].some(x => x.textContent.includes('E2E 待清除'))`, 25000, '回收站列出待清除')
+  await evalJs(`(() => { const r = [...document.querySelectorAll('.acct-item')].find(x => x.textContent.includes('E2E 待清除'))
+    ;[...r.querySelectorAll('.aacts button')].find(b => b.textContent.trim() === '彻底删除').click(); return 'ok' })()`)
+  const purgeConfirm = await tapDialog('彻底删除')
+  await waitFor(`[...document.querySelectorAll('.mm-toast')].some(t => t.textContent.includes('已彻底删除'))`, 20000, '彻底删除提示')
+  await waitFor(`!!document.querySelector('.mm-empty')`, 25000, '彻底删除后回收站空了')
+  const goneEverywhere = await waitSrvHas('E2E 待清除', false)
+  const afterPurge = { inbox: mock.boxOf('INBOX').length, trash: mock.boxOf('Trash').length }
+  record('G13 彻底删除：服务商侧清除，不复活到收件箱',
+    /无法再恢复/.test(purgeConfirm) && goneEverywhere && afterPurge.trash === 0 && afterPurge.inbox === inboxBeforePurge,
+    `确认=${JSON.stringify(purgeConfirm.slice(0, 24))} 两侧皆无=${goneEverywhere} 清除后 收件箱${afterPurge.inbox}（清除前=${inboxBeforePurge}）/回收站${afterPurge.trash}`)
+
   // ---------- G6：切 demo → 种子数据回归 ----------
   await evalJs(`localStorage.setItem('mailmessage-mode','demo'); 'ok'`)
   await goto('#/?entered=1&tab=chats')
   await sleep(1500)
   const demoCount = await evalJs(`document.querySelectorAll('.thread').length`)
   record('G6 切 demo→种子回归（10 会话）', demoCount === 10, `thread=${demoCount}`)
+
+  // ---------- G14：demo 边界——回收站入口不出现，删除仍是本机移除 + 撤销（一句文案都没变） ----------
+  await goto('#/?entered=1&tab=me')
+  await waitFor(`[...document.querySelectorAll('.mm-cell .ctitle')].some(x => x.textContent.trim() === '绑定邮箱')`, 15000, 'demo「我」页渲染')
+  const demoCells = await evalJs(`[...document.querySelectorAll('.mm-cell .ctitle')].map(x => x.textContent.trim())`)
+  await goto('#/?entered=1&tab=chats')
+  await waitFor(`!!document.querySelector('.thread .more-btn')`, 15000, 'demo 会话列表')
+  const demoFirst = await evalJs(`(() => { const r = document.querySelector('.thread'); r.querySelector('.more-btn').click(); return r.textContent.trim().slice(0, 12) })()`)
+  await tapSheet('删除会话')
+  const demoConfirm = await tapDialog('删除')
+  await waitFor(`[...document.querySelectorAll('.mm-toast')].some(t => t.textContent.includes('会话已删除'))`, 10000, 'demo 删除提示（原文案）')
+  const demoDelCount = await evalJs(`document.querySelectorAll('.thread').length`)
+  const demoUndo = await waitFor(`(() => { const t = [...document.querySelectorAll('.mm-toast')].find(x => x.textContent.includes('会话已删除'))
+    const b = t && t.querySelector('.undo'); if (!b) return false; b.click(); return true })()`, 9000, 'demo 撤销')
+  await waitFor(`document.querySelectorAll('.thread').length === ${demoCount}`, 10000, 'demo 撤销后会话复原')
+  record('G14 demo 无回收站入口 + 删除走本机移除（文案与撤销逐字不变、不触网）',
+    !demoCells.includes('回收站') && /从列表移除/.test(demoConfirm) && !/回收站/.test(demoConfirm)
+    && demoDelCount === demoCount - 1 && demoUndo,
+    `我页单元格=${JSON.stringify(demoCells)} 确认=${JSON.stringify(demoConfirm.slice(0, 20))} 删除后=${demoDelCount}/${demoCount} 撤销=${demoUndo} 首行=${JSON.stringify(demoFirst)}`)
 } catch (e) {
   if (process.env.E2E_VERBOSE) console.error(e.stack) // 定位到行：只有 e.message 时，页内 eval 的语法错连是 G 几都分不清
   record('e2e 执行异常', false, e.message)

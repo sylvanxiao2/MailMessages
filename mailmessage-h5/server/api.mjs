@@ -36,6 +36,11 @@ const HINTS = {
   ATTACHMENT_FAILED: '附件下载失败，请确认邮箱同步在线后重试',
   SYNC_OFF: '邮件同步未就绪，请稍候或在「我 → 绑定邮箱」重连',
   MESSAGE_NOT_FOUND: '这封信不在该邮箱已同步的文件夹里，请在邮箱网页端查看',
+  // ④-B 删除：服务商侧的拒绝各有不同出路，不能都推给「稍后重试」
+  COPY_FAILED: '邮箱服务商没有接受这次搬移，请查看已完成部分后重试或在网页端操作',
+  ACCOUNT_MISMATCH: '邮件引用已过期或不属于当前账户，请刷新回收站后重试',
+  NOT_DELETED: '这封邮件没有被标记删除，无需恢复',
+  PURGE_UNSUPPORTED: '该服务商不支持按单封彻底清除，请在邮箱网页端的回收站里清空',
   NOT_LOOPBACK: '绑定邮箱请在运行本服务的电脑上打开 http://127.0.0.1:8787 完成；局域网里的手机只用来看信与回信',
   AUTH_REQUIRED: '请输入远程访问口令登录（口令在电脑上的「我 → 设置 → 远程访问」里设置）',
   AUTH_NOT_CONFIGURED: '远程访问尚未开放：请先在电脑上的「我 → 设置 → 远程访问」里设置口令',
@@ -269,6 +274,50 @@ export function createApp({ engine, wx = createWechat(), isLoopback = req => isL
     const out = await engine.pullOne(rec.id, { folder: String(req.query.folder || ''), uid })
     if (out.code) throw err(out.code === 'SYNC_OFF' ? 'SYNC_OFF' : out.code === 'REAUTH_NEEDED' ? 'REAUTH_NEEDED' : 'MESSAGE_NOT_FOUND', out.error || '邮件取回失败')
     res.json({ thread: out.thread })
+  }))
+
+  /* ---------- ④-B 删除落到服务商：会话里的「删除」不是本机隐藏，而是搬进邮箱自己的回收站 ----------
+     refs 是服务端给出的 {folder,uid} 引用（撤销要用删除回给的 moved，搬完 UID 会变）。
+     缺字段是调用方的错 → 400；账户不存在/已停同步 → 404；服务商侧拒绝 → 带原因的 4xx，绝不静默 */
+  const accountFromBody = body => {
+    const account = String((body && body.account) || '')
+    if (!account) throw err('VALIDATION', '请指定邮箱账户')
+    return accountOr404(account).id
+  }
+  const refsFromBody = v => {
+    if (!Array.isArray(v)) throw err('VALIDATION', '邮件引用格式不正确')
+    if (v.length > 200) throw err('VALIDATION', '单次最多操作 200 封邮件，请分批处理')
+    const refs = v.map(r => ({ account: String((r && r.account) || ''), folder: String((r && r.folder) || ''), uid: Number(r && r.uid) }))
+    if (refs.some(r => !r.folder || !Number.isInteger(r.uid) || r.uid < 1)) throw err('VALIDATION', '邮件引用不完整（需要所在文件夹与邮件编号）')
+    if (!refs.length) throw err('VALIDATION', '请先选择要操作的邮件')
+    return refs
+  }
+  // 引擎把服务商侧的失败折成返回值（不抛错）：ACCOUNT_NOT_FOUND 归到 404，REFS_MISSING 归到参数错
+  const orFail = out => {
+    if (!out || !out.code) return
+    const code = out.code === 'ACCOUNT_NOT_FOUND' ? 'NOT_FOUND' : out.code === 'REFS_MISSING' ? 'VALIDATION' : out.code
+    throw err(code, out.error || '邮件服务未完成该操作')
+  }
+  app.post('/api/messages/delete', wrap(async (req, res) => {
+    const out = await engine.deleteMessages(accountFromBody(req.body), refsFromBody(req.body && req.body.refs))
+    orFail(out)
+    res.json(out) // {mode:'trash'|'soft', deleted, moved} —— moved 就是撤销要用的引用
+  }))
+  app.post('/api/messages/restore', wrap(async (req, res) => {
+    const out = await engine.restoreMessages(accountFromBody(req.body), refsFromBody(req.body && req.body.refs))
+    orFail(out)
+    res.json(out)
+  }))
+  app.post('/api/messages/purge', wrap(async (req, res) => {
+    const out = await engine.purgeMessages(accountFromBody(req.body), refsFromBody(req.body && req.body.refs))
+    orFail(out)
+    res.json(out)
+  }))
+  // 回收站清单：服务商回收站 + 只打了删除标记的原件，同一封只算一条；folder=null 表示这家没有回收站
+  app.get('/api/trash', wrap(async (req, res) => {
+    const out = await engine.trashList(accountOr404(req.query.account).id)
+    orFail(out)
+    res.json(out)
   }))
 
   app.get('/api/threads/:id', wrap(async (req, res) => {

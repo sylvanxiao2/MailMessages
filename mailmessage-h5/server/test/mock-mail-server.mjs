@@ -114,10 +114,19 @@ const parseItems = s => {
 }
 // uidBase：同 UIDVALIDITY 下重启时续接编号——真实服务商的 UID 单调递增，客户端按水位增量拉；
 // 复用旧编号会让重启后注入的新邮件落在水位之下，永远拉不到
-// mailbox：整体替换默认夹具（自定 UID/日期/信封，用于「同步窗口外的信」这类场景），缺哪个箱就用默认那个
+// mailbox：整体替换默认夹具（自定 UID/日期/信封，用于「同步窗口外的信」这类场景），缺哪个箱就用默认那个；键为 INBOX / Sent / Trash
+// folders：暴露哪些 mailbox。除 INBOX 外，名字命中 TRASH_NAMES 的算回收箱，其余算「已发送」的别名
 // searchUnsupported：SEARCH 一律回 BAD，用来验服务商不支持搜索时引擎回落缓存搜
-export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sent'], uidBase = 0, mailbox = null, searchUnsupported = false } = {}) {
-  const opts = { searchUnsupported }
+// copyUnsupported：COPY 一律回 NO，用来验「搬不进回收站就不许删」
+// caps：能力声明。默认带 UIDPLUS（按 UID 精确 EXPUNGE）与 SPECIAL-USE（LIST 报 \Sent/\Trash），
+// 真实服务商基本如此；缺这些能力的降级路径用 caps 选项单独造
+const DEFAULT_CAPS = ['IMAP4rev1', 'IDLE', 'UIDPLUS', 'SPECIAL-USE']
+// 「已删除」在各服务商的名字：出现在 folders 里即按回收箱夹具填内容
+const TRASH_NAMES = ['Trash', '[Gmail]/Trash', '已删除', 'Deleted Messages']
+export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sent'], uidBase = 0, mailbox = null, searchUnsupported = false, copyUnsupported = false, caps = DEFAULT_CAPS, beforeCommand = null, omitCopyuid = false, copyFailAt = 0 } = {}) {
+  const opts = { searchUnsupported, copyUnsupported }
+  let copiesBeforeFailure = copyFailAt
+  const capLine = caps.join(' ')
   const defaults = {
     INBOX: [
       { uid: 1 + uidBase, flags: new Set(), raw: mail({}) },
@@ -125,12 +134,17 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
       { uid: 3 + uidBase, flags: new Set(), raw: attachMail() },
     ],
     Sent: [{ uid: 1 + uidBase, flags: new Set(['\\Seen']), raw: mail({ from: 'me@x.com', to: 'peer@x.com', subject: 'Re: Hi', mid: '<s1@x>' }) }],
+    Trash: [],
   }
-  const all = mailbox ? { INBOX: mailbox.INBOX || defaults.INBOX, Sent: mailbox.Sent || defaults.Sent } : defaults
-  // folders 选项：仅暴露列出的 mailbox；非 INBOX 的名字视为「已发送」的别名（真实服务商各异：Sent / Sent Messages / 已发送）
-  const sentName = folders.find(f => f !== 'INBOX')
-  const boxes = { ...(folders.includes('INBOX') ? { INBOX: all.INBOX } : {}) }
+  const all = mailbox ? { INBOX: mailbox.INBOX || defaults.INBOX, Sent: mailbox.Sent || defaults.Sent, Trash: mailbox.Trash || defaults.Trash } : defaults
+  // folders 选项：仅暴露列出的 mailbox；回收箱按名字认，其余非 INBOX 的名字视为「已发送」的别名（真实服务商各异：Sent / Sent Messages / 已发送）
+  const trashName = folders.find(f => TRASH_NAMES.includes(f))
+  const sentName = folders.find(f => f !== 'INBOX' && f !== trashName)
+  const boxes = {}
+  if (folders.includes('INBOX')) boxes.INBOX = all.INBOX
   if (sentName) boxes[sentName] = all.Sent
+  if (trashName) boxes[trashName] = all.Trash
+  const roleFlag = name => (name === sentName ? '\\Sent' : name === trashName ? '\\Trash' : null)
   const uidNext = list => Math.max(0, ...list.map(x => x.uid)) + 1 // 空箱时 Math.max() 是 -Infinity
   let uidValidity = 1, failAuth = false, idleTag = 'idle'
   const sent = [], storeLog = [], idleSockets = new Set(), sockets = new Set()
@@ -150,8 +164,8 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
     sock.on('close', () => { idleSockets.delete(sock); sock.selected = null }) // IDLE 客户端断开即清理，inject 不再写死 socket
     let box = null, buf = ''
     const send = s => sock.write(s + '\r\n')
-    send('* OK [CAPABILITY IMAP4rev1 IDLE] mock ready')
-    sock.on('data', d => {
+    send(`* OK [CAPABILITY ${capLine}] mock ready`)
+    sock.on('data', async d => {
       buf += d.toString('utf8')
       let i
       while ((i = buf.indexOf('\r\n')) >= 0) {
@@ -161,7 +175,8 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
         if (!m) continue
         const [, tag, uidPrefix, cmdRaw, args = ''] = m
         const cmd = cmdRaw.toUpperCase()
-        if (cmd === 'CAPABILITY') { send('* CAPABILITY IMAP4rev1 IDLE'); send(`${tag} OK`) }
+        if (beforeCommand) await beforeCommand({ cmd, args, uid: !!uidPrefix, folder: sock.selected })
+        if (cmd === 'CAPABILITY') { send(`* CAPABILITY ${capLine}`); send(`${tag} OK`) }
         else if (cmd === 'LOGIN') { if (failAuth) { failAuth = false; send(`${tag} NO auth failed`) } else send(`${tag} OK`) }
         else if (cmd === 'SELECT') {
           const name = args.replace(/"/g, '')
@@ -223,15 +238,49 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
         }
         else if (cmd === 'EXPUNGE') {
           if (!box) { send(`${tag} NO no mailbox selected`); continue }
+          // UID EXPUNGE <set>（UIDPLUS）只删集合内标了 \Deleted 的信；裸 EXPUNGE 删该箱全部 \Deleted（RFC 3501）。
+          // 两者必须分开：引擎在服务商不支持 UIDPLUS 时改用软删除，靠的就是「裸 EXPUNGE 会连坐」这条语义
+          const set = uidPrefix ? args.trim().split(/\s+/)[0] : null
+          const maxUid = Math.max(0, ...box.map(x => x.uid))
           for (let idx = box.length - 1; idx >= 0; idx--) { // RFC 3501：按 seq 降序逐条应答
-            if (box[idx].flags.has('\\Deleted')) {
-              box.splice(idx, 1)
-              // RFC 3501：untagged EXPUNGE 必须广播给所有选中该 mailbox 的连接（含 IDLE 中的），
-              // 否则其他客户端计数不更新，后续 EXISTS 与旧计数相同 → 不触发 exists 事件
-              for (const s of sockets) if (s.selected === sock.selected && !s.destroyed && s.writable) s.write(`* ${idx + 1} EXPUNGE\r\n`)
-            }
+            if (!box[idx].flags.has('\\Deleted')) continue
+            if (set && !matchSeq(set, box[idx].uid, maxUid)) continue
+            box.splice(idx, 1)
+            // RFC 3501：untagged EXPUNGE 必须广播给所有选中该 mailbox 的连接（含 IDLE 中的），
+            // 否则其他客户端计数不更新，后续 EXISTS 与旧计数相同 → 不触发 exists 事件
+            for (const s of sockets) if (s.selected === sock.selected && !s.destroyed && s.writable) s.write(`* ${idx + 1} EXPUNGE\r\n`)
           }
           send(`${tag} OK`)
+        }
+        else if (cmd === 'LIST' || cmd === 'LSUB') {
+          // imapflow 在 LIST-EXTENDED/rev2 会话里会带 RETURN (...) 选项组；mock 不报订阅态，原样剥掉
+          const rest = args.replace(/(^|\s)RETURN\s+\([^)]*\)/i, ' ').trim()
+          const pm = rest.match(/"(?:[^"]*)"\s+"([^"]*)"$/) || rest.match(/(?:\S+\s+)?(\S+)$/)
+          const pattern = pm ? pm[1] : '*'
+          for (const name of Object.keys(boxes)) {
+            if (pattern !== '*' && pattern !== '%' && name.toUpperCase() !== pattern.toUpperCase()) continue
+            const flags = ['\\HasNoChildren', roleFlag(name)].filter(Boolean).join(' ')
+            send(`* ${cmd} (${flags}) "/" ${q(name)}`)
+          }
+          send(`${tag} OK ${cmd} completed`)
+        }
+        else if (cmd === 'COPY') {
+          if (!box) { send(`${tag} NO no mailbox selected`); continue }
+          const dm = args.match(/^(.*?)\s+("(?:[^"]*)"|\S+)$/)
+          const failedCopy = copyFailAt > 0 && --copiesBeforeFailure === 0
+          const dest = dm && !opts.copyUnsupported && !failedCopy ? boxes[dm[2].replace(/"/g, '')] : null
+          if (!dest) { send(`${tag} NO [TRYCREATE] destination mailbox missing`); continue } // 目的地不存在：绝不静默丢弃，引擎据此放弃删除
+          const seq = dm[1].trim()
+          const max = uidPrefix ? Math.max(0, ...box.map(x => x.uid)) : box.length
+          const src = [], dst = []
+          for (const { mm, idx } of box.map((x, i) => ({ mm: x, idx: i })).filter(({ mm, idx }) => matchSeq(seq, uidPrefix ? mm.uid : idx + 1, max))) {
+            const copy = { uid: uidNext(dest), flags: new Set(mm.flags), raw: mm.raw }
+            dest.push(copy)
+            src.push(mm.uid); dst.push(copy.uid)
+            if (!omitCopyuid) send(`* ${idx + 1} COPYUID ${uidValidity} ${mm.uid} ${copy.uid}`)
+          }
+          if (!src.length) { send(`${tag} OK COPY completed (nothing copied)`); continue }
+          send(`${tag} OK${omitCopyuid ? '' : ` [COPYUID ${uidValidity} ${src.join(',')} ${dst.join(',')}]`} COPY completed`)
         }
         else if (cmd === 'SEARCH') {
           if (!box) { send(`${tag} NO no mailbox selected`); continue }
@@ -280,6 +329,7 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
   return new Promise(res => imap.listen(imapPort, '127.0.0.1', () => smtp.listen(smtpPort, '127.0.0.1', () => res({
     imapPort: imap.address().port, smtpPort: smtp.address().port, sent, storeLog,
     maxUid: (f = 'INBOX') => (boxes[f] ? Math.max(0, ...boxes[f].map(x => x.uid)) : 0), // 水位上界（重启续接编号用）
+    boxOf: (f = 'INBOX') => (boxes[f] || []).map(x => ({ uid: x.uid, flags: [...x.flags] })), // 该箱现有 UID 与标记（COPY/EXPUNGE 后核对源箱未被连坐）
     inject(raw, folder = 'INBOX') {
       const name = boxes[folder] ? folder : 'INBOX'
       const b = boxes[name]
@@ -288,6 +338,7 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
     },
     resetUidValidity() { uidValidity = 2 },
     failNextAuth() { failAuth = true },
+    disconnect() { for (const s of sockets) s.destroy() },
     connectionCount: () => sockets.size, // 存活 IMAP/SMTP 连接数（泄漏 socket 回归用）
     close: () => new Promise(r => { for (const s of sockets) s.destroy(); imap.close(() => smtp.close(r)) }),
   }))))

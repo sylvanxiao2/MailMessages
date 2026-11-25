@@ -104,3 +104,22 @@ export const searchNote = source => source === 'imap' ? '已搜索邮箱全部�
 /** 已发送文件夹名各服务商不同（Sent / Sent Messages / 已发送 / [Gmail]/Sent Mail）：只翻译 INBOX，其余原样显示 */
 export const folderLabel = f => !f ? '' : String(f).toUpperCase() === 'INBOX' ? '收件箱' : String(f)
 
+/** 会话 → 服务商侧的 {folder,uid} 引用清单（删除要用）。
+ *  只取服务端真实存在的信：本地乐观自发的副本（还没有 uid）、草稿都还没有 UID，
+ *  把它们报上去会误删同编号的别的信；同一封在收件箱/已发送各有一条，按 folder:uid 去重。 */
+export function refsOfThread(t) {
+  const out = [], seen = new Set()
+  for (const m of (t && t.messages) || []) {
+    if (!m || !m.folder || !Number.isInteger(m.uid) || m.uid < 1) continue
+    const k = m.folder + ':' + m.uid
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push({ folder: m.folder, uid: m.uid })
+  }
+  return out
+}
+
+/** 删除结果怎么说：搬进回收站与「只能打标记」是两回事，后者不能假称已进回收站 */
+export const deleteNote = out => out && out.mode === 'trash' ? '已移入该邮箱的回收站'
+  : out && out.mode === 'soft' ? '该邮箱没有独立回收站，已标记删除：仍可在邮箱网页端找回' : ''
+

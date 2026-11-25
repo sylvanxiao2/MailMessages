@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { hydrate, keepLocalOnly, mergeOlderThreads, dedupeHits, threadIdOfHit, searchNote, folderLabel } from './live-adapter.js'
+import { hydrate, keepLocalOnly, mergeOlderThreads, dedupeHits, threadIdOfHit, searchNote, folderLabel, refsOfThread, deleteNote } from './live-adapter.js'
 test('hydrate 保留 overlay + accounts 映射 + contacts 去重', () => {
   const old = { accounts: [], threads: [{ id: 'a1:<m1@x>', pinned: true, muted: false, draftData: { subject: 'D' }, messages: [] }], contacts: [{ address: 'peer@x.com', name: '旧名', saved: true }] }
   const out = hydrate(old, { accounts: [{ id: 'a1', email: 'me@x.com', provider: 'mock' }], threads: [{ id: 'a1:<m1@x>', type: 'single', peer: 'peer@x.com', messages: [{ id: '<m1@x>' }], unread: 1 }], contacts: [{ address: 'peer@x.com', name: '新名', saved: false }, { address: 'b@x.com', name: 'B', saved: false }] })
@@ -90,3 +90,29 @@ test('searchNote / folderLabel：来源与文件夹如实说明，不替服务�
   assert.equal(folderLabel(''), '')
 })
 
+
+// ④-B：删除要落到服务商，但会话里混着「本地乐观自发」（还没有 uid）与草稿 —— 那些服务端根本没有，
+// 拿它们去发 UID 会误删别的信；同一封在 INBOX/Sent 各有一条，也要按 folder:uid 去重
+test('refsOfThread：只取服务端真实存在的信，按 folder:uid 去重', () => {
+  const t = {
+    messages: [
+      { id: '<m1>', uid: 1, folder: 'INBOX' },
+      { id: '<m2>', uid: 2, folder: 'INBOX' },
+      { id: '<m2b>', uid: 2, folder: 'INBOX' },
+      { id: '<s1>', uid: 1, folder: '已发送' },
+      { id: '<local>', from: 'me' },              // 本地乐观自发：服务端还没有
+      { id: '<draft>' },                           // 草稿
+      null,
+    ],
+  }
+  assert.deepEqual(refsOfThread(t), [{ folder: 'INBOX', uid: 1 }, { folder: 'INBOX', uid: 2 }, { folder: '已发送', uid: 1 }])
+  assert.deepEqual(refsOfThread({ messages: [] }), [])
+  assert.deepEqual(refsOfThread(null), [], '会话不存在也不炸')
+})
+
+// 服务商没有独立回收站时，我们只打标记不真删：文案必须说清「还能在网页端找回」，不能假称已进回收站
+test('deleteNote：搬进回收站与只打标记，说法不同', () => {
+  assert.match(deleteNote({ mode: 'trash' }), /回收站/)
+  assert.match(deleteNote({ mode: 'soft' }), /网页端/)
+  assert.equal(deleteNote({}), '', '失败路径由调用方按错误码提示，这里不编文案')
+})

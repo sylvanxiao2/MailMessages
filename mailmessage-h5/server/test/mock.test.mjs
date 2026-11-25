@@ -319,3 +319,86 @@ test('SEARCH：TEXT 命中信头与正文（大小写不敏感）、UID SEARCH �
   assert.match((await ask('q9', 'UID SEARCH TEXT "不存在"')).join('\n'), /q9 OK/, '无命中仍是成功')
   sock.destroy()
 })
+
+// ④-B 删除的地基之一：服务商要能报出「已发送 / 已删除」到底叫什么名字（SPECIAL-USE），
+// 引擎才不会拿硬编码名去 SELECT 撞 NO
+test('LIST 报出文件夹与 SPECIAL-USE（imapflow client.list 解析）', async t => {
+  const mock = await startMock({ folders: ['INBOX', 'Sent Messages', 'Trash'] })
+  t.after(() => mock.close())
+  const { sock, waitFor, buf } = rawImap(mock.imapPort)
+  await waitFor(/^\* OK/m)
+  sock.write('l1 LIST "" "*"\r\n')
+  await waitFor(/^l1 OK/m)
+  const listed = buf().match(/^\* LIST .*/gm) || []
+  assert.equal(listed.length, 3, '每个 mailbox 一条 untagged LIST')
+  assert.ok(listed.some(l => /\(\\HasNoChildren\) "\/" "INBOX"/.test(l)), listed.join('\n'))
+  assert.ok(listed.some(l => /\\Sent.*"Sent Messages"/.test(l)), '已发送别名要带 \\Sent 标记')
+  assert.ok(listed.some(l => /\\Trash.*"Trash"/.test(l)), '回收箱要带 \\Trash 标记')
+  sock.destroy()
+  const client = mkClient(mock.imapPort)
+  try {
+    await withTimeout(client.connect(), 5000, 'connect')
+    const boxes = await withTimeout(client.list(), 5000, 'list')
+    const byUse = Object.fromEntries(boxes.filter(b => b.specialUse).map(b => [b.specialUse, b.path]))
+    assert.equal(byUse['\\Sent'], 'Sent Messages', 'imapflow 按 SPECIAL-USE 归名')
+    assert.equal(byUse['\\Trash'], 'Trash')
+  } finally { await client.logout().catch(() => {}) }
+})
+
+// ④-B 删除的地基之二：搬到回收箱靠 UID COPY，映射由 COPYUID 应答给出；
+// 目的地不存在必须 NO（引擎据此放弃删除，绝不能「复制失败还照删」）
+test('UID COPY 落到目标箱并回 COPYUID 映射；目的地不存在回 NO', async t => {
+  const mock = await startMock({ folders: ['INBOX', 'Sent', 'Trash'] })
+  t.after(() => mock.close())
+  const { sock, waitFor, buf } = rawImap(mock.imapPort)
+  await waitFor(/^\* OK/m)
+  sock.write('c1 SELECT INBOX\r\n')
+  await waitFor(/^c1 OK/m)
+  sock.write('c2 UID COPY 1,3 Trash\r\n')
+  await waitFor(/^c2 OK/m)
+  assert.ok(buf().includes('c2 OK [COPYUID 1 1,3 1,2]'), 'tagged OK 必须带 UIDPLUS 的 COPYUID 映射')
+  assert.deepEqual(mock.boxOf('Trash').map(x => x.uid), [1, 2], '回收箱按自身编号续接')
+  assert.deepEqual(mock.boxOf('INBOX').map(x => x.uid), [1, 2, 3], 'COPY 不动源箱')
+  sock.write('c3 SELECT Trash\r\n')
+  await waitFor(/^c3 OK/m)
+  const at = buf().length
+  sock.write('c4 UID FETCH 1 (BODY.PEEK[HEADER])\r\n')
+  await waitFor(/^c4 OK/m)
+  assert.match(buf().slice(at), /Subject: Hi/, '搬过去的是同一封信（原样字节）')
+  sock.write('c5 UID COPY 1 Nope\r\n')
+  assert.ok(await waitFor(/^c5 NO/m), '目的地不存在 → NO（不是静默成功）')
+  sock.destroy()
+})
+
+// ④-B 删除的地基之三：UID EXPUNGE（UIDPLUS）只删点名的那几封，裸 EXPUNGE 会连坐整箱 \Deleted。
+// 引擎正是靠这条差别决定「按 UID 精确清除」还是「只打标记不真删」
+test('UID EXPUNGE 只删集合内 \\\\Deleted；裸 EXPUNGE 连坐全部', async t => {
+  const mock = await startMock({})
+  t.after(() => mock.close())
+  const { sock, waitFor } = rawImap(mock.imapPort)
+  await waitFor(/^\* OK/m)
+  sock.write('x1 SELECT INBOX\r\n')
+  await waitFor(/^x1 OK/m)
+  sock.write('x2 STORE 1,2,3 +FLAGS (\\Deleted)\r\n')
+  await waitFor(/^x2 OK/m)
+  sock.write('x3 UID EXPUNGE 2\r\n')
+  await waitFor(/^x3 OK/m)
+  assert.deepEqual(mock.boxOf('INBOX').map(x => x.uid), [1, 3], '只清 uid2，另两封仍挂着 \\\\Deleted')
+  sock.write('x4 EXPUNGE\r\n')
+  await waitFor(/^x4 OK/m)
+  assert.deepEqual(mock.boxOf('INBOX'), [], '裸 EXPUNGE 把带标记的全清掉')
+  sock.destroy()
+})
+
+// 服务商声明不支持 UIDPLUS（caps 选项造出来）时，UID EXPUNGE 这种写法根本不会出现在真实链路上；
+// 这里钉住 caps 开关本身，避免降级用例其实跑在默认带 UIDPLUS 的夹具上
+test('caps 选项可关掉 UIDPLUS/SPECIAL-USE 声明', async t => {
+  const mock = await startMock({ caps: ['IMAP4rev1', 'IDLE'] })
+  t.after(() => mock.close())
+  const client = mkClient(mock.imapPort)
+  try {
+    await withTimeout(client.connect(), 5000, 'connect')
+    assert.equal(client.capabilities.has('UIDPLUS'), false)
+    assert.equal(client.capabilities.has('SPECIAL-USE'), false)
+  } finally { await client.logout().catch(() => {}) }
+})

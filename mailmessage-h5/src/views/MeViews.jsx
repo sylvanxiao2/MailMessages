@@ -4,7 +4,8 @@ import * as S from '../store.js'
 import { req, setMode } from '../api.js'
 import { PERM } from '../notify.js'
 import { BrandLogo, Icon } from '../icons.jsx'
-import { Cell, Card, EmptyBox, MeAvatar, NavTextBtn, PageNav, confirmDialog } from '../ui.jsx'
+import { Cell, Card, EmptyBox, Banner, Hint, MeAvatar, NavTextBtn, PageNav, Skeleton, confirmDialog } from '../ui.jsx'
+import { folderLabel } from '../live-adapter.js'
 
 /* ---------- 个人资料 ---------- */
 export function Profile() {
@@ -376,6 +377,64 @@ export function Signature() {
           </div>
         </div>
         <div className="list-foot" style={{ textAlign: 'left' }}>签名会展示在个人资料页，并发件时附在正文末尾（演示）。</div>
+      </div>
+    </>
+  )
+}
+
+/* ---------- 回收站（仅 live）：删除落在邮箱服务商那边，本机记不记得都不算数 ---------- */
+function TrashRow({ it }) {
+  const d = S.ui.trashDetail[it.messageId]
+  const busy = S.ui.trashBusy === it.messageId
+  const ref = { account: it.account, folder: it.folder, uid: it.uid }
+  return (
+    <div className="acct-item" key={it.folder + ':' + it.uid}>
+      <div className="abody" style={{ flexBasis: '100%' }}>
+        <div className="aemail" role="button" style={{ cursor: 'pointer' }} onClick={() => S.openTrashHit(it)}>
+          {it.subject || '(无主题)'}
+        </div>
+        <div className="aprov">
+          {it.fromName || it.from} · {it.ts ? S.fmtList(it.ts) : ''} · {folderLabel(it.folder)}
+          {busy ? ' · 正在取全文…' : ''}
+        </div>
+      </div>
+      <div className="aacts">
+        <button onClick={() => S.restoreTrash(ref)}>恢复</button>
+        <button className="del" onClick={async () => {
+          if (await confirmDialog({ title: '彻底删除这封邮件？', content: '会从邮箱服务商侧清除，无法再恢复', okText: '彻底删除', danger: true })) S.purgeTrash(ref)
+        }}>彻底删除</button>
+      </div>
+      {d && (d.error
+        ? <div className="hit-note err" style={{ flexBasis: '100%', padding: 0 }}>{d.error}</div>
+        : (d.messages || []).slice().reverse().map(x => (
+          <div className="trash-mail" key={x.id}>{x.body || '(无正文)'}</div>
+        )))}
+    </div>
+  )
+}
+export function Trash() {
+  S.useStore()
+  useEffect(() => { S.loadTrash() }, [])
+  const tr = S.ui.trash
+  return (
+    <>
+      <PageNav title="回收站" />
+      <div className="scroll">
+        {!tr || tr.loading ? <>
+          <Card style={{ marginTop: 10 }}><Skeleton rows={4} /></Card>
+        </> : tr.error ? <>
+          <Card style={{ marginTop: 10 }}><Banner tone="err" text={tr.error} action="重试" onAction={() => S.loadTrash()} /></Card>
+        </> : <>
+          <Hint
+            line={tr.folder ? `删除的邮件在邮箱的「${tr.folder}」文件夹里` : '这个邮箱没有独立回收站：删除只给它打了标记'}
+            full={tr.folder
+              ? '这里列出的是邮箱服务商那边的回收站，换设备、在网页端删除的信同样会出现。恢复会把信搬回它原来的文件夹。'
+              : '标记删除的信仍留在原文件夹里，不会出现在会话列表，但也不会真的消失——恢复即可找回；要彻底清除请到邮箱网页端。'}
+          />
+          {!tr.items.length
+            ? <EmptyBox title="回收站是空的" desc="在会话里删除的邮件会出现在这里，可以恢复，也可以彻底删除" />
+            : <Card style={{ marginTop: 10 }}>{tr.items.map(it => <TrashRow key={it.folder + ':' + it.uid} it={it} />)}</Card>}
+        </>}
       </div>
     </>
   )

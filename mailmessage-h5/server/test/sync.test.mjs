@@ -181,7 +181,7 @@ test('EXPUNGE 后 seq≠uid：增量 UID FETCH 拉到新邮件且不重拉旧邮
   assert.equal(eng.rawOf(rec.id).length, 4) // 水位 INBOX.lastUid=3
   await raw.connect()
   const lock = await raw.getMailboxLock('INBOX')
-  await raw.messageDelete('2', { uid: true }) // uid2 置 \Deleted 并 EXPUNGE（mock 无 UIDPLUS → 裸 EXPUNGE）
+  await raw.messageDelete('2', { uid: true }) // uid2 置 \Deleted 并 UID EXPUNGE（mock 默认声明 UIDPLUS）
   lock.release()
   await raw.logout()
   // 现 INBOX：uid1(seq1)、uid3(seq2)；注入 uid4(seq3) → seq 区间 4:* 落空，UID 区间 4:* 命中
@@ -310,24 +310,27 @@ test('无已发送文件夹仍达 ready 且不进 offline（INBOX 不受连带�
   eng.stop(rec.id); await m.close()
 })
 
-// 已发送名不叫 'Sent'（QQ 实为 Sent Messages）：候选名 SELECT 验证必须命中真实文件夹名并拉到副本
-test('已发送别名经候选名解析后副本入箱', async t => {
-  const port = await freePort()
-  const m = await startMock({ imapPort: port, folders: ['INBOX', 'Sent Messages'] })
-  PRESETS.mock.imap.port = port
-  const rec = addAccount()
-  const eng = createSync()
-  t.after(() => eng.stop(rec.id))
-  t.after(() => m.close())
-  const changed = once(eng, 'changed')
-  await eng.start(rec.id)
-  await withTimeout(changed, 8000, 'ready with aliased Sent')
-  assert.equal(eng.status(rec.id), 'ready')
-  assert.equal(eng.rawOf(rec.id).length, 4, 'INBOX 3 + 已发送别名 1')
-  assert.ok(eng.rawOf(rec.id).some(x => x.folder === 'Sent Messages'))
-  assert.equal(m.connectionCount(), 1)
-  eng.stop(rec.id); await m.close()
-})
+// 已发送名不叫 'Sent'（QQ 实为 Sent Messages）：两条解析路径都要命中真实文件夹名并拉到副本——
+// 服务商不报 SPECIAL-USE 时靠候选名逐个 SELECT，报了时靠 LIST 的 \Sent 标记
+for (const [label, extra] of [['候选名', { caps: ['IMAP4rev1', 'IDLE'] }], ['SPECIAL-USE 列表', {}]]) {
+  test(`已发送别名经${label}解析后副本入箱`, async t => {
+    const port = await freePort()
+    const m = await startMock({ imapPort: port, folders: ['INBOX', 'Sent Messages'], ...extra })
+    PRESETS.mock.imap.port = port
+    const rec = addAccount()
+    const eng = createSync()
+    t.after(() => eng.stop(rec.id))
+    t.after(() => m.close())
+    const changed = once(eng, 'changed')
+    await eng.start(rec.id)
+    await withTimeout(changed, 8000, 'ready with aliased Sent')
+    assert.equal(eng.status(rec.id), 'ready')
+    assert.equal(eng.rawOf(rec.id).length, 4, 'INBOX 3 + 已发送别名 1')
+    assert.ok(eng.rawOf(rec.id).some(x => x.folder === 'Sent Messages'))
+    assert.equal(m.connectionCount(), 1)
+    eng.stop(rec.id); await m.close()
+  })
+}
 // 缺陷修正（合并前审阅）：已发送仅在连接时全量拉，会话期内新发出的信在服务端始终无回显——
 // 前端一次增量刷新就会把新会话整条抹掉，刷新页面也看不见。发信后必须补拉 Sent。
 test('syncSent 补拉已发送：新副本入 raw，且 IDLE 仍落在 INBOX 收得到推送', async t => {

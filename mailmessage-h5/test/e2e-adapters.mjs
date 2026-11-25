@@ -77,6 +77,11 @@ const waitFor = async (expr, ms, label) => {
   while (Date.now() - t0 < ms) { if (await evalJs(expr)) return true; await sleep(250) }
   throw new Error(`waitFor 超时(${ms}ms): ${label}`)
 }
+const waitForReport = async (predicate, ms = 6000) => {
+  const t0 = Date.now()
+  while (Date.now() - t0 < ms) { if (predicate(reports)) return true; await sleep(250) }
+  throw new Error(`waitForReport 超时(${ms}ms): ${JSON.stringify(reports)}`)
+}
 let navN = 0
 const goto = async hash => { await send('Page.navigate', { url: `${ORIGIN}/?v=${++navN}${hash}` }) }
 const remoteCfg = JSON.stringify({
@@ -178,7 +183,7 @@ try {
     && remoteAds.tags.join() === '广告,广告'
     && remoteAds.links[0] === 'https://landing.example/p1:noopener noreferrer:_blank' && remoteAds.srcTags === 0,
     JSON.stringify(remoteAds))
-  await sleep(600) // 让 no-cors beacon 落地
+  await waitForReport(rs => rs.filter(r => r.includes('e=impression')).length === 2)
   record('A5 曝光上报（每素材一次，带代码位）',
     reports.filter(r => r.includes('e=impression')).length === 2 && reports.every(r => r.includes('pid=')),
     JSON.stringify(reports))
@@ -186,6 +191,7 @@ try {
   await evalJs(`(() => { const btn = [...document.querySelectorAll('.ad-card button')].find(b => b.textContent === '不感兴趣'); btn.click(); return 'x' })()`)
   await waitFor(`document.querySelectorAll('.ad-card').length === 1`, 6000, '不感兴趣后仅剩 1 张')
   const dislikeOk = await evalJs(`document.body.innerText.includes('已减少此类广告')`)
+  await waitForReport(rs => rs.some(r => r.includes('e=dislike')))
   record('A6 不感兴趣：卡片移除 + 负反馈上报', dislikeOk && reports.some(r => r.includes('e=dislike')), JSON.stringify(reports.slice(-2)))
 
   /* ---------- 游戏：嵌入 → iframe → 成绩回传 ---------- */

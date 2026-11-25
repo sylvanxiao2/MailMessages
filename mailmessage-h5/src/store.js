@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { req, events, getMode, fetchAttachment, onGate } from './api.js'
 import { GATE, gateStateOf, isGated } from './gate.js'
 import { PERM, createInboundTracker, permState, planOf, shouldAlert } from './notify.js'
-import { hydrate, keepLocalOnly, mergeOlderThreads, threadIdOfHit } from './live-adapter.js'
+import { hydrate, keepLocalOnly, mergeOlderThreads, threadIdOfHit, refsOfThread, deleteNote, folderLabel } from './live-adapter.js'
 import { replyRecipients } from './reply.js'
 import {
   localAds, remoteAds, localGames, remoteGames, localMinis, remoteMinis,
@@ -230,6 +230,11 @@ export const ui = {
   openingHit: null, // 正在按 UID 取回的那一封（窗口外的命中点开时要转一圈网络）
   threadCursor: null, // {account, before, hasMore}：会话翻页游标只对其所属账号有效
   loadingMore: false,
+  // ④-B 回收站（live 独有，demo 恒为初值）：清单来自服务端 GET /trash，正文按需取回后只展开在当前行
+  trash: null, // null=未加载；{loading,folder,items,error}
+  trashSeq: 0,
+  trashDetail: {}, // messageId → 取回的会话（点开回收站的信才拉全文）
+  trashBusy: null, // 正在取全文的那封的 messageId
   remote: { ads: [], games: [], minis: [], loading: null, error: { ads: '', games: '', minis: '' } }, // 三方素材（不持久化，避免陈旧投放）
   wx: { done: false, ready: false, pending: false, reason: '' }, // 微信 JS-SDK 开放标签就绪态
 }
@@ -478,13 +483,118 @@ export function clearChat(id) {
   const t = thread(id)
   const backup = [...t.messages], bd = t.draft, bdd = t.draftData || null
   t.messages = []; t.draft = ''; t.draftData = null; save()
-  toast('聊天记录已清空', () => { t.messages = backup; t.draft = bd; t.draftData = bdd; save() })
+  const undo = () => { t.messages = backup; t.draft = bd; t.draftData = bdd; save() }
+  // live 只清本机显示：真要删信得动服务商那边，那不该由「清空记录」这个入口触发
+  toast(getMode() === 'live' ? '已清空本机记录 · 邮箱里的邮件未删除' : '聊天记录已清空', undo)
 }
 export function delThread(id) {
   const t = thread(id); const idx = state.threads.indexOf(t)
+  if (getMode() !== 'live') {
+    state.threads.splice(idx, 1); save()
+    goMain('chats')
+    toast('会话已删除', () => { state.threads.splice(Math.min(idx, state.threads.length), 0, t); save() })
+    return
+  }
+  liveDeleteThread(t, idx)
+}
+/** live 删除落到服务商：会话里可能混着「本地乐观自发」（服务端还没有的信），那些不进引用清单。
+ *  一条服务端引用都没有 → 只从本机移除，绝不能对着空引用发删除请求。 */
+async function liveDeleteThread(t, idx) {
+  const account = t.account
+  const refs = refsOfThread(t)
+  const putBack = () => { if (!thread(t.id)) state.threads.splice(Math.min(idx, state.threads.length), 0, t); save() }
   state.threads.splice(idx, 1); save()
   goMain('chats')
-  toast('会话已删除', () => { state.threads.splice(Math.min(idx, state.threads.length), 0, t); save() })
+  if (!refs.length) { toast('会话已从本机移除（这些邮件还没有服务器副本）', putBack); return }
+  try {
+    const out = await req('/messages/delete', { method: 'POST', body: { account, refs } })
+    if (out.partial) {
+      putBack()
+      liveFetchThreads(account, { silent: true }).catch(() => {})
+    }
+    const movedRefs = (out.moved || []).map(r => ({ ...r, account }))
+    const undo = movedRefs.length ? () => {
+      if (!state.accounts.some(a => a.id === account)) { toast('原账户已解绑，请在邮箱网页端处理'); return }
+      putBack()
+      req('/messages/restore', { method: 'POST', body: { account, refs: movedRefs } })
+        .then(back => {
+          if (back.partial) toast(`撤销部分完成：${back.error || '剩余邮件请刷新回收站后重试'}`)
+          return liveFetchThreads(account, { silent: true }).catch(() => {})
+        })
+        .catch(e => { toast(e.hint || e.message || '撤销失败，请在回收站里恢复'); putBack() })
+    } : null
+    toast(out.partial ? `部分完成：${out.error || '部分邮件未完成，请刷新后重试'}` : deleteNote(out) || '已删除', undo)
+  } catch (e) {
+    putBack() // 服务商没删掉就得把会话放回去：列表空了而信还在，比删除失败更误导人
+    toast(e.hint || e.message || '删除失败，邮件仍在原处')
+  }
+}
+/* ---------- ④-B 回收站（live 独有）：删掉的信在服务商那边，清单也得住服务商问 ---------- */
+export async function loadTrash() {
+  if (getMode() !== 'live') return
+  const a = liveAcct()
+  if (!a) { ui.trash = { loading: false, account: null, folder: null, items: [], error: '尚未绑定邮箱' }; emit(); return }
+  const seq = ++ui.trashSeq
+  ui.trash = { loading: true, account: a.id, folder: null, items: [], error: '' }
+  ui.trashDetail = {}
+  emit()
+  try {
+    const data = await req('/trash?' + new URLSearchParams({ account: a.id }))
+    if (seq !== ui.trashSeq || (liveAcct() || {}).id !== a.id) return
+    ui.trash = { loading: false, account: a.id, folder: data.folder || null, items: data.items || [], error: '' }
+  } catch (e) {
+    if (seq !== ui.trashSeq || (liveAcct() || {}).id !== a.id) return
+    ui.trash = { loading: false, account: a.id, folder: null, items: [], error: e.hint || e.message || '回收站读取失败，请稍后重试' }
+  }
+  emit()
+}
+/** 回收站的信点开才取全文（清单只有信头）。取回的信不并入会话列表——它还在回收站里，
+ *  混进收件箱等于「删掉的信自己走回来了」，所以只展开在当前这一行下面看。 */
+export async function openTrashHit(hit) {
+  if (getMode() !== 'live' || !hit) return
+  const account = hit.account
+  if (!account || account !== (liveAcct() || {}).id || account !== (ui.trash || {}).account) { toast('邮件引用已过期，请刷新回收站后重试'); return }
+  if (ui.trashDetail[hit.messageId]) { const { [hit.messageId]: _drop, ...rest } = ui.trashDetail; ui.trashDetail = rest; emit(); return }
+  const seq = ui.trashSeq
+  ui.trashBusy = hit.messageId; emit()
+  try {
+    const data = await req(`/messages/open?${new URLSearchParams({ account, folder: String(hit.folder || ''), uid: String(hit.uid) })}`)
+    if (seq !== ui.trashSeq || account !== (liveAcct() || {}).id || account !== (ui.trash || {}).account) return
+    ui.trashDetail = { ...ui.trashDetail, [hit.messageId]: (data && data.thread) || { messages: [] } }
+  } catch (e) {
+    if (seq !== ui.trashSeq || account !== (liveAcct() || {}).id || account !== (ui.trash || {}).account) return
+    ui.trashDetail = { ...ui.trashDetail, [hit.messageId]: { error: e.hint || e.message || '这封信取回失败，请在邮箱网页端查看' } }
+  } finally {
+    if (seq === ui.trashSeq) { ui.trashBusy = null; emit() }
+  }
+}
+const trashReload = (account = liveAcct()) => { loadTrash(); if (account) liveFetchThreads(account.id, { silent: true }).catch(() => {}) }
+const ownedTrashAccount = ref => {
+  const account = ref && ref.account
+  if (!account || account !== (liveAcct() || {}).id || account !== (ui.trash || {}).account) {
+    toast('邮件引用已过期或不属于当前账户，请刷新回收站后重试')
+    return null
+  }
+  return account
+}
+export async function restoreTrash(ref) {
+  const account = ownedTrashAccount(ref)
+  if (!account) return
+  try {
+    await req('/messages/restore', { method: 'POST', body: { account, refs: [{ ...ref, account }] } })
+    const where = ref.folder && ref.folder !== (ui.trash && ui.trash.folder) ? folderLabel(ref.folder) : '收件箱或已发送'
+    toast('已恢复到' + where)
+    trashReload(state.accounts.find(a => a.id === account))
+  } catch (e) { toast(e.hint || e.message || '恢复失败，请稍后重试') }
+}
+export async function purgeTrash(ref) {
+  const account = ownedTrashAccount(ref)
+  if (!account) return
+  try {
+    await req('/messages/purge', { method: 'POST', body: { account, refs: [{ ...ref, account }] } })
+    toast('已彻底删除')
+    trashReload(state.accounts.find(a => a.id === account))
+  } catch (e) { toast(e.hint || e.message || '彻底删除失败，请稍后重试') }
 }
 export function saveGroupName(id, v) {
   const t = thread(id); t.name = v.trim(); save()
@@ -716,7 +826,9 @@ const trackerFor = id => {
 }
 function liveSyncUi() { const a = liveAcct(); ui.sync = a ? (liveStatus[a.id] || 'syncing') : (state.accounts.length ? 'offline' : null) }
 const THREAD_PAGE = 20
-async function liveFetchThreads(accountId) {
+/** silent：撤销删除/恢复这类「我们自己动过的刷新」——本地第一次见到 ≠ 刚刚到件，
+ *  把用户刚恢复的信当成新邮件弹横幅、响提示音是骗人 */
+async function liveFetchThreads(accountId, { silent = false } = {}) {
   const data = await req(`/threads?${new URLSearchParams({ account: accountId, limit: String(THREAD_PAGE) })}`)
   const others = state.threads.filter(t => t.account !== accountId) // 保留其他账号已拉取的线程及其 overlay
   const mine = state.threads.filter(t => t.account === accountId)
@@ -727,7 +839,7 @@ async function liveFetchThreads(accountId) {
   Object.assign(state, hydrate(state, { accounts: state.accounts, threads: [...others, ...data.threads, ...known], contacts: data.contacts }))
   state.threads = keepLocalOnly(mine, state.threads) // 已发送只在连接时全量拉，本地新发会话不得被这次增量抹掉
   ui.threadCursor = { account: accountId, before: data.nextCursor || null, hasMore: !!data.hasMore }
-  alertIncoming(accountId)
+  if (!silent) alertIncoming(accountId)
 }
 export function stopLive() { if (liveEventsClose) { liveEventsClose(); liveEventsClose = null } }
 export const liveStatusOf = id => liveStatus[id] || null
@@ -1182,7 +1294,7 @@ export async function wxSetup() {
 
 /* ================= 启动：主题 + URL hash 深链（用于预览截图） ================= */
 document.documentElement.dataset.theme = state.settings.theme
-const VIEW_NAMES = ['chat', 'compose', 'picker', 'chatInfo', 'contactDetail', 'newFriends', 'groups', 'tags', 'rss', 'feed', 'article', 'ads', 'games', 'memory', 'reaction', 'game', 'minis', 'todo', 'fx', 'weather', 'adapters', 'profile', 'editProfile', 'accounts', 'addAccount', 'bindLive', 'settings', 'signature', 'about', 'remoteAccess']
+const VIEW_NAMES = ['chat', 'compose', 'picker', 'chatInfo', 'contactDetail', 'newFriends', 'groups', 'tags', 'rss', 'feed', 'article', 'ads', 'games', 'memory', 'reaction', 'game', 'minis', 'todo', 'fx', 'weather', 'adapters', 'profile', 'editProfile', 'accounts', 'addAccount', 'bindLive', 'settings', 'signature', 'about', 'remoteAccess', 'trash']
 const TAB_NAMES = ['chats', 'contacts', 'discover', 'me']
 ;(function bootFromHash() {
   try {
