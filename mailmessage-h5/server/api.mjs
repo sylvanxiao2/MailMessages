@@ -287,7 +287,10 @@ export function createApp({ engine, wx = createWechat(), isLoopback = req => isL
   const refsFromBody = v => {
     if (!Array.isArray(v)) throw err('VALIDATION', '邮件引用格式不正确')
     if (v.length > 200) throw err('VALIDATION', '单次最多操作 200 封邮件，请分批处理')
-    const refs = v.map(r => ({ account: String((r && r.account) || ''), folder: String((r && r.folder) || ''), uid: Number(r && r.uid) }))
+    const refs = v.map(r => ({
+      account: String((r && r.account) || ''), folder: String((r && r.folder) || ''), uid: Number(r && r.uid),
+      ...(r && r.sourceFolder ? { sourceFolder: String(r.sourceFolder) } : {}),
+    }))
     if (refs.some(r => !r.folder || !Number.isInteger(r.uid) || r.uid < 1)) throw err('VALIDATION', '邮件引用不完整（需要所在文件夹与邮件编号）')
     if (!refs.length) throw err('VALIDATION', '请先选择要操作的邮件')
     return refs

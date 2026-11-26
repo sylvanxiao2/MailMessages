@@ -67,6 +67,17 @@ test('纯函数：多词 AND、大小写与中文、命中排序与分页、附�
   assert.ok(hit.snippet.includes('KPI'), `摘要应含命中词：${hit.snippet}`)
 })
 
+test('缓存搜索按 Message-ID 去重，同信收件/已发副本只计一封', () => {
+  const msgs = [
+    { folder: 'Sent', uid: 1, messageId: '<same@x>', subject: '自收发验收', text: '标记', date: 200, flags: ['\\Seen'] },
+    { folder: 'INBOX', uid: 1, messageId: '<same@x>', subject: '自收发验收', text: '标记', date: 200, flags: [] },
+  ]
+  const r = cacheSearch(msgs, 'acc', '标记')
+  assert.equal(r.total, 1)
+  assert.equal(r.hits.length, 1)
+  assert.equal(r.hits[0].folder, 'INBOX')
+})
+
 test('纯函数：摘要取命中处上下文、首尾加省略号；无正文（仅信头命中）时摘要为空', () => {
   const long = 'x'.repeat(200) + '关键词' + 'y'.repeat(200)
   const s = snippet({ text: long }, ['关键词'])
@@ -89,6 +100,20 @@ test('IMAP 搜索覆盖同步窗口之外的信；缓存里没有也不影响命
   assert.ok(out.hits.every(h => h.snippet === ''), '没有正文字节就不编造摘要')
   assert.ok(out.hits.some(h => h.folder === 'Sent'))
   assert.equal((await eng.searchMessages(rec.id, { q: 'KPI' })).total, 1, '窗口内的信同样由 IMAP 命中')
+})
+
+test('IMAP 搜索也按 Message-ID 去重，同信收件/已发副本只计一封', async t => {
+  const box = {
+    INBOX: [{ uid: 1, flags: new Set(), raw: raw('重复搜索', '标记', { mid: '<same-search@x>' }) }],
+    Sent: [{ uid: 1, flags: new Set(['\\Seen']), raw: raw('重复搜索', '标记', { from: 'me@x.com', to: 'peer@x.com', mid: '<same-search@x>' }) }],
+  }
+  const { m, rec, eng } = await bootEngine(t, { mailbox: box })
+  t.after(() => m.close())
+  const out = await withTimeout(eng.searchMessages(rec.id, { q: '标记' }), 8000, 'search duplicate')
+  assert.equal(out.source, 'imap')
+  assert.equal(out.total, 1)
+  assert.equal(out.hits.length, 1)
+  assert.equal(out.hits[0].folder, 'INBOX')
 })
 
 test('搜索命中点开：按 UID 把那封补进缓存并回整条会话', async t => {
@@ -119,6 +144,15 @@ test('服务商不支持 SEARCH → 回落缓存搜，来源如实标 cache（�
   const inWindow = await eng.searchMessages(rec.id, { q: 'KPI' })
   assert.equal(inWindow.source, 'cache')
   assert.deepEqual(inWindow.hits.map(h => h.subject), ['项目周报 Q3'])
+})
+
+test('SEARCH 返回空但缓存已有命中 → 回落缓存，不能误报邮箱里没有', async t => {
+  const { m, rec, eng } = await bootEngine(t, { mailbox: fixtureBox(), searchEmpty: true })
+  t.after(() => m.close())
+  const out = await withTimeout(eng.searchMessages(rec.id, { q: 'KPI' }), 8000, 'search false negative')
+  assert.equal(out.source, 'cache')
+  assert.equal(out.total, 1)
+  assert.deepEqual(out.hits.map(h => h.subject), ['项目周报 Q3'])
 })
 
 test('空关键词 / 未知账户 / 未同步账户：错误码齐备，不抛异常', async t => {

@@ -98,7 +98,7 @@ export function threadIdOfHit(threads, hit) {
 
 /** 搜索范围如实说明：服务商答不了才回落缓存，那只能覆盖最近 30 天，不能让人以为邮箱里没有 */
 export const searchNote = source => source === 'imap' ? '已搜索邮箱全部邮件（含更早的历史）'
-  : source === 'cache' ? '该服务商不支持服务端搜索，仅搜了最近 30 天已同步的邮件'
+  : source === 'cache' ? '服务端搜索不可用，仅搜了最近 30 天已同步的邮件'
     : source === 'mixed' ? '部分邮箱仅搜了最近 30 天已同步的邮件' : ''
 
 /** 已发送文件夹名各服务商不同（Sent / Sent Messages / 已发送 / [Gmail]/Sent Mail）：只翻译 INBOX，其余原样显示 */
@@ -110,11 +110,13 @@ export const folderLabel = f => !f ? '' : String(f).toUpperCase() === 'INBOX' ? 
 export function refsOfThread(t) {
   const out = [], seen = new Set()
   for (const m of (t && t.messages) || []) {
-    if (!m || !m.folder || !Number.isInteger(m.uid) || m.uid < 1) continue
-    const k = m.folder + ':' + m.uid
-    if (seen.has(k)) continue
-    seen.add(k)
-    out.push({ folder: m.folder, uid: m.uid })
+    for (const ref of [m, ...((m && m.copies) || [])]) {
+      if (!ref || !ref.folder || !Number.isInteger(ref.uid) || ref.uid < 1) continue
+      const k = ref.folder + ':' + ref.uid
+      if (seen.has(k)) continue
+      seen.add(k)
+      out.push({ folder: ref.folder, uid: ref.uid })
+    }
   }
   return out
 }

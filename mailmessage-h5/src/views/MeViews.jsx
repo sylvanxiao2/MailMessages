@@ -386,7 +386,6 @@ export function Signature() {
 function TrashRow({ it }) {
   const d = S.ui.trashDetail[it.messageId]
   const busy = S.ui.trashBusy === it.messageId
-  const ref = { account: it.account, folder: it.folder, uid: it.uid }
   return (
     <div className="acct-item" key={it.folder + ':' + it.uid}>
       <div className="abody" style={{ flexBasis: '100%' }}>
@@ -399,9 +398,9 @@ function TrashRow({ it }) {
         </div>
       </div>
       <div className="aacts">
-        <button onClick={() => S.restoreTrash(ref)}>恢复</button>
+        <button onClick={() => S.restoreTrash(it)}>恢复</button>
         <button className="del" onClick={async () => {
-          if (await confirmDialog({ title: '彻底删除这封邮件？', content: '会从邮箱服务商侧清除，无法再恢复', okText: '彻底删除', danger: true })) S.purgeTrash(ref)
+          if (await confirmDialog({ title: '彻底删除这封邮件？', content: '会从邮箱服务商侧清除，无法再恢复', okText: '彻底删除', danger: true })) S.purgeTrash(it)
         }}>彻底删除</button>
       </div>
       {d && (d.error

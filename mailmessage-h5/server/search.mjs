@@ -43,6 +43,12 @@ export const hitOf = (m, account, ts = terms(m.subject)) => ({
 
 export function cacheSearch(raws, account, q, { limit = 20, offset = 0 } = {}) {
   const ts = terms(q)
-  const hits = (raws || []).filter(m => matches(m, ts)).sort((a, b) => (b.date || 0) - (a.date || 0))
+  const byId = new Map(), withoutId = []
+  for (const m of raws || []) {
+    if (!m.messageId) { withoutId.push(m); continue }
+    const prev = byId.get(m.messageId)
+    if (!prev || (prev.folder !== 'INBOX' && m.folder === 'INBOX')) byId.set(m.messageId, m)
+  }
+  const hits = [...byId.values(), ...withoutId].filter(m => matches(m, ts)).sort((a, b) => (b.date || 0) - (a.date || 0))
   return { hits: hits.slice(offset, offset + limit).map(m => hitOf(m, account, ts)), total: hits.length }
 }

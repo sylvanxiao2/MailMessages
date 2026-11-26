@@ -123,8 +123,8 @@ const parseItems = s => {
 const DEFAULT_CAPS = ['IMAP4rev1', 'IDLE', 'UIDPLUS', 'SPECIAL-USE']
 // 「已删除」在各服务商的名字：出现在 folders 里即按回收箱夹具填内容
 const TRASH_NAMES = ['Trash', '[Gmail]/Trash', '已删除', 'Deleted Messages']
-export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sent'], uidBase = 0, mailbox = null, searchUnsupported = false, copyUnsupported = false, caps = DEFAULT_CAPS, beforeCommand = null, omitCopyuid = false, copyFailAt = 0 } = {}) {
-  const opts = { searchUnsupported, copyUnsupported }
+export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sent'], uidBase = 0, mailbox = null, searchUnsupported = false, searchEmpty = false, copyUnsupported = false, caps = DEFAULT_CAPS, beforeCommand = null, omitCopyuid = false, copyFailAt = 0 } = {}) {
+  const opts = { searchUnsupported, searchEmpty, copyUnsupported }
   let copiesBeforeFailure = copyFailAt
   const capLine = caps.join(' ')
   const defaults = {
@@ -285,6 +285,7 @@ export function startMock({ imapPort = 0, smtpPort = 0, folders = ['INBOX', 'Sen
         else if (cmd === 'SEARCH') {
           if (!box) { send(`${tag} NO no mailbox selected`); continue }
           if (opts.searchUnsupported) { send(`${tag} BAD SEARCH unsupported`); continue }
+          if (opts.searchEmpty) { send(`${tag} OK SEARCH completed`); continue }
           const pairs = criteriaOf(args.replace(/^\s*CHARSET\s+\S+\s+/i, ' '))
           if (!pairs) { send(`${tag} BAD unsupported search criteria`); continue }
           const hits = box.filter(mm => matchedBy(pairs, mm))

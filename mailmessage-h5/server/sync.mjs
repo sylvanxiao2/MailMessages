@@ -69,6 +69,20 @@ export function createSync() {
   const eng = new EventEmitter()
   const runs = new Map()
   const state = loadState()
+  const originKey = (uidValidity, uid) => `${uidValidity}:${uid}`
+  const rememberOrigins = (accountId, uidValidity, refs) => {
+    if (!uidValidity || !refs.some(r => r.sourceFolder)) return
+    const origins = ((state[accountId] ||= {}).trashOrigins ||= {})
+    for (const ref of refs) if (ref.sourceFolder) origins[originKey(uidValidity, ref.uid)] = ref.sourceFolder
+    saveState(state)
+  }
+  const originOf = (accountId, uidValidity, uid) => ((state[accountId] || {}).trashOrigins || {})[originKey(uidValidity, uid)]
+  const forgetOrigins = (accountId, uidValidity, uids) => {
+    const origins = ((state[accountId] || {}).trashOrigins || {})
+    let changed = false
+    for (const uid of uids) if (delete origins[originKey(uidValidity, uid)]) changed = true
+    if (changed) saveState(state)
+  }
   const authFor = async rec => {
     if (rec.kind !== 'oauth2') return { user: rec.email, pass: vault.getSecret(rec.id) }
     let o = vault.getOAuth(rec.id)
@@ -225,7 +239,10 @@ export function createSync() {
   const REF_MAX = 200
   const TRASH_FETCH_MAX = Number(process.env.MAILMSG_TRASH_MAX) || 200
   const normRefs = refs => (Array.isArray(refs) ? refs : [])
-    .map(r => ({ account: String((r && r.account) || ''), folder: String((r && r.folder) || ''), uid: Number(r && r.uid) }))
+    .map(r => ({
+      account: String((r && r.account) || ''), folder: String((r && r.folder) || ''), uid: Number(r && r.uid),
+      ...(r && r.sourceFolder ? { sourceFolder: String(r.sourceFolder) } : {}),
+    }))
     .filter(r => r.folder && Number.isInteger(r.uid) && r.uid > 0)
   const refsLimit = refs => Array.isArray(refs) && refs.length > REF_MAX
     ? { code: 'REFS_LIMIT', error: `单次最多操作 ${REF_MAX} 封邮件，请分批处理` }
@@ -251,14 +268,18 @@ export function createSync() {
     if (uidplus && await client.messageDelete(set, { uid: true })) return
     await client.messageFlagsAdd(set, ['\\Deleted'], { uid: true })
   }
-  const uidNextOf = async (client, folder) => withBox(client, folder, async () => Number((await client.mailboxOpen(folder)).uidNext) || 0)
+  const mailboxMetaOf = async (client, folder) => withBox(client, folder, async () => {
+    const mb = await client.mailboxOpen(folder)
+    return { uidNext: Number(mb.uidNext) || 0, uidValidity: Number(mb.uidValidity) || 0 }
+  })
+  const uidNextOf = async (client, folder) => (await mailboxMetaOf(client, folder)).uidNext
   const copiedRefs = async (client, source, dest, next, found, copied) => {
     const map = copied && copied.uidMap instanceof Map ? copied.uidMap : new Map()
     const movedTo = [], missing = [], used = new Set(), claimedBySource = new Map()
     for (const rec of found) {
       const dst = Number(map.get(rec.uid)) || 0
       if (dst >= next && dst > 0) {
-        movedTo.push({ folder: dest, uid: dst }); used.add(dst); claimedBySource.set(rec.uid, dst)
+        movedTo.push({ folder: dest, uid: dst, sourceFolder: source }); used.add(dst); claimedBySource.set(rec.uid, dst)
       } else missing.push(rec)
     }
     if (missing.length) {
@@ -267,7 +288,7 @@ export function createSync() {
       for (const rec of missing) {
         const matches = candidates.filter(r => r.messageId === rec.messageId && !used.has(r.uid))
         if (matches.length === 1 && missing.filter(r => r.messageId === rec.messageId).length === 1) {
-          movedTo.push({ folder: dest, uid: matches[0].uid }); used.add(matches[0].uid); claimedBySource.set(rec.uid, matches[0].uid)
+          movedTo.push({ folder: dest, uid: matches[0].uid, sourceFolder: source }); used.add(matches[0].uid); claimedBySource.set(rec.uid, matches[0].uid)
         }
       }
       await client.mailboxOpen(source)
@@ -304,7 +325,8 @@ export function createSync() {
     try {
       for (const [folder, uids] of byFolder) {
         const set = uids.join(',')
-        const next = run.trash ? await uidNextOf(run.client, run.trash) : 0
+        const meta = run.trash ? await mailboxMetaOf(run.client, run.trash) : { uidNext: 0, uidValidity: 0 }
+        const next = meta.uidNext
         const prepared = await withBox(run.client, folder, async () => {
           const found = await headsOf(run.client, folder, set)
           if (found.length !== uids.length) return { error: `有 ${uids.length - found.length} 封在服务商侧已不存在，未做任何改动` }
@@ -326,6 +348,7 @@ export function createSync() {
           const { movedTo, lost } = await copiedRefs(run.client, folder, run.trash, next, prepared.found, prepared.copied)
           job.movedTo = movedTo; job.lost = lost; job.soft = !uidplus
           job.removed = prepared.found.filter(r => !lost.some(x => x.uid === r.uid)).map(r => ({ folder, uid: r.uid }))
+          rememberOrigins(accountId, meta.uidValidity, job.movedTo)
           if (job.removed.length) await withBox(run.client, folder, () => expungeOrFlag(run.client, job.removed.map(r => r.uid).join(','), uidplus))
         }
         moved.push(...job.movedTo)
@@ -367,26 +390,42 @@ export function createSync() {
     const own = String(run.rec.email || '').toLowerCase()
     const uidplus = uidplusOf(run)
     const unflag = new Map() // folder → uids：原件只是打了 \Deleted，揭掉标记即复原
-    const addUnflag = (folder, uid) => { const arr = unflag.get(folder) || []; arr.push(uid); unflag.set(folder, arr) }
+    const addUnflag = (folder, uid) => {
+      const arr = unflag.get(folder) || []
+      if (!arr.includes(uid)) { arr.push(uid); unflag.set(folder, arr) }
+    }
     const fromTrash = []
     for (const r of list) {
-      if (run.trash && r.folder === run.trash) { fromTrash.push(r.uid); continue }
+      if (run.trash && r.folder === run.trash) {
+        if (r.sourceFolder && !knownBox(run, r.sourceFolder)) return { code: 'NOT_FOUND', error: `不支持恢复到「${r.sourceFolder}」` }
+        fromTrash.push(r)
+        continue
+      }
       if (knownBox(run, r.folder) && run.deleted.some(m => m.folder === r.folder && m.uid === r.uid)) { addUnflag(r.folder, r.uid); continue }
       // 没打标记的信不做「恢复」：为它跑一遍清除等于替用户删掉没让删的信
       return { code: 'NOT_DELETED', error: `「${r.folder}」里的这封并没有被标记删除，未做任何改动` }
     }
     try {
       // 第一步只读：先定好每封回收站的信回哪个箱再动手——回收站的锁不能套原箱的锁
-      const trashRecs = fromTrash.length ? await withBox(run.client, run.trash, () => headsOf(run.client, run.trash, fromTrash.join(','))) : []
+      const trashRead = fromTrash.length ? await withBox(run.client, run.trash, async () => {
+        const mb = await run.client.mailboxOpen(run.trash)
+        const uidValidity = Number(mb.uidValidity) || 0
+        const recs = await headsOf(run.client, run.trash, fromTrash.map(r => r.uid).join(','))
+        return { recs, uidValidity }
+      }) : { recs: [], uidValidity: 0 }
+      const trashRecs = trashRead.recs
       if (trashRecs.length !== fromTrash.length) return { code: 'NOT_FOUND', error: `回收站里有 ${fromTrash.length - trashRecs.length} 封已不存在，未做任何改动` }
       const groups = new Map() // 目的地 → 需 COPY 回去的回收站记录
       const leftovers = [] // 原件已靠揭标记复原，回收站里那封是多余的副本
       for (const rec of trashRecs) {
+        const ref = fromTrash.find(r => r.uid === rec.uid)
+        const origin = ref && ref.sourceFolder ? ref.sourceFolder : originOf(accountId, trashRead.uidValidity, rec.uid)
         // 无 UIDPLUS 的删除没真清原件：它就在原箱里躺着。揭掉标记比「再拷一份回来」诚实——后者会在收件箱留下同一封的两份
-        const soft = run.deleted.find(x => x.folder !== run.trash && x.messageId === rec.messageId)
+        const soft = run.deleted.find(x => x.folder !== run.trash && x.messageId === rec.messageId && (!origin || x.folder === origin))
         if (soft) { leftovers.push(rec.uid); addUnflag(soft.folder, soft.uid) }
         else {
-          const dest = rec.from.address === own && run.sent ? run.sent : 'INBOX' // 自己发出的回已发送，其余回收件箱
+          const dest = origin || (rec.from.address === own && run.sent ? run.sent : 'INBOX')
+          if (!knownBox(run, dest)) return { code: 'NOT_FOUND', error: `不支持恢复到「${dest}」` }
           const arr = groups.get(dest) || []
           arr.push(rec)
           groups.set(dest, arr)
@@ -415,12 +454,13 @@ export function createSync() {
         if (uids.length) copied.push({ folder: dest, uids })
         restored += removed.length
         for (const rec of removed) run.deleted = run.deleted.filter(x => !(x.folder === run.trash && x.uid === rec.uid))
+        forgetOrigins(accountId, trashRead.uidValidity, removed.map(r => r.uid))
         for (const rec of lost) failed.push({ folder: run.trash, uid: rec.uid })
       }
       if (!copyError && leftovers.length) {
         await withBox(run.client, run.trash, () => expungeOrFlag(run.client, leftovers.join(','), uidplus))
         for (const uid of leftovers) run.deleted = run.deleted.filter(x => !(x.folder === run.trash && x.uid === uid))
-        restored += leftovers.length
+        forgetOrigins(accountId, trashRead.uidValidity, leftovers)
       }
       if (copyError) return { code: 'COPY_FAILED', error: copyError }
       for (const { folder, uids } of copied) {
@@ -449,7 +489,10 @@ export function createSync() {
     if (!uidplusOf(run)) return { code: 'PURGE_UNSUPPORTED', error: '该服务商不支持按 UID 精确清除，请在邮箱网页端彻底删除' }
     try {
       const uids = list.map(r => r.uid), set = uids.join(',')
+      let purgedValidity = 0
       const job = await withBox(run.client, run.trash, async () => {
+        const mb = await run.client.mailboxOpen(run.trash)
+        purgedValidity = Number(mb.uidValidity) || 0
         const found = await headsOf(run.client, run.trash, set)
         if (found.length !== uids.length) return { error: `回收站里有 ${uids.length - found.length} 封已不存在，未做任何改动` }
         if (!await run.client.messageDelete(set, { uid: true })) return { error: '彻底删除未被服务商接受', code: 'NETWORK' }
@@ -457,6 +500,7 @@ export function createSync() {
       })
       if (job) return { code: job.code || 'NOT_FOUND', error: job.error }
       run.deleted = run.deleted.filter(m => !(m.folder === run.trash && uids.includes(m.uid)))
+      forgetOrigins(accountId, purgedValidity, uids)
       await backToInbox(run)
       eng.emit('changed', accountId)
       return { purged: uids.length }
@@ -470,10 +514,12 @@ export function createSync() {
     const run = runs.get(accountId)
     if (!run) return { code: 'ACCOUNT_NOT_FOUND' }
     const items = []
+    let trashValidity = 0
     if (run.trash && active(run)) {
       try {
         items.push(...await withBox(run.client, run.trash, async () => {
           const mb = await run.client.mailboxOpen(run.trash)
+          trashValidity = Number(mb.uidValidity) || 0
           const next = Number(mb.uidNext) || 0
           // 只取最新一段：回收站可能上万封，全量信头一样要耗掉整个连接窗口
           const range = next ? `${Math.max(1, next - TRASH_FETCH_MAX)}:*` : '1:*'
@@ -484,9 +530,20 @@ export function createSync() {
       } catch (e) { run.trashError = why(e) } // 列不出回收站不影响收信：错误留档，界面按「取不到」显示
     }
     const byMsg = new Map()
-    for (const m of [...run.deleted, ...items]) byMsg.set(m.messageId || `<uid${m.uid}@${m.folder}>`, m) // 同一封两处都在 → 以回收站里那份为准
-    const list = [...byMsg.values()].sort((a, b) => b.date - a.date).slice(0, TRASH_FETCH_MAX)
-    return { folder: run.trash || null, items: list.map(m => hitOf(m, accountId, [])) }
+    for (const m of [...run.deleted, ...items]) {
+      const key = m.messageId || `<uid${m.uid}@${m.folder}>`
+      const group = byMsg.get(key) || { primary: m, refs: [], seen: new Set() }
+      if (m.folder === run.trash || group.primary.folder !== run.trash) group.primary = m
+      const refKey = `${m.folder}:${m.uid}`
+      if (!group.seen.has(refKey)) {
+        group.seen.add(refKey)
+        const sourceFolder = m.folder === run.trash ? originOf(accountId, trashValidity, m.uid) : ''
+        group.refs.push({ folder: m.folder, uid: m.uid, ...(sourceFolder ? { sourceFolder } : {}) })
+      }
+      byMsg.set(key, group)
+    }
+    const list = [...byMsg.values()].sort((a, b) => b.primary.date - a.primary.date).slice(0, TRASH_FETCH_MAX)
+    return { folder: run.trash || null, items: list.map(({ primary, refs }) => ({ ...hitOf(primary, accountId, []), refs })) }
   }
   // 附件按需下载：不整封重传，只取该 part 的字节（imapflow 会解码 base64/QP 并在超限时停止拉取）
   const attachmentOf = async (accountId, { folder, uid, part }) => {
@@ -558,16 +615,26 @@ export function createSync() {
     const ts = terms(q)
     if (!ts.length) return { code: 'QUERY_MISSING' }
     let out = null
-    if (run.client && !run.stopped && run.status === 'ready') {
+    if (run.client && !run.stopped && run.status === 'ready' && !run.searchUnsupported) {
       try { out = await imapSearch(run, q) } catch (e) { run.searchError = why(e); out = null }
       // 同 syncSent/attachmentOf 的教训：搜索期间选中态停在别的 mailbox，之后 IDLE 就收不到 INBOX 的 EXISTS 推送
       await backToInbox(run)
     }
-    if (!out) {
+    if (out && out.recs.length === 0 && cacheSearch(run.raw, accountId, q).total > 0) {
+      run.searchUnsupported = true
+      run.searchError = 'SEARCH returned empty while synced mail matched'
+    }
+    if (!out || run.searchUnsupported) {
       const r = cacheSearch(run.raw, accountId, q, { limit, offset })
       return { account: accountId, source: 'cache', total: r.total, hasMore: offset + limit < r.total, hits: r.hits }
     }
-    const hits = out.recs.map(m => hitOf(m, accountId, ts)).sort((a, b) => b.ts - a.ts)
+    const byId = new Map(), withoutId = []
+    for (const m of out.recs) {
+      if (!m.messageId) { withoutId.push(m); continue }
+      const prev = byId.get(m.messageId)
+      if (!prev || (prev.folder !== 'INBOX' && m.folder === 'INBOX')) byId.set(m.messageId, m)
+    }
+    const hits = [...byId.values(), ...withoutId].map(m => hitOf(m, accountId, ts)).sort((a, b) => b.ts - a.ts)
     return { account: accountId, source: 'imap', total: hits.length, hasMore: offset + limit < hits.length || out.truncated, hits: hits.slice(offset, offset + limit) }
   }
   // 搜索命中点开：窗口外的信本地没有，按 UID 把那一封补进缓存，再回它所在的完整会话（可继续回信）

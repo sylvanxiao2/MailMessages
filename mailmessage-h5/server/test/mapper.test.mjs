@@ -12,6 +12,31 @@ test('refs 链成线程 + 方向 + 未读', () => {
   assert.equal(t.messages.length, 2); assert.equal(t.messages[0].from, 'peer@x.com')
   assert.equal(t.unread, 1)
 })
+test('自己发给自己仍是单聊，不产生空成员群聊', () => {
+  const msgs = [M({ from: { address: 'me@x.com', name: 'Me' }, to: [{ address: 'me@x.com', name: '' }] })]
+  const { threads } = buildThreads(msgs, 'a1', 'me@x.com')
+  assert.equal(threads.length, 1)
+  assert.equal(threads[0].type, 'single')
+  assert.equal(threads[0].peer, 'me@x.com')
+  assert.equal(threads[0].members, undefined)
+})
+
+test('同 Message-ID 的收件箱与已发送副本只显示一条消息', () => {
+  const inbox = M({ folder: 'INBOX', uid: 1 })
+  const sent = M({ folder: '已发送', uid: 1, flags: ['\\Seen'] })
+  const { threads } = buildThreads([sent, inbox], 'a1', 'me@x.com')
+  assert.equal(threads.length, 1)
+  assert.equal(threads[0].messages.length, 1)
+  assert.equal(threads[0].messages[0].folder, 'INBOX')
+})
+
+test('去重后仍保留另一文件夹的删除引用', () => {
+  const inbox = M({ folder: 'INBOX', uid: 1 })
+  const sent = M({ folder: '已发送', uid: 1, flags: ['\\Seen'] })
+  const { threads } = buildThreads([sent, inbox], 'a1', 'me@x.com')
+  assert.deepEqual(threads[0].messages[0].copies, [{ folder: '已发送', uid: 1 }])
+})
+
 test('无链主题回退 + 群判定', () => {
   const msgs = [M({ subject: '答复: 周末徒步' }), M({ uid: 2, messageId: '<m2@x>', subject: 'Re: 周末徒步', date: 2000, to: [{ address: 'me@x.com', name: '' }, { address: 'b@x.com', name: 'B' }] })]
   const { threads } = buildThreads(msgs, 'a1', 'me@x.com')

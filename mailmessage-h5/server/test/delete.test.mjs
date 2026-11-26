@@ -48,7 +48,7 @@ test('删除落到回收站：COPY 进 Trash 后按 UID 精确清除，回收站
   const out = await withTimeout(eng.deleteMessages(rec.id, [{ folder: 'INBOX', uid: 1 }]), 8000, 'delete')
   assert.equal(out.mode, 'trash', '有回收站 → 先搬过去再清')
   assert.equal(out.deleted, 1)
-  assert.deepEqual(out.moved, [{ folder: 'Trash', uid: 1 }], 'COPYUID 映射回给调用方，撤销时按它取回')
+  assert.deepEqual(out.moved, [{ folder: 'Trash', uid: 1, sourceFolder: 'INBOX' }], 'COPYUID 映射与来源一起回给调用方，撤销时按它取回')
   assert.deepEqual(m.boxOf('INBOX').map(x => x.uid), [2, 3], '只清点名的那封（UID EXPUNGE），另两封不动')
   assert.equal(m.boxOf('Trash').length, 1, '信还在服务商手里，只是换了个文件夹')
   assert.ok(!has(eng, rec.id, '<m1@x>'), '缓存随之移出，会话列表不再出现')
@@ -161,7 +161,92 @@ test('撤销删除：回收站副本按各自的 From 回原箱（自发回已�
   assert.ok(has(eng, rec.id, '<m1@x>') && has(eng, rec.id, '<s1@x>'), '两封都重回会话列表')
 })
 
-test('服务商没有回收站 → 只打 \\Deleted 软删除，绝不真删；恢复即去掉标记', async t => {
+test('同一自发邮件的 INBOX/Sent 副本删除后，各自恢复原文件夹', async t => {
+  const self = mail({ from: 'me@x.com', to: 'me@x.com', subject: '自发双副本', mid: '<self-copy@x>' })
+  const { m, rec, eng } = await bootEngine(t, {
+    ...TRASH_BOX,
+    mailbox: {
+      INBOX: [{ uid: 1, flags: new Set(), raw: self }],
+      Sent: [{ uid: 1, flags: new Set(['\\Seen']), raw: self }],
+      Trash: [],
+    },
+  })
+  t.after(() => m.close())
+  const del = await withTimeout(eng.deleteMessages(rec.id, [{ folder: 'INBOX', uid: 1 }, { folder: 'Sent', uid: 1 }]), 8000, 'delete self copies')
+  assert.equal(del.deleted, 2)
+  assert.deepEqual(del.moved.map(r => r.sourceFolder), ['INBOX', 'Sent'], '回收站引用必须记住每个副本的来源')
+  const back = await withTimeout(eng.restoreMessages(rec.id, del.moved), 8000, 'restore self copies')
+  assert.equal(back.restored, 2)
+  assert.equal(m.boxOf('INBOX').length, 1, '收件箱副本回收件箱')
+  assert.equal(m.boxOf('Sent').length, 1, '已发送副本回已发送')
+  assert.equal(m.boxOf('Trash').length, 0)
+  const restoredFolders = eng.rawOf(rec.id).filter(x => x.messageId === '<self-copy@x>').map(x => x.folder).sort()
+  assert.deepEqual(restoredFolders, ['INBOX', 'Sent'], '恢复后缓存仍保留两个物理副本')
+})
+
+test('服务重启后回收站仍保留双副本来源，可一次恢复回各自文件夹', async t => {
+  const self = mail({ from: 'me@x.com', to: 'me@x.com', subject: '重启后恢复双副本', mid: '<restart-copy@x>' })
+  const { m, rec, eng } = await bootEngine(t, {
+    ...TRASH_BOX,
+    mailbox: {
+      INBOX: [{ uid: 1, flags: new Set(), raw: self }],
+      Sent: [{ uid: 1, flags: new Set(['\\Seen']), raw: self }],
+      Trash: [],
+    },
+  })
+  t.after(() => m.close())
+  const del = await withTimeout(eng.deleteMessages(rec.id, [{ folder: 'INBOX', uid: 1 }, { folder: 'Sent', uid: 1 }]), 8000, 'delete before restart')
+  assert.equal(del.deleted, 2)
+  assert.deepEqual(m.boxOf('Trash').map(x => x.uid), [1, 2])
+
+  eng.stop(rec.id)
+  const restarted = createSync()
+  t.after(() => restarted.stop(rec.id))
+  await withTimeout(restarted.start(rec.id), 8000, 'start after restart')
+  await waitStatus(restarted, rec.id, 'ready')
+
+  const tr = await restarted.trashList(rec.id)
+  assert.equal(tr.items.length, 1, '同一逻辑邮件只展示一项')
+  assert.deepEqual(tr.items[0].refs, [
+    { folder: 'Trash', uid: 1, sourceFolder: 'INBOX' },
+    { folder: 'Trash', uid: 2, sourceFolder: 'Sent' },
+  ], '刷新清单必须带回两个物理副本及持久化的来源')
+  const back = await withTimeout(restarted.restoreMessages(rec.id, tr.items[0].refs), 8000, 'restore after restart')
+  assert.equal(back.restored, 2)
+  assert.equal(m.boxOf('INBOX').length, 1)
+  assert.equal(m.boxOf('Sent').length, 1)
+  assert.equal(m.boxOf('Trash').length, 0)
+})
+
+test('无 UIDPLUS 时双副本按来源揭标记，不得重复恢复收件箱而漏掉已发送', async t => {
+  const self = mail({ from: 'me@x.com', to: 'me@x.com', subject: '软删双副本', mid: '<soft-copy@x>' })
+  const { m, rec, eng } = await bootEngine(t, {
+    ...TRASH_BOX,
+    caps: ['IMAP4rev1', 'IDLE', 'SPECIAL-USE'],
+    mailbox: {
+      INBOX: [{ uid: 1, flags: new Set(), raw: self }],
+      Sent: [{ uid: 1, flags: new Set(['\\Seen']), raw: self }],
+      Trash: [],
+    },
+  })
+  t.after(() => m.close())
+  const del = await withTimeout(eng.deleteMessages(rec.id, [{ folder: 'INBOX', uid: 1 }, { folder: 'Sent', uid: 1 }]), 8000, 'soft delete self copies')
+  assert.equal(del.deleted, 2)
+  assert.ok(m.boxOf('INBOX')[0].flags.includes('\\Deleted'))
+  assert.ok(m.boxOf('Sent')[0].flags.includes('\\Deleted'))
+  const tr = await eng.trashList(rec.id)
+  assert.equal(tr.items.length, 1)
+  const back = await withTimeout(eng.restoreMessages(rec.id, tr.items[0].refs), 8000, 'restore soft self copies')
+  assert.equal(back.restored, 2)
+  assert.deepEqual(m.boxOf('INBOX')[0].flags, [], '收件箱副本恢复')
+  assert.deepEqual(m.boxOf('Sent')[0].flags, ['\\Seen'], '已发送副本也恢复且保留已读')
+  assert.equal(m.boxOf('Trash').length, 2, '无 UIDPLUS 不能物理清除多余副本')
+  assert.ok(m.boxOf('Trash').every(x => x.flags.includes('\\Deleted')), '多余副本必须标记删除并保留原有其他标记')
+  const cleared = await eng.trashList(rec.id)
+  assert.equal(cleared.items.length, 0, '已标记的副本不得继续出现在回收站')
+})
+
+test('服务商没有回收站 → 只打 \Deleted 软删除，绝不真删；恢复即去掉标记', async t => {
   const { m, rec, eng } = await bootEngine(t, { folders: ['INBOX', 'Sent'] })
   t.after(() => m.close())
   const out = await withTimeout(eng.deleteMessages(rec.id, [{ folder: 'INBOX', uid: 1 }]), 8000, 'delete')
@@ -196,7 +281,7 @@ test('跨文件夹删除部分完成：INBOX 已搬走而 Sent COPY 失败时返
   const out = await withTimeout(eng.deleteMessages(rec.id, [{ folder: 'INBOX', uid: 1 }, { folder: 'Sent', uid: 1 }]), 8000, 'partial delete')
   assert.equal(out.partial, true, '不能把前一个文件夹的成功谎报为原样未动')
   assert.equal(out.deleted, 1)
-  assert.deepEqual(out.moved, [{ folder: 'Trash', uid: 1 }], '已完成部分必须可撤销')
+  assert.deepEqual(out.moved, [{ folder: 'Trash', uid: 1, sourceFolder: 'INBOX' }], '已完成部分必须带来源并可撤销')
   assert.deepEqual(out.failed, [{ folder: 'Sent', uid: 1 }])
   assert.match(out.error, /部分完成/)
   assert.doesNotMatch(out.error, /原样未动/)
@@ -222,7 +307,7 @@ test('无 COPYUID 时删除只认领 UIDNEXT 之后的新副本，不误认同�
   await withTimeout(eng.start(rec.id), 8000, 'start')
   await waitStatus(eng, rec.id, 'ready')
   const out = await withTimeout(eng.deleteMessages(rec.id, [{ folder: 'INBOX', uid: 1 }]), 8000, 'delete without COPYUID')
-  assert.deepEqual(out.moved, [{ folder: 'Trash', uid: 2 }], '旧 uid1 同名副本不属于本次 COPY')
+  assert.deepEqual(out.moved, [{ folder: 'Trash', uid: 2, sourceFolder: 'INBOX' }], '旧 uid1 同名副本不属于本次 COPY')
   assert.equal(out.deleted, 1)
   assert.deepEqual(m.boxOf('INBOX').map(x => x.uid), [2, 3])
   assert.deepEqual(m.boxOf('Trash').map(x => x.uid), [1, 2], '旧副本保留，新副本可精确恢复')
@@ -232,7 +317,7 @@ test('无 COPYUID 时恢复按新 UID 取回并清源；无法确认映射则保
   const { m, rec, eng } = await bootEngine(t, { ...TRASH_BOX, omitCopyuid: true })
   t.after(() => m.close())
   const del = await withTimeout(eng.deleteMessages(rec.id, [{ folder: 'INBOX', uid: 1 }]), 8000, 'delete')
-  assert.deepEqual(del.moved, [{ folder: 'Trash', uid: 1 }])
+  assert.deepEqual(del.moved, [{ folder: 'Trash', uid: 1, sourceFolder: 'INBOX' }])
   const back = await withTimeout(eng.restoreMessages(rec.id, del.moved), 8000, 'restore without COPYUID')
   assert.equal(back.restored, 1)
   assert.deepEqual(m.boxOf('Trash'), [], '确认目标 UID 后才清回收站源件')
@@ -381,20 +466,25 @@ test('HTTP：POST /api/messages/delete + /restore + /purge + GET /api/trash 与�
   engine.deleteMessages = deleteMessages
   assert.deepEqual(m.boxOf('INBOX').map(x => x.uid), [1, 2, 3])
   assert.equal(m.storeLog.length, 0)
-  assert.equal((await J('/api/messages/delete', { method: 'POST', body: JSON.stringify({ account: id, refs: [{ folder: 'INBOX', uid: 1 }] }) })).body.mode, 'trash')
-  assert.deepEqual(m.boxOf('Trash').length, 1)
+  const deleted = await J('/api/messages/delete', { method: 'POST', body: JSON.stringify({ account: id, refs: [{ folder: 'INBOX', uid: 1 }] }) })
+  assert.equal(deleted.body.mode, 'trash')
+  assert.deepEqual(deleted.body.moved, [{ folder: 'Trash', uid: 1, sourceFolder: 'INBOX' }], 'HTTP 删除响应保留恢复来源')
+  assert.equal(m.boxOf('Trash').length, 1)
   const tr = await J('/api/trash?account=' + id)
   assert.equal(tr.status, 200)
   assert.equal(tr.body.folder, 'Trash')
   assert.deepEqual(tr.body.items.map(i => i.subject), ['Hi'])
+  assert.deepEqual(tr.body.items[0].refs, [{ folder: 'Trash', uid: 1, sourceFolder: 'INBOX' }])
   assert.equal((await J('/api/trash?account=nope')).status, 404)
-  assert.equal((await J('/api/messages/restore', { method: 'POST', body: JSON.stringify({ account: id, refs: [{ folder: 'Trash', uid: tr.body.items[0].uid }] }) })).body.restored, 1)
+  assert.equal((await J('/api/messages/restore', { method: 'POST', body: JSON.stringify({ account: id, refs: tr.body.items[0].refs }) })).body.restored, 1, 'HTTP 恢复请求不得丢弃来源')
   assert.equal(m.boxOf('Trash').length, 0)
   assert.ok(engine.rawOf(id).some(x => x.messageId === '<m1@x>'), '恢复后 /api/threads 里又要出现')
   const del2 = await J('/api/messages/delete', { method: 'POST', body: JSON.stringify({ account: id, refs: [{ folder: 'INBOX', uid: 3 }] }) })
   assert.equal(del2.body.mode, 'trash')
+  assert.deepEqual(del2.body.moved, [{ folder: 'Trash', uid: 1, sourceFolder: 'INBOX' }])
   const tr2 = await J('/api/trash?account=' + id)
-  assert.equal((await J('/api/messages/purge', { method: 'POST', body: JSON.stringify({ account: id, refs: [{ folder: 'Trash', uid: tr2.body.items[0].uid }] }) })).body.purged, 1)
+  assert.deepEqual(tr2.body.items[0].refs, [{ folder: 'Trash', uid: 1, sourceFolder: 'INBOX' }])
+  assert.equal((await J('/api/messages/purge', { method: 'POST', body: JSON.stringify({ account: id, refs: tr2.body.items[0].refs }) })).body.purged, 1)
   assert.equal(m.boxOf('Trash').length, 0, '彻底删除后回收站清空')
   assert.equal((await J('/api/messages/purge', { method: 'POST', body: JSON.stringify({ account: id, refs: [] }) })).status, 400)
   engine.stop(id)

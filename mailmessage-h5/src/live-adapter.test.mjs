@@ -110,6 +110,11 @@ test('refsOfThread：只取服务端真实存在的信，按 folder:uid 去重',
   assert.deepEqual(refsOfThread(null), [], '会话不存在也不炸')
 })
 
+test('refsOfThread：去重消息的副本引用也参与删除', () => {
+  const t = { messages: [{ id: '<m1>', uid: 1, folder: 'INBOX', copies: [{ folder: '已发送', uid: 1 }] }] }
+  assert.deepEqual(refsOfThread(t), [{ folder: 'INBOX', uid: 1 }, { folder: '已发送', uid: 1 }])
+})
+
 // 服务商没有独立回收站时，我们只打标记不真删：文案必须说清「还能在网页端找回」，不能假称已进回收站
 test('deleteNote：搬进回收站与只打标记，说法不同', () => {
   assert.match(deleteNote({ mode: 'trash' }), /回收站/)

@@ -581,7 +581,8 @@ export async function restoreTrash(ref) {
   const account = ownedTrashAccount(ref)
   if (!account) return
   try {
-    await req('/messages/restore', { method: 'POST', body: { account, refs: [{ ...ref, account }] } })
+    const refs = (Array.isArray(ref.refs) && ref.refs.length ? ref.refs : [ref]).map(r => ({ ...r, account }))
+    await req('/messages/restore', { method: 'POST', body: { account, refs } })
     const where = ref.folder && ref.folder !== (ui.trash && ui.trash.folder) ? folderLabel(ref.folder) : '收件箱或已发送'
     toast('已恢复到' + where)
     trashReload(state.accounts.find(a => a.id === account))
@@ -591,7 +592,10 @@ export async function purgeTrash(ref) {
   const account = ownedTrashAccount(ref)
   if (!account) return
   try {
-    await req('/messages/purge', { method: 'POST', body: { account, refs: [{ ...ref, account }] } })
+    const refs = (Array.isArray(ref.refs) && ref.refs.length ? ref.refs : [ref])
+      .filter(r => r.folder === (ui.trash && ui.trash.folder))
+      .map(r => ({ ...r, account }))
+    await req('/messages/purge', { method: 'POST', body: { account, refs } })
     toast('已彻底删除')
     trashReload(state.accounts.find(a => a.id === account))
   } catch (e) { toast(e.hint || e.message || '彻底删除失败，请稍后重试') }

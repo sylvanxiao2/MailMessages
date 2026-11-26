@@ -41,6 +41,71 @@ test('回收站迟到响应不得覆盖新账号清单', async () => {
   assert.equal(calls.length, 2)
 })
 
+test('回收站一次恢复逻辑邮件的全部物理副本', async () => {
+  S.getState().accounts = [{ id: 'a', email: 'a@x.com', primary: true }]
+  S.getState().filter = 'a'
+  const item = {
+    account: 'a', folder: 'Trash', uid: 2, messageId: '<copies@x>', subject: '双副本',
+    refs: [
+      { folder: 'Trash', uid: 1, sourceFolder: 'INBOX' },
+      { folder: 'Trash', uid: 2, sourceFolder: 'Sent' },
+    ],
+  }
+  S.ui.trash = { account: 'a', folder: 'Trash', items: [item] }
+  const calls = []
+  globalThis.fetch = async (url, opts) => {
+    const path = String(url)
+    calls.push({ path, body: opts && JSON.parse(opts.body || '{}') })
+    const body = path.includes('/messages/restore') ? { restored: 2 }
+      : path.includes('/trash?') ? { folder: 'Trash', items: [] }
+        : path.includes('/threads?') ? { threads: [], contacts: [] } : {}
+    return { ok: true, json: async () => body }
+  }
+  await S.restoreTrash(item)
+  const restores = calls.filter(c => c.path.includes('/messages/restore'))
+  assert.equal(restores.length, 1)
+  assert.deepEqual(restores[0].body, {
+    account: 'a',
+    refs: [
+      { account: 'a', folder: 'Trash', uid: 1, sourceFolder: 'INBOX' },
+      { account: 'a', folder: 'Trash', uid: 2, sourceFolder: 'Sent' },
+    ],
+  })
+})
+
+test('回收站彻底删除只清除该逻辑邮件的全部回收站副本', async () => {
+  S.getState().accounts = [{ id: 'a', email: 'a@x.com', primary: true }]
+  S.getState().filter = 'a'
+  const item = {
+    account: 'a', folder: 'Trash', uid: 2, messageId: '<purge-copies@x>',
+    refs: [
+      { folder: 'INBOX', uid: 1 },
+      { folder: 'Trash', uid: 1, sourceFolder: 'INBOX' },
+      { folder: 'Trash', uid: 2, sourceFolder: 'Sent' },
+    ],
+  }
+  S.ui.trash = { account: 'a', folder: 'Trash', items: [item] }
+  const calls = []
+  globalThis.fetch = async (url, opts) => {
+    const path = String(url)
+    calls.push({ path, body: opts && JSON.parse(opts.body || '{}') })
+    const body = path.includes('/messages/purge') ? { purged: 2 }
+      : path.includes('/trash?') ? { folder: 'Trash', items: [] }
+        : path.includes('/threads?') ? { threads: [], contacts: [] } : {}
+    return { ok: true, json: async () => body }
+  }
+  await S.purgeTrash(item)
+  const purges = calls.filter(c => c.path.includes('/messages/purge'))
+  assert.equal(purges.length, 1)
+  assert.deepEqual(purges[0].body, {
+    account: 'a',
+    refs: [
+      { account: 'a', folder: 'Trash', uid: 1, sourceFolder: 'INBOX' },
+      { account: 'a', folder: 'Trash', uid: 2, sourceFolder: 'Sent' },
+    ],
+  })
+})
+
 test('跨文件夹部分删除保留未完成会话并允许撤销已完成部分', async () => {
   S.getState().accounts = [{ id: 'a', email: 'a@x.com', primary: true }]
   S.getState().filter = 'a'
