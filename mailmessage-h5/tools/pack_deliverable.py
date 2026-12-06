@@ -8,7 +8,7 @@ import sys
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace(chr(92), "/")
-EXCL_DIRS = {".shot-tmp", "node_modules", ".git", "data", "tools"}
+EXCL_DIRS = {".shot-tmp", ".tmp-tests", "node_modules", ".git", "data", "tools"}
 OUT = ROOT + "/../mailmessage-h5.zip"
 
 FILES = []
@@ -17,7 +17,7 @@ for dp, dns, fns in os.walk(ROOT):
     dp = dp.replace(chr(92), "/")
     for f in fns:
         rel = (dp + "/" + f).replace(ROOT + "/", "")
-        if any(k in rel for k in ("screenshots", ".probe-")) or rel.endswith(".zip"):
+        if any(k in rel for k in ("screenshots", ".probe-")) or rel.endswith((".zip", ".qoder.site")):
             continue
         FILES.append(rel)
 

@@ -2,9 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 process.env.MAILMSG_DATA_DIR = mkdtempSync(join(tmpdir(), 'wx-'))
 const { createWechat } = await import('../wechat.mjs')
 const { createApp } = await import('../api.mjs')
@@ -31,6 +33,18 @@ test('未配置服务号凭据→ready:false 且不发任何网络请求', async
   assert.equal(r.ready, false)
   assert.equal(r.reason, 'NOT_CONFIGURED')
   assert.match(r.hint, /MAILMSG_WX_APPID/)
+  assert.equal(hits.length, 0)
+})
+
+test('只配置服务号凭据之一→INCOMPLETE_CONFIG 且不请求微信', async () => {
+  const { fetchImpl, hits } = fake(OK)
+  const wx = createWechat({ fetchImpl, now, appId: 'wxappid', secret: '' })
+  const r = await wx.configFor(URL)
+  assert.equal(r.ready, false)
+  assert.equal(r.reason, 'INCOMPLETE_CONFIG')
+  assert.match(r.hint, /MAILMSG_WX_APPID/)
+  assert.match(r.hint, /MAILMSG_WX_APPSECRET/)
+  assert.ok(!JSON.stringify(r).includes('wxappid'))
   assert.equal(hits.length, 0)
 })
 
@@ -72,6 +86,76 @@ test('非 http(s) 页面地址→VALIDATION，不消费凭据端点', async () =
   assert.equal(r.ready, false)
   assert.equal(r.reason, 'VALIDATION')
   assert.equal(hits.length, 0)
+})
+
+test('页面来源不在白名单→ORIGIN_NOT_ALLOWED 且不请求微信', async () => {
+  const { fetchImpl, hits } = fake(OK)
+  const wx = createWechat({ fetchImpl, now, appId: 'a', secret: 's', allowedOrigins: ['https://h5.example.com'] })
+  const r = await wx.configFor('https://evil.example.com/mail')
+  assert.equal(r.ready, false)
+  assert.equal(r.reason, 'ORIGIN_NOT_ALLOWED')
+  assert.equal(hits.length, 0)
+})
+
+test('白名单配置非法时签名请求 fail closed 且不请求微信', async () => {
+  const { fetchImpl, hits } = fake(OK)
+  const wx = createWechat({ fetchImpl, now, appId: 'a', secret: 's', allowedOrigins: ['not-a-url'] })
+  const r = await wx.configFor(URL)
+  assert.equal(r.ready, false)
+  assert.equal(r.reason, 'INVALID_ALLOWED_ORIGINS')
+  assert.equal(hits.length, 0)
+})
+
+test('脱敏预检：凭据齐全但未配置来源白名单时不可公网发布', () => {
+  const wx = createWechat({ appId: 'wxappid', secret: 'SUPER_SECRET', allowedOrigins: [] })
+  const r = wx.preflight()
+  assert.equal(r.ready, false)
+  assert.equal(r.reason, 'ALLOWLIST_NOT_CONFIGURED')
+  assert.equal(r.configured, true)
+  assert.equal(r.allowlistConfigured, false)
+  assert.equal(r.allowedOriginCount, 0)
+  assert.ok(!JSON.stringify(r).includes('SUPER_SECRET'))
+  assert.ok(!JSON.stringify(r).includes('wxappid'))
+})
+
+test('脱敏预检：凭据与来源白名单齐全时 ready 且不泄露标识', () => {
+  const wx = createWechat({ appId: 'wxappid', secret: 'SUPER_SECRET', allowedOrigins: ['https://h5.example.com/'] })
+  const r = wx.preflight()
+  assert.equal(r.ready, true)
+  assert.equal(r.configured, true)
+  assert.equal(r.allowlistConfigured, true)
+  assert.equal(r.allowedOriginCount, 1)
+  assert.ok(!JSON.stringify(r).includes('SUPER_SECRET'))
+  assert.ok(!JSON.stringify(r).includes('wxappid'))
+})
+
+test('脱敏预检：白名单包含非法来源时明确失败', () => {
+  const wx = createWechat({ appId: 'wxappid', secret: 'SUPER_SECRET', allowedOrigins: ['https://h5.example.com', 'not-a-url'] })
+  const r = wx.preflight()
+  assert.equal(r.ready, false)
+  assert.equal(r.reason, 'INVALID_ALLOWED_ORIGINS')
+  assert.equal(r.configured, true)
+  assert.equal(r.allowlistConfigured, true)
+  assert.equal(r.allowedOriginCount, 2)
+  assert.ok(!JSON.stringify(r).includes('SUPER_SECRET'))
+})
+
+test('脱敏预检命令：就绪退出 0，配置不全退出 1，均不泄露凭据', () => {
+  const script = fileURLToPath(new globalThis.URL('../wechat-preflight.mjs', import.meta.url))
+  const run = (appId, secret, origins) => spawnSync(process.execPath, [script], {
+    encoding: 'utf8',
+    env: { ...process.env, MAILMSG_WX_APPID: appId, MAILMSG_WX_APPSECRET: secret, MAILMSG_WX_ALLOWED_ORIGINS: origins },
+  })
+  const ready = run('wxappid', 'SUPER_SECRET', 'https://h5.example.com')
+  assert.equal(ready.status, 0, ready.stderr)
+  const report = JSON.parse(ready.stdout)
+  assert.equal(report.ready, true)
+  assert.ok(!ready.stdout.includes('wxappid'))
+  assert.ok(!ready.stdout.includes('SUPER_SECRET'))
+  const incomplete = run('wxappid', '', 'https://h5.example.com')
+  assert.equal(incomplete.status, 1, incomplete.stderr)
+  assert.equal(JSON.parse(incomplete.stdout).reason, 'INCOMPLETE_CONFIG')
+  assert.ok(!incomplete.stdout.includes('wxappid'))
 })
 
 test('GET /api/wechat/config：透传签名结果，未配置时 200 + ready:false', async t => {

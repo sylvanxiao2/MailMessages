@@ -73,10 +73,17 @@ parent.postMessage({ source: 'mailgame', game: '<列表里的 id，映射后为 
 ### 本机签名服务（参考实现）
 ```bash
 cd mailmessage-h5/server
-MAILMSG_WX_APPID=wx你的AppID MAILMSG_WX_APPSECRET=你的AppSecret node index.mjs
+MAILMSG_WX_APPID=wx你的AppID MAILMSG_WX_APPSECRET=你的AppSecret \
+MAILMSG_WX_ALLOWED_ORIGINS=https://h5.example.com node index.mjs
 # GET http://127.0.0.1:8787/api/wechat/config?url=<不含 # 的页面地址>
 ```
 - 未设置这两个环境变量时接口返回 `200 { ready:false, reason:"NOT_CONFIGURED", hint:"…MAILMSG_WX_APPID…" }`，前端据此降级，不会报错白屏。
+- `MAILMSG_WX_APPID` 与 `MAILMSG_WX_APPSECRET` 必须成对配置；只配一个时返回 `INCOMPLETE_CONFIG`，不会请求微信。
+- `MAILMSG_WX_ALLOWED_ORIGINS` 是逗号分隔的来源白名单（只填协议、域名和端口，不带路径）。未配置时仅允许本机开发签名，但脱敏预检会判定为不可公网发布；配置非法或页面来源不在名单内时拒绝签名，不请求微信。
+- 部署前运行脱敏预检；就绪退出 `0`，配置缺失/非法退出 `1`，输出不含 AppID、AppSecret 或 ticket：
+```bash
+node wechat-preflight.mjs
+```
 - `access_token` / `jsapi_ticket` 在内存缓存并提前 5 分钟过期、并发单飞；**appsecret 与 ticket 永不出现在响应或错误文本里**。
 - 页面地址中的 `#` 片段由前端截掉后再送签名（微信按不含 `#` 的 URL 校验）。
 
@@ -106,7 +113,7 @@ MAILMSG_WX_APPID=wx你的AppID MAILMSG_WX_APPSECRET=你的AppSecret node index.m
 ```bash
 cd mailmessage-h5
 node --test src/*.test.mjs            # 抽象层纯函数 9 项（映射/丢弃/转义/上报/环境判定）
-cd server && node --test test/*.test.mjs   # 服务端 49 项（含微信签名 6 项）
+cd server && node --test test/*.test.mjs   # 服务端全量回归（含微信签名与预检命令）
 cd .. && npm run build && node test/e2e-adapters.mjs   # 浏览器端到端 15 项（假联盟站 + headless Chrome）
 npm run build && node test/e2e-live.mjs                # live 邮箱链路 7 项回归
 ```
