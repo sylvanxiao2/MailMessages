@@ -25,7 +25,9 @@ if (fs.existsSync(exePath)) {
 
 const manifest = {
   version,
-  minVersion: version,
+  // 强制更新基线：只有低于此版本的客户端才强制升级，其余版本由用户自行选择
+  // （立即更新 / 稍后提醒 / 跳过此版本）。需要全员强制时手动调高这里并重发 Release。
+  minVersion: '0.1.0',
   releasedAt: new Date().toISOString(),
   notes: '',
   downloads,

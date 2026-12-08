@@ -141,7 +141,7 @@
 ### 4.5 升级检测（PC，已实现）
 
 - 机制：启动 8 秒后做首次检查，之后每 24h 一次；拉取 manifest JSON（默认取 GitHub Releases `latest` 的 `mailmessage-latest.json` 附件，可用环境变量 `MAILMSG_UPDATE_FEED` 覆盖）。
-- 提示：发现新版本弹原生对话框——「立即更新 / 稍后提醒 / 跳过此版本」；低于 `minVersion` 时只保留「立即更新」。
+- 提示：发现新版本弹原生对话框——「立即更新 / 稍后提醒 / 跳过此版本」；低于 `minVersion` 时只保留「立即更新」。`minVersion` 是强制更新基线（`make-manifest.mjs` 中固定为 `0.1.0`），只有低于它的旧版才必须升级，普通小版本用户可自由跳过；需要全员强制时手动调高该值并重发 Release。
 - 安装：选「立即更新」后流式下载安装包到临时目录，支持可选 `sha256` 校验，Windows 以独立进程启动安装器并退出应用。
 - 页面入口：「我 → 关于邮信 → 检查更新」（仅 PC 客户端内显示，浏览器打开时自动隐藏）。
 - 发布动作：`npm run pack` 末尾自动生成 `release/mailmessage-latest.json`；发版时把**安装包 + 该 JSON 一起**上传到同一个 GitHub Release（tag `v<version>`）。
