@@ -11,7 +11,7 @@ on:
 
 jobs:
   mac:
-    runs-on: macos-13
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -61,3 +61,4 @@ jobs:
             mailmessage-pc/release/MailMessage-*-mac-*.dmg
             mailmessage-pc/release/MailMessage-*-mac-*.zip
             mailmessage-pc/release/mailmessage-latest.json
+
