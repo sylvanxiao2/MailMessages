@@ -7,5 +7,10 @@ Thumbs.db
 mailmessage-h5/server/data/
 mailmessage-h5/server/node_modules/
 .zion-mcp/
+# PC 客户端构建中间产物与缓存（体积大、可按脚本重建）
+mailmessage-pc/node_modules/
+mailmessage-pc/.build/
+mailmessage-pc/release/
+mailmessage-pc/.cache/
 # Qoder Sites 本机发布绑定记录（含 action/project id，按机器而异，不入版本库）
 *.qoder.site

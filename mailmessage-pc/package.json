@@ -1,0 +1,38 @@
+{
+  "name": "mailmessage-pc",
+  "version": "0.1.0",
+  "private": true,
+  "description": "邮信 MailMessage PC 客户端（数据只留本机，内嵌邮件服务）",
+  "main": "main.js",
+  "scripts": {
+    "prebuild": "node scripts/prebuild.mjs",
+    "manifest": "node scripts/make-manifest.mjs",
+    "pack": "npm run prebuild && electron-builder --win nsis --x64 --publish never && npm run manifest",
+    "dev": "electron ."
+  },
+  "build": {
+    "appId": "com.xiaohuige.mailmessage",
+    "productName": "MailMessage",
+    "artifactName": "MailMessage-${version}-setup.${ext}",
+    "directories": { "output": "release" },
+    "files": ["main.js", "preload.cjs", "updater.cjs", "package.json"],
+    "asar": false,
+    "extraResources": [{ "from": ".build/app", "to": "app" }],
+    "win": {
+      "target": ["nsis"],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "邮信 MailMessage"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  }
+}
