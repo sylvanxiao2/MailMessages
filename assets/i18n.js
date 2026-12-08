@@ -12,6 +12,8 @@
       'brand.html': '邮信<small>MailMessage</small>',
       'nav.cta': '下载桌面版',
       'hero.cta': '下载桌面版',
+      'hero.cta_win': '下载 Windows 版',
+      'hero.cta_mac': '下载 macOS 版',
 
       'hero.badge.html': 'v0.1.0 · <b>Windows / macOS 已发布</b> · 移动端开发中',
       'hero.h1.html': '邮信 <span class="en">MailMessage</span>',
@@ -62,6 +64,8 @@
       'brand.html': 'MailMessage',
       'nav.cta': 'Download',
       'hero.cta': 'Download Desktop',
+      'hero.cta_win': 'Download for Windows',
+      'hero.cta_mac': 'Download for macOS',
 
       'hero.badge.html': 'v0.1.0 · <b>Windows / macOS out now</b> · Mobile in progress',
       'hero.h1.html': '<span class="en">MailMessage</span>',
