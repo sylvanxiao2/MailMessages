@@ -40,7 +40,16 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: npx electron-builder --mac --universal --publish never
 
-      # 4) 生成升级清单（含 mac 下载地址与 sha256）
+      # 4) 先把同版本已有的 Windows 安装包放进 release，确保清单同时含 win + mac
+      - name: Fetch existing release assets (win)
+        working-directory: mailmessage-pc
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          gh release download "v$V" --repo "$GITHUB_REPOSITORY" -p "MailMessage-*-setup.exe" -D release || echo "no win asset yet"
+
+      # 5) 生成升级清单（含 mac/win 下载地址与 sha256）
       - name: Generate update manifest
         working-directory: mailmessage-pc
         run: npm run manifest
