@@ -9,6 +9,21 @@
 </head>
 <body>
 
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3z"/><path d="M18.5 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></symbol>
+  <symbol id="i-devices" viewBox="0 0 24 24"><rect x="2" y="3" width="14" height="10" rx="1.5"/><path d="M6 17h6"/><rect x="17" y="8" width="5" height="12" rx="1.5"/></symbol>
+  <symbol id="i-win" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="7" rx="1"/><rect x="13" y="4" width="8" height="7" rx="1"/><rect x="3" y="13" width="8" height="7" rx="1"/><rect x="13" y="13" width="8" height="7" rx="1"/></symbol>
+  <symbol id="i-mac" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-android" viewBox="0 0 24 24"><path d="M7 9a5 5 0 0 1 10 0v7H7z"/><path d="M9.6 4.8L8.2 3.4M14.4 4.8l1.4-1.4"/><circle cx="9.8" cy="12.5" r=".9" fill="currentColor" stroke="none"/><circle cx="14.2" cy="12.5" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-ios" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4"/><path d="M12 17.5h.01"/></symbol>
+</svg>
+
 <header class="nav">
   <div class="wrap nav-inner">
     <a class="brand" href="./">
@@ -20,7 +35,7 @@
       <a href="#download">下载</a>
       <a href="./install.html">安装指南</a>
       <a class="hide-m" href="https://github.com/sylvanxiao2/MailMessages" target="_blank" rel="noopener">GitHub</a>
-      <a class="btn sm" href="#download">下载 Windows 版</a>
+      <a class="btn sm" href="#download"><svg class="ic btn-ic"><use href="#i-download"/></svg>下载桌面版</a>
     </nav>
   </div>
 </header>
@@ -33,7 +48,7 @@
       <h1>邮信 <span class="en">MailMessage</span></h1>
       <p class="slogan">邮件，就该像微信一样简单。<br />把 QQ、163、Gmail、Outlook 收进同一个会话式收件箱，数据只留在你的电脑上。</p>
       <div class="hero-cta">
-        <a class="btn" href="https://github.com/sylvanxiao2/MailMessages/releases/latest" target="_blank" rel="noopener">⬇ 下载 Windows 版</a>
+        <a class="btn" href="https://github.com/sylvanxiao2/MailMessages/releases/latest" target="_blank" rel="noopener"><svg class="ic btn-ic"><use href="#i-download"/></svg>下载桌面版</a>
         <a class="btn ghost" href="./install.html">查看安装指南</a>
       </div>
       <p class="hero-note">Windows 10 / 11（x64）· macOS 12+ 通用 · 免费下载使用</p>
@@ -48,34 +63,34 @@
         <p>不做云端聚合，不碰你的隐私，只把邮箱变得顺手。</p>
       </div>
       <div class="grid cols-3">
-        <div class="card">
-          <div class="ico">💬</div>
-          <h3>微信式会话收件箱</h3>
+      <div class="card">
+        <svg class="ic"><use href="#i-chat"/></svg>
+        <h3>微信式会话收件箱</h3>
           <p>邮件按会话聚拢、未读角标、滑动处理，像聊天一样回邮件，告别传统三栏邮箱。</p>
         </div>
-        <div class="card">
-          <div class="ico">📮</div>
-          <h3>多邮箱聚合</h3>
+      <div class="card">
+        <svg class="ic"><use href="#i-inbox"/></svg>
+        <h3>多邮箱聚合</h3>
           <p>QQ、163、Gmail、Outlook 一个客户端全搞定，顶部一点即可切换账号。</p>
         </div>
-        <div class="card">
-          <div class="ico">✨</div>
-          <h3>AI 速览与写信助手</h3>
+      <div class="card">
+        <svg class="ic"><use href="#i-sparkles"/></svg>
+        <h3>AI 速览与写信助手</h3>
           <p>内置 Agnes / DeepSeek 双模型预设（默认关闭、密钥自持）：长邮件一键总结，帮你起草、润色、精简回复。</p>
         </div>
-        <div class="card">
-          <div class="ico">🔒</div>
-          <h3>数据留本机</h3>
+      <div class="card">
+        <svg class="ic"><use href="#i-lock"/></svg>
+        <h3>数据留本机</h3>
           <p>没有云端聚合服务，邮件与 AI 密钥只存在你自己的设备上，网断了照样收发本地邮件。</p>
         </div>
-        <div class="card">
-          <div class="ico">🧰</div>
-          <h3>发现页</h3>
+      <div class="card">
+        <svg class="ic"><use href="#i-compass"/></svg>
+        <h3>发现页</h3>
           <p>精选游戏、小工具与优惠好价，逛完即走，是邮箱也是轻量生活入口。</p>
         </div>
-        <div class="card">
-          <div class="ico">🖥️</div>
-          <h3>跨端进行中</h3>
+      <div class="card">
+        <svg class="ic"><use href="#i-devices"/></svg>
+        <h3>跨端进行中</h3>
           <p>Windows 已上架；Android 与 iOS 正在路上，官网将提供侧载安装包与完整图文教程。</p>
         </div>
       </div>
@@ -91,32 +106,32 @@
       </div>
       <div class="platform">
         <div class="pf">
-          <div class="os">🪟</div>
+          <svg class="os"><use href="#i-win"/></svg>
           <h3>Windows</h3>
           <p class="meta">Windows 10 / 11 x64 · 约 124 MB<br />v0.1.0 · 已发布</p>
           <a class="btn sm" href="https://github.com/sylvanxiao2/MailMessages/releases/latest" target="_blank" rel="noopener">立即下载</a>
         </div>
         <div class="pf">
-          <div class="os">🍎</div>
+          <svg class="os"><use href="#i-mac"/></svg>
           <h3>macOS</h3>
           <p class="meta">Apple Silicon / Intel 通用<br />v0.1.0 · dmg 安装</p>
           <a class="btn sm" href="https://github.com/sylvanxiao2/MailMessages/releases/latest" target="_blank" rel="noopener">立即下载</a>
         </div>
         <div class="pf">
-          <div class="os">🤖</div>
+          <svg class="os"><use href="#i-android"/></svg>
           <h3>Android</h3>
           <p class="meta">即将推出<br />官网提供 APK 侧载包与安装教程</p>
           <span class="soon">即将推出 · 敬请期待</span>
         </div>
         <div class="pf">
-          <div class="os">🍎</div>
+          <svg class="os"><use href="#i-ios"/></svg>
           <h3>iOS</h3>
           <p class="meta">即将推出<br />不进 App Store，侧载方式另行公布</p>
           <span class="soon">即将推出 · 敬请期待</span>
         </div>
       </div>
       <div class="warn">
-        ⚠️ 当前安装包暂未做代码签名，Windows 首次运行可能弹出 SmartScreen 拦截（蓝色窗口）。
+        <svg class="ic warn-ic"><use href="#i-alert"/></svg>当前安装包暂未做代码签名，Windows 首次运行可能弹出 SmartScreen 拦截（蓝色窗口）。
         点「更多信息」→「仍要运行」即可正常安装，安装包来自官方 GitHub Release，可放心校验 sha256。
       </div>
     </div>

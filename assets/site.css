@@ -103,9 +103,17 @@ section.block { padding: 64px 0; }
   border-radius: var(--radius); padding: 26px 24px;
   box-shadow: 0 2px 8px rgba(29, 42, 36, .04);
 }
-.card .ico { font-size: 26px; }
+.card .ic { width: 27px; height: 27px; color: var(--green); margin-bottom: 4px; }
 .card h3 { font-size: 16.5px; margin: 12px 0 8px; }
 .card p { font-size: 14px; color: var(--muted); }
+
+/* ---------- SVG 图标 ---------- */
+svg.ic { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.os { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.btn .btn-ic { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
+.warn .warn-ic { width: 17px; height: 17px; vertical-align: -3px; margin-right: 6px; color: var(--amber); }
+.sec-ic { width: 20px; height: 20px; vertical-align: -4px; margin-right: 6px; color: var(--green); }
+.toc .toc-ic { width: 14px; height: 14px; vertical-align: -2px; margin-right: 5px; color: var(--green-deep); }
 
 /* ---------- 平台下载 ---------- */
 .platform { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; }
@@ -114,7 +122,7 @@ section.block { padding: 64px 0; }
   padding: 26px 22px; text-align: center;
   display: flex; flex-direction: column; align-items: center; gap: 8px;
 }
-.pf .os { font-size: 30px; }
+.pf .os { width: 36px; height: 36px; color: var(--green); }
 .pf h3 { font-size: 16.5px; }
 .pf .meta { font-size: 12.5px; color: var(--muted); min-height: 34px; }
 .pf .btn { margin-top: 6px; }

@@ -9,6 +9,14 @@
 </head>
 <body>
 
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-win" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="7" rx="1"/><rect x="13" y="4" width="8" height="7" rx="1"/><rect x="3" y="13" width="8" height="7" rx="1"/><rect x="13" y="13" width="8" height="7" rx="1"/></symbol>
+  <symbol id="i-mac" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-android" viewBox="0 0 24 24"><path d="M7 9a5 5 0 0 1 10 0v7H7z"/><path d="M9.6 4.8L8.2 3.4M14.4 4.8l1.4-1.4"/><circle cx="9.8" cy="12.5" r=".9" fill="currentColor" stroke="none"/><circle cx="14.2" cy="12.5" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-ios" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+</svg>
+
 <header class="nav">
   <div class="wrap nav-inner">
     <a class="brand" href="./">
@@ -33,15 +41,15 @@
         <p>当前版本 v0.1.0 · Windows / macOS</p>
       </div>
 <div class="toc">
-<a href="#win">🪟 Windows</a>
-<a href="#mac">🍎 macOS</a>
-<a href="#android">🤖 Android</a>
-        <a href="#ios">🍎 iOS</a>
-        <a href="#faq">❓ 常见问题</a>
+<a href="#win"><svg class="ic toc-ic"><use href="#i-win"/></svg>Windows</a>
+<a href="#mac"><svg class="ic toc-ic"><use href="#i-mac"/></svg>macOS</a>
+<a href="#android"><svg class="ic toc-ic"><use href="#i-android"/></svg>Android</a>
+        <a href="#ios"><svg class="ic toc-ic"><use href="#i-ios"/></svg>iOS</a>
+        <a href="#faq"><svg class="ic toc-ic"><use href="#i-help"/></svg>常见问题</a>
       </div>
 
       <!-- ============ Windows ============ -->
-      <h3 id="win" style="font-size:20px;margin-bottom:6px">🪟 Windows 10 / 11（x64）</h3>
+      <h3 id="win" style="font-size:20px;margin-bottom:6px"><svg class="ic sec-ic"><use href="#i-win"/></svg>Windows 10 / 11（x64）</h3>
       <div class="steps">
         <div class="step">
           <div class="step-no">1</div>
@@ -99,7 +107,7 @@
       </div>
 
       <!-- ============ macOS ============ -->
-      <h3 id="mac" style="font-size:20px;margin:48px 0 6px">🍎 macOS 12+（Apple Silicon / Intel 通用）</h3>
+      <h3 id="mac" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-mac"/></svg>macOS 12+（Apple Silicon / Intel 通用）</h3>
       <div class="steps">
         <div class="step">
           <div class="step-no">1</div>
@@ -134,7 +142,7 @@
       </div>
 
       <!-- ============ Android ============ -->
-      <h3 id="android" style="font-size:20px;margin:48px 0 6px">🤖 Android</h3>
+      <h3 id="android" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-android"/></svg>Android</h3>
       <div class="steps">
         <div class="step">
           <div class="step-no">!</div>
@@ -148,7 +156,7 @@
       </div>
 
       <!-- ============ iOS ============ -->
-      <h3 id="ios" style="font-size:20px;margin:48px 0 6px">🍎 iOS</h3>
+      <h3 id="ios" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-ios"/></svg>iOS</h3>
       <div class="steps">
         <div class="step">
           <div class="step-no">!</div>
@@ -162,7 +170,7 @@
       </div>
 
       <!-- ============ FAQ ============ -->
-      <h3 id="faq" style="font-size:20px;margin:48px 0 6px">❓ 常见问题</h3>
+      <h3 id="faq" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-help"/></svg>常见问题</h3>
       <div class="faq">
         <details>
           <summary>安装包会被杀毒软件 / SmartScreen 报毒吗？</summary>
