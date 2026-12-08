@@ -578,6 +578,9 @@ export function About() {
 </div>
 </div>
 )}
+<div className="form-block" style={{ marginTop: 10 }}>
+<Cell icon={<Icon name="info" size={20} />} iconBg="var(--grad-about)" iconColor="#4A2E00" title="开源许可与致谢" sub="本产品基于的开源软件、许可证与出处" onClick={() => S.push('openSource')} />
+</div>
 <div className="article" style={{ paddingTop: 0 }}>
 <p>邮信是一个「以邮件为消息」的微信：每封邮件是一条聊天气泡，群发邮件自动成为群聊；发现页收纳 RSS 订阅、广告、游戏与小程序；「我」管理个人资料、绑定邮箱与设置。</p>
 <p>本应用使用本地模拟数据，不连接真实邮件服务。所有操作即时生效并保存在浏览器本地（localStorage），可在设置中导出或退出重置。提供纸感浅色、深色玻璃、清新渐变三种外观风格。</p>
@@ -681,6 +684,48 @@ action={{ label: '去设置', onClick: () => S.push('settings') }} />
 line="正文仅在你点击生成时外发"
 full="近 24 小时来信最多取 10 封、每封截断 240 字发给接口；接口地址与密钥只存在本机。模型返回可能不准确，重要事项请回到原邮件确认。"
 />
+</div>
+</>
+)
+}
+
+/* ---------- 开源许可与致谢 ---------- */
+const OSS = [
+  { name: 'React', desc: '用户界面库', license: 'MIT', url: 'https://react.dev' },
+  { name: 'React DOM', desc: 'React 的 Web 渲染器', license: 'MIT', url: 'https://react.dev' },
+  { name: 'Ant Design Mobile', desc: '移动端 UI 组件库', license: 'MIT', url: 'https://mobile.ant.design' },
+  { name: 'Express', desc: '本机邮件服务 Web 框架', license: 'MIT', url: 'https://expressjs.com' },
+  { name: 'Nodemailer', desc: 'SMTP 发信', license: 'MIT-0', url: 'https://nodemailer.com' },
+  { name: 'ImapFlow', desc: 'IMAP 收信与同步', license: 'MIT', url: 'https://imapflow.com' },
+  { name: 'html-to-text', desc: 'HTML 邮件转纯文本', license: 'MIT', url: 'https://github.com/html-to-text/html-to-text' },
+  { name: 'Electron', desc: 'PC 客户端外壳（内含 Chromium）', license: 'MIT', url: 'https://www.electronjs.org' },
+  { name: 'Node.js', desc: '本机服务运行环境', license: 'ISC', url: 'https://nodejs.org' },
+  { name: 'Vite', desc: '构建工具（仅开发构建期使用）', license: 'MIT', url: 'https://vite.dev' },
+  { name: 'electron-builder', desc: '安装包构建工具（仅开发构建期使用）', license: 'Apache-2.0', url: 'https://www.electron.build' },
+]
+export function OpenSource() {
+  return (
+    <>
+<PageNav title="开源许可与致谢" />
+<div className="scroll">
+<Hint
+line="本产品基于以下开源软件构建，在此致谢并注明出处"
+full="各组件版权归其原作者所有，按各自许可证授权使用。列表中的链接为各项目官方主页或代码仓库。若认为出处标注不充分，欢迎通过官网联系渠道告知补充。"
+/>
+<Card style={{ marginTop: 10 }}>
+{OSS.map(o => (
+<div className="oss-row" key={o.name}>
+<div className="oss-main">
+<div className="oss-name">{o.name}<span className="oss-license">{o.license}</span></div>
+<div className="oss-desc">{o.desc}</div>
+</div>
+<a className="oss-link" href={o.url} target="_blank" rel="noopener noreferrer">项目主页 ›</a>
+</div>
+))}
+</Card>
+<div className="article" style={{ paddingTop: 16 }}>
+<p>以上为本产品使用的主要开源组件与许可证。文中链接指向各项目的官方出处；各组件的许可证全文由其项目仓库分发。</p>
+</div>
 </div>
 </>
 )
