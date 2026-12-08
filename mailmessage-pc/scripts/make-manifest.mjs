@@ -23,6 +23,18 @@ if (fs.existsSync(exePath)) {
   console.warn(`[manifest] 未找到 ${exeName}，清单将不含 win 下载项`)
 }
 
+// macOS：universal 包优先，其次 arm64 / x64（dmg 供安装，zip 由用户按需自取）
+const macDmg =
+  [`MailMessage-${version}-mac-universal.dmg`, `MailMessage-${version}-mac-arm64.dmg`, `MailMessage-${version}-mac-x64.dmg`]
+    .map(f => path.join(releaseDir, f))
+    .find(p => fs.existsSync(p))
+if (macDmg) {
+  const sha256 = crypto.createHash('sha256').update(fs.readFileSync(macDmg)).digest('hex')
+  downloads.mac = { url: `${base}/${path.basename(macDmg)}`, sha256 }
+} else {
+  console.warn(`[manifest] 未找到 macOS dmg，清单将不含 mac 下载项`)
+}
+
 const manifest = {
   version,
   // 强制更新基线：只有低于此版本的客户端才强制升级，其余版本由用户自行选择

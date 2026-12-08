@@ -1,0 +1,54 @@
+name: build-mac
+
+# macOS 客户端构建（Windows 无法直接产出 mac 包，用 GitHub 的 macOS 构建机）。
+# 产物通过 Actions Artifact 输出，由人工下载后上传到 GitHub Release。
+# 触发：推送 v* tag 自动构建；也可在 Actions 页面手动 Dispatch。
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 1) 前端产物（prebuild 需要 mailmessage-h5/dist）
+      - name: Build web app
+        working-directory: mailmessage-h5
+        run: |
+          npm install
+          npm run build
+
+      # 2) PC 端依赖 + 组装运行时（web dist + server 生产依赖）
+      - name: Prepare PC runtime
+        working-directory: mailmessage-pc
+        run: |
+          npm install
+          npm run prebuild
+
+      # 3) 打包 macOS（universal：Apple Silicon + Intel），不签名（暂无 Apple 开发者账号）
+      - name: Build macOS app
+        working-directory: mailmessage-pc
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npx electron-builder --mac --universal --publish never
+
+      # 4) 生成升级清单（含 mac 下载地址与 sha256）
+      - name: Generate update manifest
+        working-directory: mailmessage-pc
+        run: npm run manifest
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-release-${{ github.ref_name }}
+          path: |
+            mailmessage-pc/release/MailMessage-*-mac-*.dmg
+            mailmessage-pc/release/MailMessage-*-mac-*.zip
+            mailmessage-pc/release/mailmessage-latest.json

@@ -23,6 +23,13 @@
       "icon": "build/icon.ico",
       "signAndEditExecutable": false
     },
+    "mac": {
+      "identity": null,
+      "target": ["dmg", "zip"],
+      "icon": "build/icon.icns",
+      "artifactName": "MailMessage-${version}-mac-${arch}.${ext}",
+      "category": "public.app-category.productivity"
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
