@@ -190,11 +190,15 @@ const KIND_HINTS = {
 }
 export function BindLive() {
   const [providers, setProviders] = useState(LIVE_PROVIDERS)
-  const [provider, setProvider] = useState('qq')
-  const [kind, setKind] = useState('authcode')
-  const [email, setEmail] = useState('')
-  const [secret, setSecret] = useState('')
-  const [clientId, setClientId] = useState('')
+  // 表单草稿只在内存暂存：跳到「获取授权码」指引页再返回时，已填内容不丢
+  const draft0 = S.ui.bindDraft || {}
+  const [provider, setProvider] = useState(draft0.provider || 'qq')
+  const [kind, setKind] = useState(draft0.kind || 'authcode')
+  const [email, setEmail] = useState(draft0.email || '')
+  const [secret, setSecret] = useState(draft0.secret || '')
+  const [clientId, setClientId] = useState(draft0.clientId || '')
+  // patch 用于覆盖本次 setState 尚未生效的新值，避免草稿滞后一拍
+  const saveDraft = patch => { S.ui.bindDraft = { ...(S.ui.bindDraft || {}), provider, kind, email, secret, clientId, ...patch } }
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   useEffect(() => {
@@ -217,6 +221,7 @@ export function BindLive() {
     try {
       await req('/accounts', { method: 'POST', body: { provider, email: email.trim(), kind, secret } })
       await S.liveRefresh()
+      S.ui.bindDraft = null
       S.pop(); S.toast(`已绑定 ${preset.name}：${email.trim()}`)
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
@@ -237,29 +242,91 @@ export function BindLive() {
         <div className="sec-label">服务商</div>
         <div className="form-block">
           <div style={{ padding: '10px 0' }}>
-            <Selector value={[provider]} onChange={v => { if (v[0]) pickProvider(v[0]) }}
+            <Selector value={[provider]} onChange={v => { if (!v[0]) return; const p2 = providers.find(p => p.key === v[0]) || preset; pickProvider(v[0]); saveDraft({ provider: v[0], kind: p2.kinds[0].key }) }}
               options={providers.map(p => ({ label: p.name, value: p.key }))} />
           </div>
         </div>
         <div className="sec-label">凭据类型</div>
         <div className="form-block">
           <div style={{ padding: '10px 0' }}>
-            <Selector value={[kind]} onChange={v => { if (v[0]) { setKind(v[0]); setErr(null) } }}
+            <Selector value={[kind]} onChange={v => { if (v[0]) { setKind(v[0]); setErr(null); saveDraft({ kind: v[0] }) } }}
               options={preset.kinds.map(k => ({ label: k.name, value: k.key }))} />
           </div>
         </div>
         <div className="form-block">
-          <div className="form-row"><label>邮箱地址</label><Input className="field" value={email} onChange={v => { setEmail(v); setErr(null) }} placeholder="name@example.com" type="email" /></div>
+          <div className="form-row"><label>邮箱地址</label><Input className="field" value={email} onChange={v => { setEmail(v); setErr(null); saveDraft({ email: v }) }} placeholder="name@example.com" type="email" /></div>
           {kind === 'oauth2'
-            ? <div className="form-row"><label>Client ID</label><Input className="field" value={clientId} onChange={v => { setClientId(v); setErr(null) }} placeholder="OAuth 应用的客户端 ID" /></div>
-            : <div className="form-row"><label>{kind === 'app-password' ? '专用密码' : '授权码'}</label><Input className="field" value={secret} onChange={v => { setSecret(v); setErr(null) }} placeholder="仅发送到本机服务加密保存" type="password" /></div>}
+            ? <div className="form-row"><label>Client ID</label><Input className="field" value={clientId} onChange={v => { setClientId(v); setErr(null); saveDraft({ clientId: v }) }} placeholder="OAuth 应用的客户端 ID" /></div>
+            : <div className="form-row"><label>{kind === 'app-password' ? '专用密码' : '授权码'}</label><Input className="field" value={secret} onChange={v => { setSecret(v); setErr(null); saveDraft({ secret: v }) }} placeholder="仅发送到本机服务加密保存" type="password" /></div>}
         </div>
-        <div className="list-foot" style={{ textAlign: 'left', paddingTop: 4 }}>{KIND_HINTS[kind]}</div>
+        <div className="list-foot" style={{ textAlign: 'left', paddingTop: 4 }}>
+          {kind === 'oauth2' ? KIND_HINTS[kind] : <>
+            {KIND_HINTS[kind]}{' '}
+            <button className="textlink" onClick={() => S.push('helpAuthCode', { provider, kind })}>如何获取{kind === 'app-password' ? '应用专用密码' : '授权码'}？查看步骤 ›</button>
+          </>}
+        </div>
         {err && <div className="bind-err" role="alert">{err.message}{err.hint && err.hint !== err.message && <span className="hint">{err.hint}</span>}</div>}
         {kind === 'oauth2'
           ? <button className="mm-btn primary block" disabled={busy} onClick={oauth}>{busy && <span className="mm-spinner" />}去授权</button>
           : <button className="mm-btn primary block" disabled={busy} onClick={submit}>{busy && <span className="mm-spinner" />}{busy ? '验证并绑定…' : '绑定'}</button>}
         <div className="list-foot" style={{ textAlign: 'left' }}>凭据只经本页提交到运行本服务的电脑（http://127.0.0.1:{'' + (location.port || 8787)}）加密保管；页面与接口永不回显凭据。绑定前会先试连 IMAP 验证。</div>
+      </div>
+    </>
+  )
+}
+
+/* ---------- 获取授权码 / 专用密码指引（绑定页点「授权码」时进入） ---------- */
+const AUTH_HELP = {
+  qq: {
+    name: 'QQ 邮箱',
+    steps: [
+      '登录 mail.qq.com，进入「设置 → 账号」',
+      '找到「POP3/IMAP/SMTP/CardDAV/CalDAV/Exchange 服务」并展开',
+      '开启「IMAP/SMTP 服务」，按提示用手机发短信验证',
+      '点击「生成授权码」，得到一串 16 位字母（复制后粘贴回本页）',
+    ],
+    servers: [['IMAP 接收', 'imap.qq.com · 993 · SSL'], ['SMTP 发送', 'smtp.qq.com · 465 · SSL']],
+  },
+  '163': {
+    name: '网易 163 邮箱',
+    steps: [
+      '登录 mail.163.com，进入「设置 → POP3/SMTP/IMAP」',
+      '开启「IMAP/SMTP 服务」',
+      '按提示用手机短信验证，并设置「客户端授权密码」',
+      '该授权密码就是本页要填的凭据（不是网页登录密码）',
+    ],
+    servers: [['IMAP 接收', 'imap.163.com · 993 · SSL'], ['SMTP 发送', 'smtp.163.com · 465 · SSL']],
+  },
+  gmail: {
+    name: 'Gmail',
+    steps: [
+      '到 myaccount.google.com →「安全性」，先开启「两步验证」',
+      '同一页搜索「应用专用密码」，选择「邮件 / 其他（自定义名称）」生成 16 位密码',
+      '国内网络访问 Google 可能需要代理；获取失败请先解决网络再重试',
+      '若无法创建：账号多半未开两步验证，或受单位/学校策略限制',
+    ],
+    servers: [['IMAP 接收', 'imap.gmail.com · 993 · SSL'], ['SMTP 发送', 'smtp.gmail.com · 465 · SSL']],
+  },
+}
+export function HelpAuthCode({ params }) {
+  const p = AUTH_HELP[params.provider] || AUTH_HELP.qq
+  const title = params.provider === 'gmail' ? '获取应用专用密码' : '获取授权码'
+  return (
+    <>
+      <PageNav title={title} />
+      <div className="scroll">
+        <div className="sec-label">{p.name} · 四步拿到凭据</div>
+        <div className="form-block">
+          <ol className="help-steps">
+            {p.steps.map((s, i) => <li key={i}>{s}</li>)}
+          </ol>
+        </div>
+        <div className="sec-label">服务器信息（自动配置，供核对）</div>
+        <div className="form-block">
+          {p.servers.map(([k, v]) => <div className="form-row" key={k}><label>{k}</label><span className="val">{v}</span></div>)}
+        </div>
+        <button className="mm-btn primary block" onClick={() => S.pop()}>我已拿到凭据，回去绑定</button>
+        <div className="list-foot" style={{ textAlign: 'left' }}>拿到后回到绑定页粘贴即可；凭据只提交到本机服务加密保存。</div>
       </div>
     </>
   )
@@ -282,6 +349,10 @@ export function Settings() {
   S.useStore()
   const state = S.getState()
   const s = state.settings
+  if (!s.ai) s.ai = {}
+  const ai = s.ai
+  const providerKey = S.aiProviderKey(ai)
+  const curProvider = S.AI_PROVIDERS.find(p => p.key === providerKey)
   const themeName = S.THEMES.find(t => t.key === s.theme)?.name || s.theme
   return (
     <>
@@ -297,6 +368,30 @@ export function Settings() {
                 <label>系统通知</label><span style={{ flex: 1 }} /><Switch checked={!!s.desktopNotif} onChange={v => S.setDesktopNotif(v)} />
               </div>
               <div className="gate-desc pad">{NOTIF_NOTE[S.notifPermState()] || NOTIF_NOTE.prompt}</div>
+            </>
+          )}
+          <div className="form-row" onClick={e => { if (!e.target.closest('.adm-switch')) S.setWeeklyReport(!(s.weeklyReport !== false)) }}>
+            <label>每周邮件周报</label><span style={{ flex: 1 }} /><Switch checked={s.weeklyReport !== false} onChange={v => S.setWeeklyReport(v)} />
+          </div>
+        </div>
+        <div className="sec-label">AI · 默认关闭</div>
+        <div className="form-block">
+          <div className="form-row" onClick={e => { if (!e.target.closest('.adm-switch')) S.setAi({ enabled: !ai.enabled }) }}>
+            <label>启用 AI</label><span style={{ flex: 1 }} /><Switch checked={!!ai.enabled} onChange={v => S.setAi({ enabled: v })} />
+          </div>
+          {ai.enabled && (
+            <>
+              <div className="form-row"><label>模型</label>
+                <div className="field">
+                  <Selector value={[providerKey]} onChange={v => { if (v[0]) S.pickAiProvider(v[0]) }}
+                    options={[...S.AI_PROVIDERS.map(p => ({ label: p.label, value: p.key })), { label: '自定义', value: 'custom' }]} />
+                </div>
+              </div>
+              {curProvider && <div className="gate-desc pad">{curProvider.note} · 密钥在对应平台注册创建，无需付费即可获取</div>}
+              <div className="form-row"><label>接口</label><Input className="field" value={ai.endpoint || ''} onChange={v => S.setAi({ endpoint: v })} placeholder="https://api.deepseek.com/chat/completions" /></div>
+              <div className="form-row"><label>模型 ID</label><Input className="field" value={ai.model || ''} onChange={v => S.setAi({ model: v })} placeholder={curProvider?.model || 'deepseek-chat'} /></div>
+              <div className="form-row"><label>密钥</label><Input className="field" type="password" value={ai.apiKey || ''} onChange={v => S.setAi({ apiKey: v })} placeholder="sk-..." clearable /></div>
+              <div className="gate-desc pad">内置 Agnes / DeepSeek 两个模型，选中即自动填好接口与模型 ID，仍可手动改（改完按「自定义」处理）。AI 速览与写信助手共用这套配置；生成时邮件正文会外发到你填写的接口，接口与密钥只保存在本机，需兼容 OpenAI Chat Completions 格式。</div>
             </>
           )}
         </div>
@@ -326,6 +421,8 @@ export function Settings() {
         </div>
         <div className="sec-label">邮件</div>
         <Card style={{ marginTop: 0 }}>
+          <Cell icon={<Icon name="chart" size={20} />} iconBg="linear-gradient(135deg,#0E7C66,#3FB89A)" title="每周邮件周报"
+            sub={S.ui.weekly ? `最近一期 ${S.fmtList(S.ui.weekly.end)} · 收到 ${S.ui.weekly.received} / 发出 ${S.ui.weekly.sent}` : '每周五 18:00 汇总近 7 天'} onClick={() => S.push('weekly')} />
           <Cell title="邮件签名" sub={state.me.signature} onClick={() => S.push('signature')} />
         </Card>
         {S.mode() === 'live' && (
@@ -339,8 +436,10 @@ export function Settings() {
         <div className="sec-label">数据</div>
         <Card style={{ marginTop: 0 }}>
           <Cell title="三方接入" sub="广告 / 游戏 / 小程序数据源" onClick={() => S.push('adapters')} />
-          <Cell title="数据模式" sub={S.mode() === 'live' ? '真实邮箱 · 经本地服务收发' : '演示数据 · 本地模拟，不联网'}
-            extra={<Switch checked={S.mode() === 'live'} aria-label="数据模式" onChange={v => { setMode(v ? 'live' : 'demo'); location.hash = '/?entered=1&tab=chats'; location.reload() }} />} />
+          {typeof window === 'undefined' || !window.mailmsg ? (
+            <Cell title="数据模式" sub={S.mode() === 'live' ? '真实邮箱 · 经本地服务收发' : '演示数据 · 本地模拟，不联网'}
+              extra={<Switch checked={S.mode() === 'live'} aria-label="数据模式" onChange={v => { setMode(v ? 'live' : 'demo'); location.hash = '/?entered=1&tab=chats'; location.reload() }} />} />
+          ) : null}
         </Card>
         <div className="form-block">
           <div className="form-row"><label>本地占用</label><span className="val">{(JSON.stringify(state).length / 1024).toFixed(1)} KB</span></div>
@@ -440,21 +539,149 @@ export function Trash() {
 }
 
 /* ---------- 关于 ---------- */
+function updateText(info) {
+  if (!info) return ''
+  if (info.error) return '检查失败，稍后重试'
+  if (info.updateAvailable) return `发现新版本 ${info.latestVersion}`
+  return '已是最新版本'
+}
 export function About() {
+  const [checking, setChecking] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState(null)
+  const pc = typeof window !== 'undefined' ? window.mailmsg : undefined
+  async function checkUpdates() {
+    if (!pc || !pc.checkUpdates || checking) return
+    setChecking(true)
+    try {
+      setUpdateInfo(await pc.checkUpdates())
+    } catch (e) {
+      setUpdateInfo({ error: String((e && e.message) || e) })
+    } finally {
+      setChecking(false)
+    }
+  }
   return (
     <>
-      <PageNav title="关于邮信" />
-      <div className="scroll">
-        <div className="about-hero">
-          <BrandLogo size={76} />
-          <div className="aname">邮信 MailMessage</div>
-          <div className="aver">版本 1.0.0 · React + Ant Design Mobile H5</div>
-        </div>
-        <div className="article" style={{ paddingTop: 0 }}>
-          <p>邮信是一个「以邮件为消息」的微信：每封邮件是一条聊天气泡，群发邮件自动成为群聊；发现页收纳 RSS 订阅、广告、游戏与小程序；「我」管理个人资料、绑定邮箱与设置。</p>
-          <p>本应用使用本地模拟数据，不连接真实邮件服务。所有操作即时生效并保存在浏览器本地（localStorage），可在设置中导出或退出重置。提供纸感浅色、深色玻璃、清新渐变三种外观风格。</p>
-        </div>
-      </div>
-    </>
-  )
+<PageNav title="关于邮信" />
+<div className="scroll">
+<div className="about-hero">
+<BrandLogo size={76} />
+<div className="aname">邮信 MailMessage</div>
+<div className="aver">版本 1.0.0 · React + Ant Design Mobile H5</div>
+</div>
+{pc && (
+<div className="form-block" style={{ marginTop: 10 }}>
+<div className="form-row"><label>客户端版本</label><span className="val">{pc.version || '—'}</span></div>
+<div className="form-row" onClick={checkUpdates} style={{ cursor: 'pointer' }}>
+<label>检查更新</label>
+<span className="val">{checking ? '检查中…' : updateText(updateInfo) || '点击检查'}</span>
+</div>
+</div>
+)}
+<div className="article" style={{ paddingTop: 0 }}>
+<p>邮信是一个「以邮件为消息」的微信：每封邮件是一条聊天气泡，群发邮件自动成为群聊；发现页收纳 RSS 订阅、广告、游戏与小程序；「我」管理个人资料、绑定邮箱与设置。</p>
+<p>本应用使用本地模拟数据，不连接真实邮件服务。所有操作即时生效并保存在浏览器本地（localStorage），可在设置中导出或退出重置。提供纸感浅色、深色玻璃、清新渐变三种外观风格。</p>
+</div>
+</div>
+</>
+)
+}
+
+/* ---------- 稍后处理 ---------- */
+export function Snoozed() {
+S.useStore()
+const state = S.getState()
+const items = (state.snoozed || []).filter(s => s.until > Date.now()).sort((a, b) => a.until - b.until)
+return (
+<>
+<PageNav title="稍后处理" />
+<div className="scroll">
+<Hint
+line="延后的会话暂时从邮件列表消失"
+full="到点自动回来；延后期间来了新邮件会提前恢复并提示。邮箱里的邮件本身不受影响。"
+/>
+{!items.length
+? <EmptyBox title="没有延后的会话" desc="长按邮件列表里的会话，选「稍后处理」即可把它留到指定时间再回来" />
+: <Card style={{ marginTop: 10 }}>{items.map(s => {
+const t = S.thread(s.tid)
+return (
+<div className="acct-item" key={s.tid}>
+<div className="abody" style={{ flexBasis: 'auto', flex: 1 }}>
+<div className="aemail">{t ? S.threadName(t) : '（会话已删除）'}</div>
+<div className="aprov">{s.label} · {S.fmtFull(s.until)} 回来</div>
+</div>
+<div className="aacts"><button onClick={() => S.restoreSnoozed(s.tid)}>现在恢复</button></div>
+</div>
+)
+})}</Card>}
+</div>
+</>
+)
+}
+
+/* ---------- 每周邮件周报 ---------- */
+export function Weekly() {
+S.useStore()
+const w = S.ui.weekly
+return (
+<>
+<PageNav title="每周邮件周报" right={w ? <NavTextBtn onClick={() => S.runWeeklyReport(true)}>重新生成</NavTextBtn> : undefined} />
+<div className="scroll">
+<Hint
+line="每周五 18:00 自动汇总近 7 天"
+full="只统计本机已同步的邮件；应用需在本机运行，错过时间会在下次打开时补上。在「设置 · 新邮件」里可关闭提醒。"
+/>
+{!w ? (
+<EmptyBox title="还没有周报" desc="每周五 18:00 自动生成；也可以先确认「设置 · 每周邮件周报」已打开" />
+) : (
+<>
+<Card style={{ marginTop: 10 }}>
+<div className="form-row"><label>统计区间</label><span className="val">{S.fmtList(w.start)} ~ {S.fmtList(w.end)}</span></div>
+<div className="form-row"><label>收到邮件</label><span className="val">{w.received} 封</span></div>
+<div className="form-row"><label>发出邮件</label><span className="val">{w.sent} 封</span></div>
+<div className="form-row"><label>待回复</label><span className="val">{w.pendingReply} 个会话</span></div>
+<div className="form-row"><label>收到附件</label><span className="val">{w.attachments} 个</span></div>
+<div className="form-row"><label>生成时间</label><span className="val">{S.fmtFull(w.sentAt)}</span></div>
+</Card>
+<Card style={{ marginTop: 10 }}><Cell icon={<Icon name="chart" size={20} />} iconBg="linear-gradient(135deg,#0E7C66,#3FB89A)" title="按周回顾" sub="待回复数偏高说明有邮件还没处理，点开会话处理吧" onClick={() => S.push('main', { tab: 'chats' })} /></Card>
+</>
+)}
+</div>
+</>
+)
+}
+
+/* ---------- AI 一屏速览 ---------- */
+export function AiDigest() {
+S.useStore()
+const ai = S.getState().settings.ai || {}
+const d = S.ui.aiDigest
+useEffect(() => {
+if (ai.enabled && !d) S.runAiDigest()
+}, [])
+return (
+<>
+<PageNav title="AI 一屏速览" right={<NavTextBtn onClick={() => S.push('settings')}>设置</NavTextBtn>} />
+<div className="scroll">
+{!ai.enabled ? (
+<EmptyBox title="AI 速览未开启" desc="在「设置 · AI」打开并选择 Agnes / DeepSeek、填好密钥，这里会生成近 24 小时来信的摘要"
+action={{ label: '去设置', onClick: () => S.push('settings') }} />
+) : d?.error ? (
+<Card style={{ marginTop: 10 }}><Banner tone="err" text={d.error} action="重试" onAction={() => S.runAiDigest()} /></Card>
+) : d?.pending ? (
+<Card style={{ marginTop: 10 }}><Skeleton rows={5} /></Card>
+) : d ? (
+<Card style={{ marginTop: 10 }}>
+<div className="file-src" style={{ padding: '0 2px 10px' }}>{d.title} · {S.fmtFull(d.ts)}</div>
+<div style={{ whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.75, color: 'var(--ink)' }}>{d.body}</div>
+<button className="mm-btn primary block" style={{ marginTop: 14 }} onClick={() => S.runAiDigest()}>重新生成</button>
+</Card>
+) : null}
+<Hint
+line="正文仅在你点击生成时外发"
+full="近 24 小时来信最多取 10 封、每封截断 240 字发给接口；接口地址与密钥只存在本机。模型返回可能不准确，重要事项请回到原邮件确认。"
+/>
+</div>
+</>
+)
 }

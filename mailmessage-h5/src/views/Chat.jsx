@@ -72,19 +72,44 @@ function MailDetail({ t, m, onClose, onReply }) {
   )
 }
 
+// 表情面板：常用四组，点哪个插哪个（不用分类切换，一屏看完）
+const EMOJI_GROUPS = [
+  { name: '笑脸', items: ['😀', '😄', '😂', '🙂', '😉', '😍', '🤔', '😅', '😭', '😡', '😴', '🤝'] },
+  { name: '手势', items: ['👍', '👎', '🙏', '👏', '✌️', '🤞', '💪', '👋', '🫶', '✊', '👌', '🫡'] },
+  { name: '心意', items: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '💕', '💔', '✨', '🌟'] },
+  { name: '事物', items: ['📮', '✉️', '📬', '📦', '🕊️', '📯', '🏤', '🐱', '🐶', '🐼', '🦊', '🎉'] },
+]
+
 export default function Chat({ params }) {
   S.useStore()
   const t = S.thread(params.id)
   const scrollRef = useRef(null)
   const replyRef = useRef(null)
+  const fileRef = useRef(null)
   const lastSubject = ((t && S.lastMsg(t))?.subject || '').replace(/^(Re:\s*)+/i, '')
   const [subject, setSubject] = useState('Re: ' + lastSubject)
   const [body, setBody] = useState('')
   const [detail, setDetail] = useState(null)
   const [replyAll, setReplyAll] = useState(false)
+  // 本次回复要带的附件（live：内存字节；demo：假条目）。发信成功或手动移除即清
+  const [atts, setAtts] = useState([])
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  // 从「文件」页带着 msg id 跳进来：滚动定位 + 短暂高亮
+  const [hiMsg, setHiMsg] = useState('')
+  useEffect(() => {
+    if (!params.msg) return
+    setHiMsg(String(params.msg))
+    const t = setTimeout(() => setHiMsg(''), 4000)
+    return () => clearTimeout(t)
+  }, [params.msg])
+  const live = S.mode() === 'live'
   const msgCount = t?.messages.length || 0
   const typing = S.ui.typingThread === params.id
   useEffect(() => { const s = scrollRef.current; if (s) s.scrollTop = s.scrollHeight }, [msgCount, typing, params.id])
+  useEffect(() => {
+    const el = hiMsg && document.getElementById('mm-' + CSS.escape(hiMsg))
+    if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [hiMsg, msgCount])
   useEffect(() => { setSubject('Re: ' + ((S.lastMsg(S.thread(params.id))?.subject || '').replace(/^(Re:\s*)+/i, ''))) }, [params.id])
   if (!t) return <NotFound what="会话" />
   const state = S.getState()
@@ -97,7 +122,43 @@ export default function Chat({ params }) {
   const rcpt = tg ? (replyAll ? tg.all : tg.one) : null
   const canAll = !!tg && tg.all.to.length + tg.all.cc.length > tg.one.to.length
   const rcTitle = rcpt ? `收件人：${rcpt.to.join('、') || '（无）'}${rcpt.cc.length ? ` ｜抄送：${rcpt.cc.join('、')}` : ''}` : ''
-  const send = async () => { if (S.ui.sending) return; if (await S.sendReply(t.id, subject, body, replyAll)) { setBody(''); setReplyAll(false) } }
+  const send = async () => {
+    if (S.ui.sending) return
+    if (await S.sendReply(t.id, subject, body, replyAll, atts)) { setBody(''); setReplyAll(false); setAtts([]) }
+  }
+  // 选文件：live 读字节进内存（上限 10MB×10，与写信同口径）；demo 直接挂演示条目
+  const pickFiles = async files => {
+    const list = Array.from(files || []); if (!list.length) return
+    let next = [...atts]
+    let total = next.reduce((s, a) => s + (a.bytes || 0), 0)
+    for (const f of list) {
+      if (next.length >= S.ATT_LIMITS.maxCount) { S.toast(`一次最多添加 ${S.ATT_LIMITS.maxCount} 个附件`); break }
+      if (total + f.size > S.ATT_LIMITS.maxBytes) { S.toast(`附件总大小超过 ${S.fmtSize(S.ATT_LIMITS.maxBytes)} 上限，后面的附件未添加`); break }
+      if (live) {
+        const e = await S.fileToEntry(f)
+        if (e) { next.push(e); total += e.bytes || 0 }
+      } else {
+        next.push(S.demoAttach(next.length)); total += 3 * 1024 * 1024
+      }
+    }
+    setAtts(next)
+  }
+  const dropAtt = i => {
+    const next = [...atts]; const [a] = next.splice(i, 1)
+    S.dropFileEntry(a); setAtts(next)
+  }
+  // 在光标处插入 emoji；取不到原生 textarea（极端情况）就追加到末尾
+  const insertEmoji = e => {
+    const ta = replyRef.current?.nativeElement || replyRef.current
+    const pos = ta && typeof ta.selectionStart === 'number' ? ta.selectionStart : body.length
+    const next = body.slice(0, pos) + e + body.slice(pos)
+    setBody(next)
+    requestAnimationFrame(() => {
+      if (!ta || typeof ta.focus !== 'function') return
+      ta.focus()
+      try { ta.setSelectionRange(pos + e.length, pos + e.length) } catch { /* 部分内核不支持则忽略 */ }
+    })
+  }
   let lastTs = 0
   return (
     <>
@@ -131,7 +192,7 @@ export default function Chat({ params }) {
           return (
             <React.Fragment key={m.id}>
               {div && <div className="time-div"><span>{S.fmtDiv(m.ts)}</span></div>}
-              <div className={'msg' + (mine ? ' me' : '')}>
+              <div id={'mm-' + m.id} className={'msg' + (mine ? ' me' : '') + (hiMsg === m.id ? ' hl' : '')}>
                 {mine
                   ? <MeAvatar size={38} onClick={() => S.push('profile')} />
                   : <Avatar c={c} size={38} onClick={() => S.push('contactDetail', { id: m.from })} />}
@@ -149,6 +210,17 @@ export default function Chat({ params }) {
         {typing && <div className="typing">对方正在写邮件…</div>}
       </div>
       <div className="inputbar">
+        {atts.length > 0 && (
+          <div className="attach-row">
+            {atts.map((a, i) => (
+              <span className="attach-chip" key={i}><Icon name="clip" size={13} /> {a.name} · {a.size}
+                <button className="rm" aria-label="移除附件"
+                  onClick={() => dropAtt(i)}><Icon name="close" size={11} strokeWidth={2.4} /></button>
+              </span>
+            ))}
+            <span className="attach-hint">{atts.length}/{S.ATT_LIMITS.maxCount} · 单个不超过 {S.fmtSize(S.ATT_LIMITS.maxBytes)}</span>
+          </div>
+        )}
         <div className="reply-subject">
           <span className="rs-label">主题</span>
           <Input value={subject} onChange={setSubject} maxLength={60} aria-label="回复主题" />
@@ -158,14 +230,32 @@ export default function Chat({ params }) {
           )}
         </div>
         <div className="inputrow">
+          <button type="button" className="ibtn" aria-label="添加图片/附件/文档" onClick={() => fileRef.current?.click()}><Icon name="clip" size={21} /></button>
+          <input ref={fileRef} type="file" multiple hidden aria-label="选择附件文件"
+            onChange={e => { pickFiles(e.target.files); e.target.value = '' }} />
           <TextArea ref={replyRef} value={body} onChange={setBody} rows={1} autoSize={{ minRows: 1, maxRows: 4 }}
             placeholder={rcTitle ? `${rcTitle} 写邮件回复…` : `写邮件回复 ${name}…`} onEnterPress={send} />
+          <button type="button" className={'ibtn' + (emojiOpen ? ' on' : '')} aria-label="表情" aria-expanded={emojiOpen} onClick={() => setEmojiOpen(v => !v)}><Icon name="smile" size={21} /></button>
           <button className="sendbtn" disabled={!body.trim() || S.ui.sending || (S.mode() === 'live' && S.ui.sync === 'offline')} onClick={send}>{S.ui.sending ? <span className="mm-spinner" /> : null}{S.ui.sending ? '发送中' : '发送'}</button>
         </div>
       </div>
       <Popup visible={!!detail} onMaskClick={() => setDetail(null)} position="bottom" getContainer={S.getOverlayRoot}
         bodyStyle={{ height: '82%', borderTopLeftRadius: 18, borderTopRightRadius: 18, overflow: 'hidden' }}>
         {detail && <MailDetail t={t} m={detail} onClose={() => setDetail(null)} onReply={() => { setDetail(null); setTimeout(() => replyRef.current?.focus(), 220) }} />}
+      </Popup>
+      <Popup visible={emojiOpen} onMaskClick={() => setEmojiOpen(false)} position="bottom" getContainer={S.getOverlayRoot}
+        bodyStyle={{ borderTopLeftRadius: 18, borderTopRightRadius: 18, overflow: 'hidden' }}>
+        <div className="emoji-panel">
+          {EMOJI_GROUPS.map(g => (
+            <div className="emoji-group" key={g.name}>
+              <div className="eg-name">{g.name}</div>
+              <div className="emoji-grid">
+                {g.items.map(e => <button type="button" key={e} className="emoji-cell" aria-label={`表情 ${e}`} onClick={() => insertEmoji(e)}>{e}</button>)}
+              </div>
+            </div>
+          ))}
+          <div className="emoji-tip">点击表情插入到回复正文 · 图片与文件请用左侧回形针</div>
+        </div>
       </Popup>
     </>
   )

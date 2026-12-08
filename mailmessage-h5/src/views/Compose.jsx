@@ -1,13 +1,14 @@
-import React, { useRef } from 'react'
+import React, { useRef, useState } from 'react'
 import { Input, TextArea } from 'antd-mobile'
 import * as S from '../store.js'
 import { Icon } from '../icons.jsx'
-import { EmptyBox, NavTextBtn, PageNav, rgba } from '../ui.jsx'
+import { Banner, EmptyBox, NavTextBtn, PageNav, rgba } from '../ui.jsx'
 
 export default function Compose() {
   S.useStore()
   const state = S.getState()
   const draft = S.ui.draft
+  const d = S.ui.aiCompose
   const sendAcct = S.composeAcct()
   const raw = S.ui.rawTo
   const live = S.mode() === 'live'
@@ -26,6 +27,10 @@ export default function Compose() {
     if (['Enter', ',', '，', ';', '；'].includes(e.key)) { e.preventDefault(); commitRaw() }
   }
   const handleSend = () => { if (S.ui.sending || !commitRaw()) return; S.sendMail() }
+  // 「采用」会用 AI 结果覆盖 draft.body；正文是非受控 TextArea（内部 state 不跟 defaultValue 走），
+  // 直接改 DOM 会被 React 受控恢复逻辑还原，所以采用后靠 key 重挂载让正文以新值为初值
+  const [taKey, setTaKey] = useState(0)
+  const adoptAi = () => { S.applyAiCompose(); setTaKey(k => k + 1) }
   const chip = (id, field) => {
     const c = S.contact(id)
     return (
@@ -110,8 +115,34 @@ export default function Compose() {
             </div>
           </div>
         </div>
+        {/* AI 写信助手：与速览共用「设置 · AI」配置；仅在开启且有密钥时出现 */}
+        {S.aiReady() && (
+          <div className="chips" style={{ marginTop: 10, alignItems: 'center' }}>
+            <span style={{ fontSize: 12, color: 'var(--ink-2)' }}>AI 助手</span>
+            <button className="chip add" disabled={!!d?.pending} onClick={() => S.runAiCompose('write')}>✨ 帮我写</button>
+            <button className="chip add" disabled={!!d?.pending} onClick={() => S.runAiCompose('polish')}>✨ 润色</button>
+            <button className="chip add" disabled={!!d?.pending} onClick={() => S.runAiCompose('shorten')}>✨ 精简</button>
+          </div>
+        )}
+        {d?.error ? (
+          <div style={{ marginTop: 10 }}><Banner tone="err" text={d.error} action="重试" onAction={() => S.runAiCompose(d.mode)} /></div>
+        ) : d?.pending ? (
+          <div className="mm-card" style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ink-2)' }}>
+            <span className="mm-spinner" />AI 正在生成…
+          </div>
+        ) : d?.text ? (
+          <div className="mm-card" style={{ marginTop: 10 }}>
+            <div className="file-src" style={{ padding: '0 2px 8px' }}>AI 草稿 · {d.mode === 'write' ? '帮我写' : d.mode === 'polish' ? '润色' : '精简'}</div>
+            <div style={{ whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.75, color: 'var(--ink)' }}>{d.text}</div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+              <button className="mm-btn primary" onClick={adoptAi}>采用</button>
+              <button className="mm-btn" onClick={() => S.discardAiCompose()}>丢弃</button>
+            </div>
+            <div className="compose-note" style={{ marginTop: 8 }}>采用会用 AI 结果覆盖当前正文；AI 输出可能不准确，发送前请核对。</div>
+          </div>
+        ) : null}
         <div className="compose-body">
-          <TextArea ref={bodyRef} defaultValue={draft.body} onChange={v => draft.body = v} autoSize={{ minRows: 10, maxRows: 20 }}
+          <TextArea key={taKey} ref={bodyRef} defaultValue={draft.body} onChange={v => draft.body = v} autoSize={{ minRows: 10, maxRows: 20 }}
             placeholder={S.mode() === 'live' ? '写下正文…（签名自动附在末尾，经本地服务真实发送）' : '写下正文…（演示：发送后对方会模拟回信，签名自动附在末尾）'} />
         </div>
       </div>

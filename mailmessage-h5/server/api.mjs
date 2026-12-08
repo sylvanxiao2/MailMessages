@@ -7,6 +7,7 @@ import * as vault from './vault.mjs'
 import { PRESETS, assertKind, pkce, buildAuthUrl, exchangeCode, refreshToken } from './providers.mjs'
 import { buildThreads } from './mapper.mjs'
 import { createWechat } from './wechat.mjs'
+import { jdQuery, DEFAULT_BIZ } from './jd.mjs'
 import { prepareOutboundAttachments } from './attachment.mjs'
 
 // OAuth redirect_uri 固定 8787：PORT env 可改监听端口，但服务商侧登记的回调地址不变，
@@ -420,6 +421,28 @@ export function createApp({ engine, wx = createWechat(), isLoopback = req => isL
   // 微信开放标签跳转小程序所需的 JS-SDK 签名：只回传 appId/timestamp/nonceStr/signature，
   // 服务号 appsecret 与 jsapi_ticket 永不出现在响应里；未配置凭据时 ready:false + 可行动 hint
   app.get('/api/wechat/config', wrap(async (req, res) => res.json(await wx.configFor(String(req.query.url || '')))))
+
+  // 京粉（京东联盟）商品查询：密钥只在 loopback 请求体里过手，服务端签名转发 api.jd.com，不落盘不写日志。
+  // method 固定 jd.union.open.goods.query；biz 允许前端传关键词/分页（白名单字段），默认销量降序前 20。
+  app.post('/api/jd/query', requireLoopback, wrap(async (req, res) => {
+    const b = req.body || {}
+    const appKey = String(b.appKey || '').trim()
+    const secretKey = String(b.secretKey || '').trim()
+    if (!appKey || !secretKey) throw err('VALIDATION', '请先填写京粉的 appkey 与 secretkey')
+    const siteId = String(b.siteId || '').trim()
+    const bizIn = (b.biz && typeof b.biz === 'object') ? b.biz : {}
+    const num = (v, d, min, max) => { const n = Number(v); return Number.isFinite(n) ? Math.min(Math.max(Math.round(n), min), max) : d }
+    const biz = {
+      ...DEFAULT_BIZ,
+      pageIndex: num(bizIn.pageIndex, DEFAULT_BIZ.pageIndex, 1, 99),
+      pageSize: num(bizIn.pageSize, DEFAULT_BIZ.pageSize, 1, 50),
+      ...(typeof bizIn.keywords === 'string' && bizIn.keywords.trim() ? { keywords: bizIn.keywords.trim().slice(0, 40) } : {}),
+    }
+    let j
+    try { j = await jdQuery({ appKey, secretKey, siteId, biz }) }
+      catch (e) { throw err('NETWORK', '京粉接口调用失败：' + e.message, '若为 app_key / 签名类报错请核对凭据与权限；否则检查本机网络后重试') }
+    res.json(j)
+  }))
 
   app.use('/api', (req, res) => fail(res, err('NOT_FOUND', '接口不存在'), 404))
   // 中间件错误归一（如 JSON 解析失败）；不打印任何凭据

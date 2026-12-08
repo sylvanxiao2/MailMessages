@@ -3,24 +3,26 @@ import * as S from './store.js'
 import { Icon } from './icons.jsx'
 import { ToastHost } from './ui.jsx'
 import Login from './views/Login.jsx'
+import SetupName from './views/SetupName.jsx'
 import Main from './views/Main.jsx'
 import Chat from './views/Chat.jsx'
 import Compose from './views/Compose.jsx'
 import Picker from './views/Picker.jsx'
 import ChatInfo from './views/ChatInfo.jsx'
 import { ContactDetail, Strangers, Groups, Tags } from './views/ContactsViews.jsx'
-import { Rss, Feed, Article, Ads, Games, Memory, Reaction, GameFrame, Minis, Todo, Fx, Weather, Adapters } from './views/DiscoverViews.jsx'
-import { Profile, EditProfile, Accounts, AddAccount, BindLive, Settings, Signature, About, Trash } from './views/MeViews.jsx'
+import { Rss, Feed, Article, Ads, Games, Memory, Reaction, GameFrame, Minis, Todo, Fx, Weather, Adapters, Files } from './views/DiscoverViews.jsx'
+import { Profile, EditProfile, Accounts, AddAccount, BindLive, HelpAuthCode, Settings, Signature, About, Trash, Snoozed, Weekly, AiDigest } from './views/MeViews.jsx'
 import { GateLogin, RemoteAccess } from './views/Remote.jsx'
 import { isGated } from './gate.js'
 
 const VIEWS = {
-  login: Login, main: Main, chat: Chat, compose: Compose, picker: Picker, chatInfo: ChatInfo,
+  login: Login, setupName: SetupName, main: Main, chat: Chat, compose: Compose, picker: Picker, chatInfo: ChatInfo,
   contactDetail: ContactDetail, newFriends: Strangers, groups: Groups, tags: Tags,
   rss: Rss, feed: Feed, article: Article, ads: Ads, games: Games, memory: Memory, reaction: Reaction, game: GameFrame,
-  minis: Minis, todo: Todo, fx: Fx, weather: Weather, adapters: Adapters,
+  minis: Minis, todo: Todo, fx: Fx, weather: Weather, adapters: Adapters, files: Files,
   profile: Profile, editProfile: EditProfile, accounts: Accounts, addAccount: AddAccount, bindLive: BindLive,
   settings: Settings, signature: Signature, about: About, remoteAccess: RemoteAccess, trash: Trash,
+  helpAuthCode: HelpAuthCode, snoozed: Snoozed, weekly: Weekly, aiDigest: AiDigest,
 }
 
 function StatusBar() {
@@ -68,14 +70,62 @@ function AppShell({ v, View, dir }) {
   )
 }
 
+// PC 客户端壳（window.mailmsg 存在）且窗口够宽：标记 body.pc 让样式去手机框；宽屏时主界面与聊天双栏
+function usePcDesktop() {
+  const test = () => typeof window !== 'undefined' && !!window.mailmsg && window.innerWidth >= 960
+  const [split, setSplit] = useState(test)
+  useEffect(() => {
+    document.body.classList.toggle('pc', !!window.mailmsg)
+    const onResize = () => setSplit(test())
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  return split
+}
+
+// 延后会话到点自动回来；新信提前恢复在 live 的 alertIncoming / demo 的模拟来信里做
+function useSnoozeRelease() {
+useEffect(() => {
+const release = () => {
+const woke = S.releaseDueSnoozed()
+if (!woke.length) return
+S.toast(`📬 ${woke.length} 个延后的会话回来了`)
+woke.forEach(t => S.systemNotify({ title: '稍后处理 · 已到期', body: `「${S.threadName(t)}」回到邮件列表`, threadId: t.id }))
+}
+release() // 冷启动先扫一次
+const t = setInterval(release, 30000)
+return () => clearInterval(t)
+}, [])
+}
+
+// 周报：跨周且没发过就发；错过时间（应用关着）下次启动/周期检查时补
+function useWeeklyReport() {
+useEffect(() => {
+const tick = () => S.runWeeklyReport()
+tick()
+const t = setInterval(tick, 10 * 60 * 1000)
+return () => clearInterval(t)
+}, [])
+}
+
 export default function App() {
   S.useStore()
   const state = S.getState()
   const v = S.topView()
+  const stack = S.ui.stack
   const View = VIEWS[v.name] || Login
   const dir = S.ui.navDir
+  const pcSplit = usePcDesktop()
+  const under = stack.length >= 2 ? stack[stack.length - 2] : null
   // 远程门禁整屏接管：口令没输对之前，业务视图一个都不渲染（连挂载带来的请求都不发）
   const gated = S.mode() === 'live' && isGated(S.ui.gate)
+  useSnoozeRelease()
+  useWeeklyReport()
+  const split = pcSplit && v.name === 'chat' && under && under.name === 'main'
+  const renderView = view => {
+    const V = VIEWS[view.name] || Login
+    return <div className="view"><V params={view.params} /></div>
+  }
   return (
     <>
       <div className="ambient" />
@@ -84,7 +134,12 @@ export default function App() {
         <div className="phone" style={{ '--msg-font': (13.5 + state.settings.font * 1.5) + 'px' }}>
           <StatusBar />
           <div className="app-root" ref={el => { S.ui.overlayRoot = el }}>
-            {gated ? <GateLogin /> : <AppShell v={v} View={View} dir={dir} />}
+            {gated ? <GateLogin /> : split ? (
+              <div className="split">
+                <div className="pane-list">{renderView(under)}</div>
+                <div className="pane-chat">{renderView(v)}</div>
+              </div>
+            ) : <AppShell v={v} View={View} dir={dir} />}
             <ToastHost />
           </div>
         </div>

@@ -38,6 +38,37 @@ export function mapRemoteAd(raw) {
   }
 }
 
+/* ---------- 京粉（京东联盟） ---------- */
+// jd.union.open.goods.query 商品对象字段做宽容提取；缺标题的条目丢弃。
+// 佣金比例可能是小数（0.05）或百分比（5），统一换算成一位小数的百分比数值。
+export function mapJdGoods(raw) {
+  if (!raw || typeof raw !== 'object') return null
+  const s = (...keys) => { for (const k of keys) { const v = raw[k]; if (v != null && String(v).trim()) return String(v).trim() } return '' }
+  const title = s('goodsName', 'skuName', 'name', 'goods_name')
+  if (!title) return null
+  const ci = raw.commissionInfo && typeof raw.commissionInfo === 'object' ? raw.commissionInfo : {}
+  const ratioKey = Object.keys(ci).find(k => /ratio|rate/i.test(k))
+  const shareRaw = s('shareRatio', 'commissionRate', 'rate') || (ratioKey ? String(ci[ratioKey]) : '')
+  const shareNum = Number(shareRaw)
+  const share = shareRaw !== '' && Number.isFinite(shareNum) ? Math.round((shareNum <= 1 ? shareNum * 100 : shareNum) * 10) / 10 : ''
+  const price = s('price', 'jdPrice', 'zkPrice', 'lowestPrice', 'discountPrice')
+  const shop = s('shopName', 'vendorName', 'brandName')
+  const desc = [shop, share !== '' ? `佣金 ${share}%` : '', price ? `¥${price}` : ''].filter(Boolean).join(' · ') || title
+  return {
+    id: 'jd-' + (s('skuId', 'goodsId', 'id', 'wid') || title), pid: '', account: null,
+    brand: shop || '京东', title, desc, cta: '去看看 →', detail: desc,
+    grad: 'linear-gradient(135deg,#C0272D,#E86A6A)',
+    landing: s('materialUrl', 'clickURL', 'promotionUrl', 'couponUrl', 'link'),
+  }
+}
+// 网关响应拆包：result(JSON 字符串，已在服务端解出 resultJson) → data.list / list / result.list
+export function extractJdList(j) {
+  if (!j || typeof j !== 'object') return []
+  const r = j.resultJson && typeof j.resultJson === 'object' ? j.resultJson : j
+  for (const path of [r?.data?.list, r?.list, r?.result?.list]) if (Array.isArray(path)) return path
+  return []
+}
+
 /* ---------- 游戏 ---------- */
 export const localGames = {
   id: 'local', label: '内置小游戏',
@@ -50,13 +81,43 @@ export const localGames = {
 export const remoteGames = cfg => ({ id: 'remote', label: cfg.label || '第三方游戏', list: ctx => ctx.remote })
 // 嵌入型游戏：url 必须 https（http 在公网页面被混合内容拦截，联盟侧也普遍强制）
 export function mapRemoteGame(raw) {
-  if (!raw || !raw.title || !/^https:\/\//i.test(String(raw.url || ''))) return null
+  if (!raw || !raw.title) return null
+  const url = String(raw.url || '')
+  // 页面型：游戏商店/详情页不是可运行 HTML，点卡片交给系统浏览器，不塞 iframe
+  if (raw.page === true || raw.kind === 'link') {
+    if (!/^https?:\/\//i.test(url)) return null
+    return {
+      kind: 'link', id: 'g-' + (raw.id || raw.title), url, title: String(raw.title),
+      desc: raw.desc ? String(raw.desc) : '', icon: raw.icon || '',
+      grad: raw.color ? `linear-gradient(135deg,${raw.color},var(--primary-deep))` : 'var(--grad-games)',
+      cta: '在浏览器打开 →',
+    }
+  }
+  if (!/^https:\/\//i.test(url)) return null
   return {
     kind: 'embed', id: 'g-' + (raw.id || raw.title), url: String(raw.url), title: String(raw.title),
     desc: raw.desc ? String(raw.desc) : '', icon: raw.icon || '',
     grad: raw.color ? `linear-gradient(135deg,${raw.color},var(--primary-deep))` : 'var(--grad-games)',
     cta: '开始游戏 →', best: 'score',
   }
+}
+// itch.io 官方 RSS（如 https://itch.io/games/price-free.xml、feed/new.xml）：免 key、公开
+// item 字段：plainTitle（干净标题）、imageurl（封面）、link（商店页）、description(CDATA)、pubDate
+export function mapItchRssFields(f) {
+  f = f || {}
+  const link = String(f.link || '').trim()
+  const rawTitle = String(f.plainTitle || f.title || '').trim()
+  // 标题常带 [DEMO] [Free] [Windows] 之类尾巴，剥掉方括号标签
+  const title = rawTitle.replace(/\s*\[[^\]]*\]\s*/g, ' ').replace(/\s{2,}/g, ' ').trim()
+  if (!title || !/^https?:\/\//i.test(link)) return null
+  const desc = String(f.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+  return mapRemoteGame({ id: link, title, url: link, page: true, desc, icon: String(f.imageurl || '').trim() })
+}
+// DOM item 包装：从 <item> 元素取文本字段（浏览器内使用；无 DOM 环境走 fields 纯函数）
+export function mapItchRssItem(el) {
+  if (!el || !el.querySelector) return null
+  const t = n => { const e = el.querySelector(n); return e ? (e.textContent || '').trim() : '' }
+  return mapItchRssFields({ plainTitle: t('plainTitle'), title: t('title'), link: t('link'), imageurl: t('imageurl'), description: t('description') })
 }
 // 平台侧成绩回传协议：{ source:'mailgame', game:<providerId>, score:<有限数字> }，字段不齐或非本协议消息一律忽略
 export function parseGameScore(msg, gameId) {

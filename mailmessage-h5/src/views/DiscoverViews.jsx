@@ -9,6 +9,7 @@ import { Cell, Card, EmptyBox, Hint, NavTextBtn, NotFound, PageNav, SrcTags, pro
 export function Rss() {
   S.useStore()
   const feeds = S.scopedFeeds()
+  const subscribed = new Set(feeds.map(f => f.url).filter(Boolean))
   const add = async () => {
     const v = await promptDialog({ title: '订阅新源', defaultValue: 'https://example.com/feed.xml', okText: '订阅' })
     if (v != null) S.rssAdd(v)
@@ -33,9 +34,22 @@ export function Rss() {
               )
             })}
           </Card>
-        ) : <EmptyBox title={S.scopeLabel() + '暂无订阅源'} desc="点右上角「订阅」添加一个" />}
+        ) : <EmptyBox title={S.scopeLabel() + '暂无订阅源'} desc="从下方推荐源挑一个，或点右上角「订阅」输入地址" />}
+        <div className="sec-label">推荐源（实测可用 · 点开即订阅）</div>
+        <Card>
+          {S.RSS_PRESETS.map(p => {
+            const done = subscribed.has(p.url)
+            return (
+              <Cell key={p.url} onClick={done ? undefined : () => S.rssAdd(p.url, p.name)}
+                icon={<span style={{ fontSize: 14, fontWeight: 800 }}>{p.name[0]}</span>}
+                iconBg={done ? '#C8C8CD' : S.AV_COLORS[S.RSS_PRESETS.indexOf(p) % S.AV_COLORS.length]}
+                title={p.name} sub={p.desc}
+                extra={done ? <span className="hint">已订阅</span> : undefined} />
+            )
+          })}
+        </Card>
         <Hint line={`订阅以摘要邮件投递 · 新订阅归入当前邮箱（${S.scopeLabel()}）`} title="RSS 订阅说明"
-          full="订阅源以「摘要邮件」的形式投递到对应邮箱，阅读文章会自动标记对应邮件为已读；新订阅归入当前邮箱。" />
+          full="订阅源以「摘要邮件」的形式投递到对应邮箱，阅读文章会自动标记对应邮件为已读；新订阅归入当前邮箱。推荐源地址均已实测可访问。" />
       </div>
     </>
   )
@@ -149,8 +163,11 @@ export function Games() {
           </button>
         ))}
         {!list.length && <EmptyBox title="暂无可用游戏" desc="请在 设置 → 三方接入 检查游戏列表接口" />}
-        <Hint line={`成绩按邮箱分别保存（当前：${S.scopeLabel()}）`} title="游戏成绩"
-          full="成绩按邮箱分别保存在本机，切换邮箱即切换纪录，随时可以重开一局。" />
+        {(() => {
+          const hasLink = list.some(g => g.kind === 'link')
+          return <Hint line={hasLink ? `页面类游戏在系统浏览器打开 · 内嵌成绩按邮箱保存（当前：${S.scopeLabel()}）` : `成绩按邮箱分别保存（当前：${S.scopeLabel()}）`} title="游戏成绩"
+            full="成绩按邮箱分别保存在本机，切换邮箱即切换纪录，随时可以重开一局。来自第三方列表的页面类游戏会在系统浏览器中打开。" />
+        })()}
       </div>
     </>
   )
@@ -366,8 +383,8 @@ export function Weather() {
 
 /* ---------- 三方接入（广告 / 游戏 / 小程序数据源） ---------- */
 const ADAPTER_KINDS = [
-  { key: 'ads', name: '广告', fields: [['url', '素材接口（返回 JSON 数组）'], ['pid', '代码位 ID'], ['reportUrl', '曝光/点击上报地址']] },
-  { key: 'games', name: '游戏', fields: [['url', '游戏列表接口（需 https 的 H5 游戏）']] },
+{ key: 'ads', name: '广告', fields: [['url', '素材接口（返回 JSON 数组；京粉可留空）'], ['mode', '预设', 'select'], ['key', 'appkey（京粉必填）'], ['secret', 'secretkey（京粉，仅在本机使用）'], ['pid', '代码位 ID / siteID'], ['reportUrl', '曝光/点击上报地址']] },
+{ key: 'games', name: '游戏', fields: [['url', '游戏列表接口（JSON 数组或 itch RSS，如 https://itch.io/games/price-free.xml）'], ['mode', '预设', 'select'], ['key', '接口密钥（仅私有 JSON 源需要）']] },
   { key: 'minis', name: '小程序', fields: [['url', '小程序列表接口（含 AppID）'], ['jsConfigUrl', '微信 JS-SDK 签名接口（默认 /api/wechat/config）']] },
 ]
 export function Adapters() {
@@ -377,7 +394,7 @@ export function Adapters() {
   const patch = (k, f, v) => setDraft(d => ({ ...d, [k]: { ...d[k], [f]: v } }))
   const commit = k => {
     const c = draft[k]
-    S.setAdapter(k, { provider: c.provider, url: c.url.trim(), pid: (c.pid || '').trim(), reportUrl: (c.reportUrl || '').trim(), jsConfigUrl: (c.jsConfigUrl || '').trim(), label: (c.label || '').trim() })
+    S.setAdapter(k, { provider: c.provider, url: c.url.trim(), pid: (c.pid || '').trim(), reportUrl: (c.reportUrl || '').trim(), jsConfigUrl: (c.jsConfigUrl || '').trim(), label: (c.label || '').trim(), mode: c.mode || '', key: (c.key || '').trim(), secret: (c.secret || '').trim() })
     S.toast(c.provider === 'remote' ? `已切换第三方${nameOf(k)}数据源` : `已切回本地${nameOf(k)}数据`)
   }
   return (
@@ -399,9 +416,19 @@ export function Adapters() {
                       options={[{ label: '本地内置', value: 'local' }, { label: '第三方接口', value: 'remote' }]} />
                   </div>
                 </div>
-                {c.provider === 'remote' && k.fields.map(([f, ph]) => (
+                {c.provider === 'remote' && k.fields.map(([f, ph, ctl]) => ctl === 'select' ? (
                   <div className="form-row" key={f}>
-                    <label>{f === 'url' ? '接口' : f === 'pid' ? '代码位' : f === 'reportUrl' ? '上报' : f === 'jsConfigUrl' ? '签名' : '名称'}</label>
+                    <label>预设</label>
+                    <div className="field">
+                      <Selector value={[c[f] || '']} onChange={v => v[0] != null && patch(k.key, f, v[0])}
+                        options={k.key === 'ads'
+                          ? [{ label: '通用（JSON 素材数组，直连接口）', value: '' }, { label: '京粉（京东联盟 CPS · 需 appkey+secretkey，仅电脑版可用）', value: 'jd' }]
+                          : [{ label: '通用（JSON：https 直开嵌入 / 页面跳转由条目决定）', value: '' }, { label: 'itch.io RSS（免费 / 最新 / 精选 · 免密钥）', value: 'itch' }]} />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="form-row" key={f}>
+                    <label>{f === 'url' ? '接口' : f === 'pid' ? '代码位' : f === 'reportUrl' ? '上报' : f === 'jsConfigUrl' ? '签名' : f === 'key' ? '密钥' : f === 'secret' ? '密钥(secret)' : '名称'}</label>
                     <Input className="field" value={c[f] || ''} onChange={v => patch(k.key, f, v)} placeholder={ph} enterKeyHint="done" />
                   </div>
                 ))}
@@ -420,6 +447,79 @@ export function Adapters() {
           )
         })}
         <div style={{ height: 16 }} />
+      </div>
+    </>
+  )
+}
+
+/* ---------- 文件（全部邮件附件集中展示） ---------- */
+const EXT_KINDS = [
+  ['图片', ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic']],
+  ['文档', ['pdf', 'doc', 'docx', 'txt', 'md', 'rtf', 'pages']],
+  ['表格', ['xls', 'xlsx', 'csv', 'numbers']],
+  ['演示', ['ppt', 'pptx', 'key']],
+  ['压缩包', ['zip', 'rar', '7z', 'tar', 'gz']],
+]
+function fileKind(att) {
+  const ext = String(att?.name || '').split('.').pop().toLowerCase()
+  if (/^image\//.test(String(att?.type || ''))) return '图片'
+  for (const [k, exts] of EXT_KINDS) if (exts.includes(ext)) return k
+  return '其它'
+}
+/** 把所有会话的附件汇成一页：找两周前那份合同不用逐条翻会话。
+    下载与聊天内同一通道（S.openAttachment 按需取字节）；无 part 的是 demo/旧数据条目，只展示不可取。 */
+export function Files() {
+  S.useStore()
+  const [q, setQ] = useState('')
+  const [kind, setKind] = useState('全部')
+  const rows = S.allAttachments()
+  const kinds = ['全部', ...EXT_KINDS.map(([k]) => k), '其它']
+  const filtered = rows.filter(({ att }) =>
+    (kind === '全部' || fileKind(att) === kind) &&
+    (!q.trim() || String(att.name || '').toLowerCase().includes(q.trim().toLowerCase())))
+  const open = async (msg, att) => {
+    if (!att.part) { S.toast('演示数据没有真实字节，绑定邮箱后可在这里下载真实附件'); return }
+    try {
+      const url = URL.createObjectURL(await S.openAttachment(msg, att))
+      if (/^image\//.test(String(att.type || '').toLowerCase())) window.open(url, '_blank') // 图片另开预览，不落地
+      else {
+        const link = document.createElement('a')
+        link.href = url; link.download = att.name || 'attachment'
+        document.body.appendChild(link); link.click(); link.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 30000) // 立即释放会掐断尚未落盘的下载
+        S.toast('已保存到下载目录：' + att.name)
+      }
+    } catch (e) { S.toast(e.hint || e.message || '附件下载失败') }
+  }
+  return (
+    <>
+      <PageNav title="文件" sub={S.scopeLabel() + ' · 全部邮件附件'} />
+      <div className="scroll">
+        <div style={{ padding: '4px 12px 8px' }}>
+          <Input className="field" value={q} onChange={setQ} placeholder="搜索文件名" enterKeyHint="search" clearable />
+        </div>
+        <div className="file-chips">
+          {kinds.map(k => <button key={k} className={'fchip' + (kind === k ? ' on' : '')} onClick={() => setKind(k)}>{k}</button>)}
+        </div>
+        {!filtered.length
+          ? <EmptyBox title="还没有符合条件的附件" desc={rows.length ? '换个关键词或类型试试' : '绑定邮箱后，所有邮件里的附件会自动汇集到这里'} />
+          : filtered.map(({ att, msg, thread }, i) => (
+            <div className="file-row" key={i} role="button" tabIndex={0}
+              onClick={() => open(msg, att)}>
+              <span className="file-ico"><Icon name="file" size={19} /></span>
+<span className="file-meta">
+<span className="file-name">{att.name || '未命名附件'}{att.part ? '' : '（演示）'}</span>
+<span className="file-src">{S.threadName(thread)} · {String(msg.subject || '').slice(0, 24) || '(无主题)'} · {S.fmtFull(msg.ts)}</span>
+<span className="file-src">{att.size || ''}</span>
+</span>
+<span className="file-acts">
+<span className="file-goto" role="button" aria-label="回到这封邮件"
+onClick={e => { e.stopPropagation(); S.push('chat', { id: thread.id, msg: msg.id }) }}>来源<Icon name="right" size={13} /></span>
+<span className="file-act" aria-label={`保存 ${att.name}`}><Icon name="download" size={18} /></span>
+</span>
+            </div>
+          ))}
+        <div className="list-foot">{filtered.length}/{rows.length} 个附件{S.scopeLabel() ? ' · ' + S.scopeLabel() : ''} · 仅本机已同步的邮件；点击文件保存到下载目录，图片直接预览</div>
       </div>
     </>
   )

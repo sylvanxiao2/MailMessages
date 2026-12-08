@@ -122,7 +122,8 @@ function ChatsTab() {
   )
   if (live && S.ui.sync === 'syncing' && !state.threads.length) return <>{banner}<Skeleton /></>
   const q = S.ui.search.trim().toLowerCase()
-  const list = S.sortThreads(S.scopedThreads()).filter(t => !q || S.threadName(t).toLowerCase().includes(q) || t.messages.some(m => m.subject.toLowerCase().includes(q) || m.body.toLowerCase().includes(q)))
+  const snoozeN = (state.snoozed || []).filter(s => s.until > Date.now()).length
+  const list = S.sortThreads(S.scopedThreads()).filter(t => !S.isSnoozed(t.id)).filter(t => !q || S.threadName(t).toLowerCase().includes(q) || t.messages.some(m => m.subject.toLowerCase().includes(q) || m.body.toLowerCase().includes(q)))
   // live + 有关键词：会话按名称/草稿的本地匹配留着（服务端搜的是邮件，搜不到人名和没发出去的草稿），
   // 邮件正文与更早的历史交给服务端搜索，两段并列且命中去重
   if (live && q) {
@@ -154,7 +155,9 @@ function ChatsTab() {
     ? <EmptyBox title="没有匹配的会话" desc="换个关键词试试，或清空搜索看看全部会话" action={{ label: '清空搜索', onClick: () => { S.ui.search = ''; S.emit() } }} />
     : <EmptyBox title={state.filter === 'all' ? '全部邮箱暂无会话' : S.scopeLabel() + '暂无会话'} desc="试试右上角「＋」写一封新邮件" />}</>
   const more = live && S.canLoadMoreThreads()
-  return <>{banner}<Card style={{ marginTop: 10 }}>{list.map(t => <ThreadRow key={t.id} t={t} />)}
+  return <>{banner}
+    {snoozeN > 0 && <button className="load-more" style={{ marginTop: 10, marginBottom: 6 }} onClick={() => S.push('snoozed')}>🕐 已延后 {snoozeN} 个会话 · 到点自动回来</button>}
+    <Card style={{ marginTop: snoozeN > 0 ? 0 : 10 }}>{list.map(t => <ThreadRow key={t.id} t={t} />)}
     {more && <button className="load-more" disabled={S.ui.loadingMore} onClick={S.loadMoreThreads}>{S.ui.loadingMore ? '加载中…' : '加载更多会话'}</button>}
   </Card></>
 }
@@ -210,6 +213,7 @@ function DiscoverTab() {
     ['ads', 'ad', '广告', '按邮箱投递的赞助商邮件', 'var(--grad-ads)', 0],
     ['games', 'game', '游戏', '翻邮票、拼手速 · 成绩按邮箱', 'var(--grad-games)', 0],
     ['minis', 'mini', '小程序', '轻工具 · 待办按邮箱记录', 'linear-gradient(135deg,var(--primary),var(--primary-deep))', 0, 'var(--on-primary)'],
+    ['files', 'file', '文件', '所有邮件的附件 · 集中查看与保存', 'linear-gradient(135deg,#5B7BD5,#9DB8F0)', 0],
   ]
   return (
     <>
@@ -220,7 +224,7 @@ function DiscoverTab() {
       </Card>
       <Hint line={`当前邮箱：${S.scopeLabel()} · 内容按邮箱过滤，点顶部标题可切换`}
         title="发现页说明"
-        full={`当前邮箱：${S.scopeLabel()}（点顶部标题可切换）。RSS 文章来自该邮箱的订阅邮件，广告按邮箱投递；游戏成绩与邮件待办按邮箱分别记录，汇率与天气为全邮箱通用工具。`} />
+        full={`当前邮箱：${S.scopeLabel()}（点顶部标题可切换）。RSS 文章来自该邮箱的订阅邮件，广告按邮箱投递；游戏成绩与邮件待办按邮箱分别记录，汇率与天气为全邮箱通用工具；「文件」汇集全部邮件附件，点击即可预览或保存。`} />
     </>
   )
 }
@@ -245,6 +249,12 @@ function MeTab() {
       <Card>
         <Cell icon={<Icon name="mail" size={20} />} iconBg="var(--grad-tag)" title="绑定邮箱"
           sub={`${state.accounts.length} 个账号 · 主账号 ${state.accounts.find(a => a.primary)?.email || '未设置'}`} onClick={() => S.push('accounts')} />
+        <Cell icon={<Icon name="clock" size={20} />} iconBg="linear-gradient(135deg,#C08A2D,#E8C26A)" iconColor="#4A2E00" title="稍后处理"
+          sub={(state.snoozed || []).filter(s => s.until > Date.now()).length ? `${(state.snoozed || []).filter(s => s.until > Date.now()).length} 个会话在等 · 到点自动回来` : '长按会话即可延后'} onClick={() => S.push('snoozed')} />
+        <Cell icon={<Icon name="chart" size={20} />} iconBg="linear-gradient(135deg,#0E7C66,#3FB89A)" title="每周邮件周报"
+          sub={S.ui.weekly ? `最近一期 ${S.fmtList(S.ui.weekly.end)} · 收到 ${S.ui.weekly.received} / 发出 ${S.ui.weekly.sent}` : '每周五 18:00 汇总近 7 天'} onClick={() => S.push('weekly')} />
+        <Cell icon={<Icon name="bolt" size={20} />} iconBg="linear-gradient(135deg,#6D4AC4,#9B7BE8)" title="AI 一屏速览"
+          sub={(state.settings.ai && state.settings.ai.enabled) ? '已开启 · 近 24h 来信一屏读完' : '默认关闭 · 开启后近 24h 来信一屏读完'} onClick={() => S.push('aiDigest')} />
         {S.mode() === 'live' && (
           <Cell icon={<Icon name="trash" size={20} />} iconBg="var(--grad-inbox)" iconColor="#4A2E00" title="回收站"
             sub="删除的邮件在邮箱服务商那边 · 可恢复或彻底删除" onClick={() => S.push('trash')} />

@@ -15,6 +15,8 @@ const P = {
   discover: <><circle cx="12" cy="12" r="9" /><path d="M15.5 8.5l-2 5-5 2 2-5z" fill="currentColor" stroke="none" opacity=".85" /></>,
   me: <><circle cx="12" cy="8" r="4" /><path d="M4.5 20c1.2-3.6 4-5.4 7.5-5.4s6.3 1.8 7.5 5.4" /></>,
   clip: <path d="M8 12.5l6.2-6.2a3 3 0 014.3 4.3l-8 8a5 5 0 01-7.1-7.1l7.5-7.5" />,
+  file: <><path d="M5 3.5h8l4 4V18a1 1 0 01-1 1H5a1 1 0 01-1-1V4.5a1 1 0 011-1z" /><path d="M13 3.5V8h4" opacity=".6" /></>,
+  smile: <><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 007 0" /><circle cx="9" cy="9.5" r="1.1" fill="currentColor" stroke="none" /><circle cx="15" cy="9.5" r="1.1" fill="currentColor" stroke="none" /></>,
   mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3.5 6.5L12 13l8.5-6.5" /></>,
   mailOpen: <><path d="M3 10l9-6 9 6v9a1 1 0 01-1 1H4a1 1 0 01-1-1z" /><path d="M3.5 10.5L12 16l8.5-5.5" /></>,
   send: <path d="M4 12l16-7-5 16-3.5-6.5L4 12z" />,
@@ -50,6 +52,7 @@ const P = {
   candy: <><circle cx="12" cy="12" r="4.5" /><path d="M7.5 12L3 8.5v7zM16.5 12L21 8.5v7z" opacity=".7" /></>,
   refresh: <><path d="M20 12a8 8 0 11-2.3-5.6" /><path d="M20 4v4h-4" /></>,
   bolt: <path d="M13 3L5 13.5h5L10 21l8-10.5h-5z" />,
+chart: <><rect x="4" y="12" width="3.6" height="8" rx="1" /><rect x="10.2" y="7" width="3.6" height="13" rx="1" /><rect x="16.4" y="3.5" width="3.6" height="16.5" rx="1" /></>,
   stamp: <><rect x="5" y="4" width="14" height="16" rx="1.5" /><rect x="8" y="7" width="8" height="7" rx="1" opacity=".6" /><path d="M8 17h8" /></>,
 }
 

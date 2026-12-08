@@ -216,12 +216,14 @@ export async function threadSheet(id) {
     { key: 'pin', text: t.pinned ? '取消置顶' : '置顶会话' },
     { key: 'read', text: t.unread ? '标为已读' : '标为未读' },
     { key: 'mute', text: t.muted ? '关闭免打扰' : '消息免打扰' },
+    { key: 'snooze', text: S.isSnoozed(id) ? '延后中 · 重新安排' : '稍后处理' },
     { key: 'clear', text: '清空聊天记录' },
     { key: 'del', text: '删除会话', danger: true },
   ])
   if (key === 'pin') S.toggleThread(id, 'pinned')
   else if (key === 'read') S.markReadToggle(id)
   else if (key === 'mute') S.toggleThread(id, 'muted')
+  else if (key === 'snooze') await snoozeSheet(id)
   else if (key === 'clear') {
     const live = S.mode() === 'live'
     if (await confirmDialog({
@@ -241,4 +243,11 @@ export async function threadSheet(id) {
       okText: '删除', danger: true,
     })) S.delThread(id)
   }
+}
+/** 选时间档：今晚/明早/周六/下周一。toast 带「撤销」，误点也能救 */
+export async function snoozeSheet(id) {
+  const key = await showSheet('稍后处理到', S.SNOOZE_SLOTS.map(s => ({ key: s.key, text: s.text })))
+  if (!key) return
+  const r = S.snoozeThread(id, key)
+  if (r) S.toast(`已延后 · ${r.label} 回来`, () => { S.restoreSnoozed(id) })
 }

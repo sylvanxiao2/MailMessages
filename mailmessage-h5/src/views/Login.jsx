@@ -4,6 +4,21 @@ import { BrandLogo, Postmark } from '../icons.jsx'
 import { confirmDialog } from '../ui.jsx'
 
 export default function Login() {
+  // PC 客户端：不给演示数据入口，首启即「起名 → 绑定真实邮箱」
+  const pc = typeof window !== 'undefined' && !!window.mailmsg
+  if (pc) return (
+    <div className="view login" style={{ position: 'absolute', inset: 0 }}>
+      <div className="lhero">
+        <BrandLogo size={92} />
+        <Postmark size={84} />
+      </div>
+      <h1>邮信</h1>
+      <div className="lbrand-en">MAILMESSAGE</div>
+      <div className="slogan">每一封邮件，都是一条消息<br />群发邮件，自动成为群聊</div>
+      <button className="lbtn primary" onClick={() => S.beginPcSetup()}>开始使用 · 绑定我的邮箱</button>
+      <div className="lfoot">真实邮箱 · 邮件经这台设备上的本地服务收发，凭据与正文只存在本机</div>
+    </div>
+  )
   const live = S.mode() === 'live' // 远程解锁后落到的就是这一屏：live 下别再说「演示」，也不给清空数据的入口
   return (
     <div className="view login" style={{ position: 'absolute', inset: 0 }}>

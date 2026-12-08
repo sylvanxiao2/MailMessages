@@ -110,10 +110,14 @@
 
 | 方案 | 优点 | 代价 | 结论 |
 | --- | --- | --- | --- |
-| Electron | 零改造：现有 `dist/` + Node 后端直接跑；生态成熟、自动更新现成 | 包体大（~150MB 级）、内存占用高 | 想最快见客可先用 |
-| Tauri v2 + Node sidecar | 包体小、内存低、审美与项目调性一致 | 需把 `server/` 作为 sidecar 打包与生命周期管理；调试成本 | **推荐**，阶段 1 直接做 |
+| Electron | 零改造：现有 `dist/` + Node 后端直接跑；生态成熟、自动更新现成 | 包体大（~125MB 安装包）、内存占用高 | **阶段 1 采用**（已产出 0.1.0 安装包） |
+| Tauri v2 + Node sidecar | 包体小、内存低 | 需把 `server/` 作为 sidecar 打包与生命周期管理；调试成本 | 列为后续瘦身选项 |
 
-推荐 Tauri：把现有 `server/index.mjs` 以 sidecar 方式随 App 发布，前端产物照常。OAuth 回调地址在桌面端改为自定义协议（`mailmessage://callback`）或在 loopback 起回调监听——**注意：现有 OAuth redirect_uri 写死 `http://127.0.0.1:8787/api/oauth/callback`，桌面版沿用 loopback 即可，不改**。
+**阶段 1 实际落地（2026-12-06）**：Electron 45 + NSIS，工程在 `mailmessage-pc/`。主进程负责挑空闲端口（8787→8790 回退）、用 `ELECTRON_RUN_AS_NODE` 复用 Electron 自带 Node 跑现有 `server/`、数据目录固定 `%APPDATA%\MailMessage`（maildata/logs 分离，安装目录只读）。
+
+已知环境约束（如实记录）：
+- 本机 8787 被 DeepSeek Harness 常驻占用——已用多端口探测兜底，真实用户环境同样受益。
+- 本机杀软会在构建期锁住新释放的 250MB exe，导致 electron-builder 写图标/版本资源失败；当前配置 `signAndEditExecutable:false` 出包，**exe 图标与签名留到上架前处理**（Windows 代码签名证书采购后一并做）。
 
 ### 4.2 Android：Capacitor + 原生邮件插件
 
@@ -133,6 +137,16 @@
 - 只有一种形态被允许：**最小通知中继**（不存邮件内容、不存正文，token 加密存储，用户默认关闭）。
 - 选型：Cloudflare Workers + D1 KV 或 Supabase free tier；成本目标 ¥0–100/月。
 - 明确不做：云端邮件聚合（Nylas 类）、多设备同步、账号云备份。
+
+### 4.5 升级检测（PC，已实现）
+
+- 机制：启动 8 秒后做首次检查，之后每 24h 一次；拉取 manifest JSON（默认取 GitHub Releases `latest` 的 `mailmessage-latest.json` 附件，可用环境变量 `MAILMSG_UPDATE_FEED` 覆盖）。
+- 提示：发现新版本弹原生对话框——「立即更新 / 稍后提醒 / 跳过此版本」；低于 `minVersion` 时只保留「立即更新」。
+- 安装：选「立即更新」后流式下载安装包到临时目录，支持可选 `sha256` 校验，Windows 以独立进程启动安装器并退出应用。
+- 页面入口：「我 → 关于邮信 → 检查更新」（仅 PC 客户端内显示，浏览器打开时自动隐藏）。
+- 发布动作：`npm run pack` 末尾自动生成 `release/mailmessage-latest.json`；发版时把**安装包 + 该 JSON 一起**上传到同一个 GitHub Release（tag `v<version>`）。
+- 隐私口径：升级检查只发一条普通 HTTP 请求，不含任何用户标识与邮件数据。
+- 调试：`MAILMSG_UPDATE_DRYRUN=1`（只记录不弹窗不下载）、`MAILMSG_UPDATE_FORCE=1`（开发模式强制检查）。
 
 ## 5. 首年成本表（不含苹果阶段）
 

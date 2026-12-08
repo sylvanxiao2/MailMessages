@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from 'react'
-import { req, events, getMode, fetchAttachment, onGate } from './api.js'
+import { req, events, getMode, setMode, fetchAttachment, onGate } from './api.js'
 import { GATE, gateStateOf, isGated } from './gate.js'
 import { PERM, createInboundTracker, permState, planOf, shouldAlert } from './notify.js'
 import { hydrate, keepLocalOnly, mergeOlderThreads, threadIdOfHit, refsOfThread, deleteNote, folderLabel } from './live-adapter.js'
 import { replyRecipients } from './reply.js'
 import {
   localAds, remoteAds, localGames, remoteGames, localMinis, remoteMinis,
-  mapRemoteAd, mapRemoteGame, mapRemoteMini, parseGameScore, isWeChat, weappUsable,
+  mapRemoteAd, mapJdGoods, extractJdList, mapRemoteGame, mapItchRssItem, mapRemoteMini, parseGameScore, isWeChat, weappUsable,
 } from './adapters.js'
 
 /* ================= 工具 ================= */
@@ -19,6 +19,16 @@ export const THEMES = [
   { key: 'night', name: '深色玻璃', desc: '夜邮 · 墨绿玻璃与霓虹点缀' },
   { key: 'candy', name: '清新渐变', desc: '社交感 · 明亮渐变与大圆角' },
 ]
+/* 内置 AI 模型预设（OpenAI Chat Completions 兼容；密钥只存本机，由用户在对应平台注册获取） */
+export const AI_PROVIDERS = [
+  { key: 'agnes', label: 'Agnes · agnes-2.0-flash', endpoint: 'https://api.agnes-ai.com/v1/chat/completions', model: 'agnes-2.0-flash', note: '爱思科技自研模型，注册即用：platform.agnes-ai.com' },
+  { key: 'deepseek', label: 'DeepSeek · deepseek-chat', endpoint: 'https://api.deepseek.com/chat/completions', model: 'deepseek-chat', note: '深度求索：platform.deepseek.com' },
+]
+/** 当前配置命中哪个预设（endpoint+model 完全一致才算；手改过即视为自定义） */
+export function aiProviderKey(ai) {
+  const a = ai || state.settings.ai || {}
+  return AI_PROVIDERS.find(p => p.endpoint === a.endpoint && p.model === a.model)?.key || 'custom'
+}
 export function fmtClock(ts) { const d = new Date(ts); return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}` }
 export function fmtList(ts) {
   const d = new Date(ts), t = new Date(), diff = t - d
@@ -152,10 +162,13 @@ function seed() {
       { id: 'td2', account: 'a2', text: '给老白转账镜头定金', done: false },
       { id: 'td3', account: 'a3', text: '整理周六徒步装备', done: true },
     ],
-    settings: { notify: true, sound: true, desktopNotif: false, theme: 'paper', font: 1 },
+    settings: { notify: true, sound: true, desktopNotif: false, theme: 'paper', font: 1, weeklyReport: true,
+      // AI：默认关闭（opt-in）；provider 命中内置预设（agnes/deepseek），endpoint/key 仅存本机
+      ai: { enabled: false, provider: 'deepseek', endpoint: 'https://api.deepseek.com/chat/completions', model: 'deepseek-chat', apiKey: '' } },
     dismissedAds: [],
     bestReact: {},
     bestMem: {},
+    snoozed: [],
     entered: false,
   }
 }
@@ -235,6 +248,10 @@ export const ui = {
   trashSeq: 0,
   trashDetail: {}, // messageId → 取回的会话（点开回收站的信才拉全文）
   trashBusy: null, // 正在取全文的那封的 messageId
+  weekly: null, // 最近一期周报快照：{start,end,received,sent,pendingReply,attachments,sentAt}
+  weeklyWeek: -1, // 已发送的期（weeklyIndex），防同周重复
+  aiDigest: null, // AI 速览最近一次：{pending?,ts,title,body,count,error?}
+  aiCompose: null, // 写信 AI 助手最近一次：{pending?,mode,ts,text,origin,error?}
   remote: { ads: [], games: [], minis: [], loading: null, error: { ads: '', games: '', minis: '' } }, // 三方素材（不持久化，避免陈旧投放）
   wx: { done: false, ready: false, pending: false, reason: '' }, // 微信 JS-SDK 开放标签就绪态
 }
@@ -452,11 +469,11 @@ export function replyTargets(id) {
   const last = lastMsg(t)
   return { one: replyRecipients(last, own, false, members), all: replyRecipients(last, own, true, members) }
 }
-export function sendReply(id, subject, body, all = false) {
-  if (getMode() === 'live') return liveReply(id, subject, body, all)
+export function sendReply(id, subject, body, all = false, atts = []) {
+  if (getMode() === 'live') return liveReply(id, subject, body, all, atts)
   const t = thread(id); if (!t) return false
   if (!body.trim()) { toast('写点什么再发送吧'); return false }
-  t.messages.push({ id: uid(), from: 'me', subject: subject.trim() || 'Re: (无主题)', body: body.trim() + '\n\n——\n' + state.me.signature, ts: now(), attachments: [], account: t.account })
+  t.messages.push({ id: uid(), from: 'me', subject: subject.trim() || 'Re: (无主题)', body: body.trim() + '\n\n——\n' + state.me.signature, ts: now(), attachments: (atts || []).map(({ name, size }) => ({ name, size })), account: t.account })
   t.draft = ''
   save(); beep('send')
   simulateReply(t, 2600 + Math.random() * 2000)
@@ -654,17 +671,33 @@ export function pickerDone() {
   }
   return true
 }
-export function addAttach() {
+export function demoAttach(idx = ui.draft.attachments.length) {
   const pool = [{ name: '会议纪要.pdf', size: '236 KB' }, { name: '现场照片.zip', size: '3.8 MB' }, { name: '报价单.xlsx', size: '54 KB' }, { name: '语音留言.mp3', size: '1.2 MB' }]
-  ui.draft.attachments.push(pool[ui.draft.attachments.length % pool.length]); emit(); toast('已添加演示附件')
+  return { ...pool[idx % pool.length] }
 }
-export function rssAdd(v) {
+export function addAttach() {
+  ui.draft.attachments.push(demoAttach()); emit(); toast('已添加演示附件')
+}
+// 推荐订阅源：全部实测 HTTP 200 且返回 XML（RSS/Atom），按移动阅读场景挑选；死链一律不入表
+export const RSS_PRESETS = [
+  { name: '少数派', url: 'https://sspai.com/feed', desc: '数字生活与效率工具 · 中文' },
+  { name: '爱范儿', url: 'https://www.ifanr.com/feed', desc: '科技产品与新潮玩 · 中文' },
+  { name: 'InfoQ 中文', url: 'https://www.infoq.cn/feed', desc: '开发者资讯 · 中文' },
+  { name: '小众软件', url: 'https://www.appinn.com/feed/', desc: '免费/开源小工具 · 中文' },
+  { name: '机核', url: 'https://www.gcores.com/rss', desc: '游戏文化与电台 · 中文' },
+  { name: '阮一峰的网络日志', url: 'https://www.ruanyifeng.com/blog/atom.xml', desc: '周刊·技术科普 · 中文' },
+  { name: 'Hacker News', url: 'https://news.ycombinator.com/rss', desc: '技术与创业热帖 · 英文' },
+  { name: 'Ars Technica', url: 'https://feeds.arstechnica.com/arstechnica/index', desc: '深度科技新闻 · 英文' },
+  { name: 'IEEE Spectrum', url: 'https://spectrum.ieee.org/feeds', desc: '工程与前沿科技 · 英文' },
+  { name: 'The Verge', url: 'https://www.theverge.com/rss/index.xml', desc: '科技·文化·评测 · 英文' },
+]
+export function rssAdd(v, name) {
   if (!/^https?:\/\/.+\..+/.test(v || '')) { toast('请输入有效的订阅地址'); return false }
   const host = v.replace(/^https?:\/\//, '').split('/')[0]
-  state.feeds.push({ id: uid(), account: (scopeAcct() || primaryAcct()).id, name: host, icon: host[0].toUpperCase(), color: AV_COLORS[state.feeds.length % AV_COLORS.length], desc: '自定义订阅源', articles: [
+  state.feeds.push({ id: uid(), account: (scopeAcct() || primaryAcct() || { id: '' }).id, url: v, name: name || host, icon: (name || host)[0].toUpperCase(), color: AV_COLORS[state.feeds.length % AV_COLORS.length], desc: name ? '精选推荐源' : '自定义订阅源', articles: [
     { id: uid(), title: `欢迎订阅 ${host}`, summary: '这是该订阅源投递的第一封摘要邮件。', time: 0, read: false, body: [`你已成功订阅 ${host}。`, '此后该源的更新将以摘要邮件的形式投递到这里，阅读即标记已读。', '（演示原型：不会真实抓取网络内容。）'] },
   ] })
-  save(); toast(`已订阅 ${host}（${scopeLabel()}）`); return true
+  save(); toast(`已订阅 ${name || host}（${scopeLabel()}）`); return true
 }
 export function openArticle(fid, aid) {
   const f = state.feeds.find(x => x.id === fid), a = f?.articles.find(x => x.id === aid)
@@ -778,6 +811,21 @@ export function toggleSetting(key) {
   state.settings[key] = !state.settings[key]; save()
   if (key === 'sound' && state.settings.sound) beep('match')
 }
+/** 周报开关：读侧按「未显式关闭即开」处理，所以写侧必须落成明确的布尔值 */
+export function setWeeklyReport(v) { state.settings.weeklyReport = !!v; save() }
+/** AI 设置写入（enabled/provider/endpoint/model/apiKey），仅落本机 */
+export function setAi(patch) {
+  const ai = state.settings.ai || (state.settings.ai = {})
+  Object.assign(ai, patch)
+  if (patch.endpoint !== undefined || patch.model !== undefined) ai.provider = patch.provider || 'custom'
+  save(); emit()
+}
+/** 选择内置模型：联动写入 endpoint/model；自定义时保留用户已填地址 */
+export function pickAiProvider(key) {
+  const p = AI_PROVIDERS.find(x => x.key === key)
+  if (!p) return setAi({ provider: 'custom' })
+  setAi({ provider: p.key, endpoint: p.endpoint, model: p.model })
+}
 export function setFont(v) { state.settings.font = v; save() }
 export function saveProfile(name, sig) {
   if (!name.trim()) { toast('昵称不能为空'); return false }
@@ -793,6 +841,34 @@ export function enterDemo(reset) {
   state.entered = true; save()
   ui.stack = [{ name: 'main', params: { tab: 'chats' } }]; ui.navDir = 'push'; emit()
   scheduleIncoming(true)
+}
+
+/* PC 客户端首启引导：直接进真实邮箱模式，先起名字再绑定；不带任何演示数据（live 首启即空库） */
+export function beginPcSetup() {
+  setMode('live')
+  // 关键：此刻内存里的 state 还是 demo 库（含种子会话），直接 save 会把演示数据写进 live 库。
+  // 以全新空库起步，只保留外观设置；me 用占位空名，等用户在起名页填写
+  const fresh = seed()
+  fresh.settings = state.settings
+  fresh.me = { name: '', mailId: '', signature: '', avatarColor: AV_COLORS[0], avatarEmoji: '📮' }
+  fresh.entered = true
+  fresh.accounts = []; fresh.contacts = []; fresh.threads = []; fresh.feeds = []; fresh.ads = []; fresh.todos = []; fresh.ignored = []
+  state = fresh; save()
+  ui.stack = [{ name: 'main', params: { tab: 'chats' } }, { name: 'setupName', params: {} }]
+  ui.navDir = 'push'; emit()
+  liveRefresh().catch(() => { /* 服务未启动的错误由绑定页如实报出 */ })
+}
+export function setupNamed(name, sig) {
+  if (!name.trim()) { toast('先给自己起个名字吧'); return false }
+  state.me.name = name.trim(); state.me.signature = (sig || '').trim()
+  if (!state.me.mailId) state.me.mailId = 'youxin_' + Math.random().toString(36).slice(2, 8)
+  save()
+  // 起名页原地换成绑定页：绑定成功后 pop 即回到主界面，不回起名页
+  const top = ui.stack[ui.stack.length - 1]
+  if (top && top.name === 'setupName') ui.stack[ui.stack.length - 1] = { name: 'bindLive', params: {} }
+  else ui.stack.push({ name: 'bindLive', params: {} })
+  ui.navDir = 'push'; emit()
+  return true
 }
 export function logout() {
   localStorage.removeItem(keyFor()); state = seed()
@@ -814,9 +890,200 @@ export function scheduleIncoming(force) {
     const inChat = topView().name === 'chat' && topView().params.id === t.id
     if (!inChat) t.unread++
     save(); beep('recv')
+    // 演示模式同样守规则：被延后的会话来了新信就提前恢复，不能让它一直藏着
+    if (isSnoozed(t.id)) { restoreSnoozed(t.id); toast(`📬「${threadName(t)}」来了新邮件，已提前恢复`) }
     if (state.settings.notify && !inChat) toast(`📬 顾青 发来新邮件（${acctLabel(acctOf(t))} 邮箱）：给你寄了张明信片 📮`)
   }, 18000)
 }
+
+/* ---------- 稍后处理（Snooze）：会话从收件箱收起，到点自动归队；延后期间来新信则提前唤醒 ---------- */
+const atNext = (hour, minDays = 0) => {
+  const d = new Date(); d.setDate(d.getDate() + minDays); d.setHours(hour, 0, 0, 0)
+  if (d.getTime() <= now()) d.setDate(d.getDate() + 1)
+  return d.getTime()
+}
+const nextWeekdayAt = (wd, hour) => {
+  const d = new Date(); d.setHours(hour, 0, 0, 0)
+  let diff = (wd - d.getDay() + 7) % 7
+  if (!diff && d.getTime() <= now()) diff = 7
+  d.setDate(d.getDate() + diff); return d.getTime()
+}
+export const SNOOZE_SLOTS = [
+  { key: 'tonight', text: '今晚 19:00', at: () => atNext(19) },
+  { key: 'morning', text: '明早 8:00', at: () => atNext(8, 1) },
+  { key: 'sat', text: '周六 9:00', at: () => nextWeekdayAt(6, 9) },
+  { key: 'mon', text: '下周一 9:00', at: () => nextWeekdayAt(1, 9) },
+]
+export function isSnoozed(tid) { return (state.snoozed || []).some(s => s.tid === tid && s.until > now()) }
+export function snoozeThread(tid, slotKey) {
+  const t = thread(tid); if (!t) return null
+  const slot = SNOOZE_SLOTS.find(s => s.key === slotKey); if (!slot) return null
+  const until = slot.at()
+  state.snoozed = [...(state.snoozed || []).filter(s => s.tid !== tid), { tid, until, label: slot.text, at: now() }]
+  save(); emit()
+  return { until, label: slot.text }
+}
+export function restoreSnoozed(tid) {
+  if (!(state.snoozed || []).some(s => s.tid === tid)) return false
+  state.snoozed = (state.snoozed || []).filter(s => s.tid !== tid)
+  save(); emit(); return true
+}
+/** 到点释放，返回被唤醒的线程列表（供调用方弹提示/通知） */
+export function releaseDueSnoozed() {
+  const due = (state.snoozed || []).filter(s => s.until <= now())
+  if (!due.length) return []
+  const ids = new Set(due.map(s => s.tid))
+  state.snoozed = (state.snoozed || []).filter(s => !ids.has(s.tid))
+  save(); emit()
+  return due.map(s => thread(s.tid)).filter(Boolean)
+}
+/** 延后中的会话收到新邮件 → 提前恢复（藏不住正在等你的信）；由 alertIncoming 在拿到 fresh 后调用 */
+export function wakeSnoozed(accountId, fresh) {
+  const snoozedIds = new Set((state.snoozed || []).map(s => s.tid))
+  if (!snoozedIds.size) return
+  const woke = (fresh || []).filter(t => snoozedIds.has(t.id))
+  if (!woke.length) return
+  state.snoozed = (state.snoozed || []).filter(s => !woke.some(t => t.id === s.tid))
+  for (const t of woke) toast(`📬「${threadName(t)}」来了新邮件，已提前恢复`)
+  save(); emit()
+}
+
+/* ================= 每周邮件周报（本机定时：周五 18:00 后触发，错过则下次启动/周期检查时补） ================= */
+/** 以「最近一个周五 18:00」为一期；跨过这个点后 index 会变，用它防止同一期重复发 */
+export function weeklyIndex(ts = now()) {
+  const d = new Date(ts)
+  const dow = (d.getDay() + 6) % 7 // 周一=0 … 周五=4
+  const fri = new Date(d); fri.setDate(fri.getDate() + (4 - dow)); fri.setHours(18, 0, 0, 0)
+  if (fri.getTime() > d.getTime()) fri.setDate(fri.getDate() - 7)
+  return Math.floor(fri.getTime() / DAY)
+}
+/** 近 7 天滚动窗口的收/发/欠回/附件数（只统计本机已同步到的邮件） */
+export function computeWeeklyStats(ts = now()) {
+  const end = ts, start = end - 7 * DAY
+  let received = 0, sent = 0, attachments = 0
+  for (const t of state.threads) for (const m of t.messages || []) {
+    if (!(m.ts >= start && m.ts <= end)) continue
+    if (m.from === 'me') sent++
+    else { received++; attachments += (m.attachments || []).length }
+  }
+  // 欠回：会话最后一封来自对方（我尚未回复）
+  const pendingReply = state.threads.filter(t => {
+    const m = lastMsg(t)
+    return m && m.from !== 'me'
+  }).length
+  return { start, end, received, sent, pendingReply, attachments }
+}
+/** 到点且本期未发过 → 生成并提示；force 供手动按钮忽略去重。返回报告或 null */
+export function runWeeklyReport(force = false) {
+  if (state.settings.weeklyReport === false) return null
+  const wk = weeklyIndex()
+  if (!force && ui.weeklyWeek === wk) return null
+  const stats = computeWeeklyStats()
+  if (!force && stats.received + stats.sent === 0) return null // 空窗口不发无意义的 0 报告
+  ui.weeklyWeek = wk
+  ui.weekly = { ...stats, sentAt: now() }
+  save(); emit()
+  const body = `收到 ${stats.received} · 发出 ${stats.sent} · 待回 ${stats.pendingReply} · 附件 ${stats.attachments}`
+  toast(`📊 每周邮件周报：${body}`)
+  systemNotify({ title: '邮信 · 每周邮件周报', body })
+  return ui.weekly
+}
+
+/* ================= AI（opt-in，默认关闭；密钥仅存本机，正文仅在用户主动点击时外发到用户自己填的接口） ================= */
+export function aiReady() {
+  const ai = state.settings.ai || {}
+  return !!(ai.enabled && ai.apiKey && ai.endpoint)
+}
+/** 统一的 OpenAI 兼容对话请求：30s 超时，错误透传服务商 message */
+async function aiChat(ai, messages) {
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = ctl && setTimeout(() => ctl.abort(), 30000)
+  try {
+    const resp = await fetch(ai.endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${ai.apiKey}` },
+      body: JSON.stringify({ model: ai.model || 'deepseek-chat', stream: false, messages }),
+      signal: ctl ? ctl.signal : undefined,
+    })
+    const data = await resp.json().catch(() => ({}))
+    if (!resp.ok) throw new Error((data && data.error && data.error.message) || `接口返回 ${resp.status}`)
+    const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
+    if (!text) throw new Error('接口没有返回内容')
+    return String(text).trim()
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+/** 近 24h 来信正文片段（最多 10 封 × 240 字） */
+export function aiDigestInput() {
+  const cutoff = now() - DAY
+  const rows = []
+  for (const t of state.threads) for (const m of t.messages || []) {
+    if (m.from === 'me' || !(m.ts >= cutoff)) continue
+    rows.push(`【${threadName(t)}】${m.subject || '(无主题)'}\n${String(m.body || '').replace(/\s+/g, ' ').trim().slice(0, 240)}`)
+    if (rows.length >= 10) break
+  }
+  return { text: rows.join('\n\n'), count: rows.length }
+}
+/** 生成摘要：结果写回 ui.aiDigest={pending?,ts,title,body,count,error?} */
+export async function runAiDigest() {
+  const ai = state.settings.ai || {}
+  if (!ai.enabled) { ui.aiDigest = { error: 'AI 速览未开启：请在「设置 · AI」打开并填写接口与密钥' }; emit(); return ui.aiDigest }
+  if (!ai.apiKey || !ai.endpoint) { ui.aiDigest = { error: '还缺接口地址或密钥' }; emit(); return ui.aiDigest }
+  const input = aiDigestInput()
+  if (!input.count) { ui.aiDigest = { error: '近 24 小时没有新邮件可总结' }; emit(); return ui.aiDigest }
+  ui.aiDigest = { pending: true, ts: now() }; emit()
+  const prompt = `你是邮箱助手。请用中文把下面 ${input.count} 封近 24 小时的来信总结成「一屏速览」：3~6 条要点，每条一句话，标出需要回复的；不要输出多余开场白。\n\n${input.text}`
+  try {
+    const text = await aiChat(ai, [{ role: 'system', content: '你是简洁的邮件摘要助手。' }, { role: 'user', content: prompt }])
+    ui.aiDigest = { ts: now(), title: `近 24 小时 · ${input.count} 封来信`, body: text, count: input.count }
+  } catch (e) {
+    ui.aiDigest = { ts: now(), error: `生成失败：${(e && e.message) || e}` }
+  }
+  save(); emit()
+  return ui.aiDigest
+}
+
+/* ---------- 写信 AI 助手（同一套 AI 设置；结果进 ui.aiCompose，点「采用」才落稿） ---------- */
+const AI_COMPOSE_MODES = {
+  write: { label: '✨ 帮我写', system: '你是邮件写作助手，语气自然、礼貌、简洁。只输出邮件正文，不要解释。' },
+  polish: { label: '✨ 润色', system: '你是文字润色助手。保持原意与语气，只输出润色后的正文。' },
+  shorten: { label: '✨ 精简', system: '你是文字精简助手。压缩到 80 字以内，保留关键信息，只输出正文。' },
+}
+export async function runAiCompose(mode) {
+  const ai = state.settings.ai || {}
+  if (!aiReady()) { ui.aiCompose = { error: 'AI 未开启或缺密钥：请在「设置 · AI」里开启并填好密钥' }; emit(); return ui.aiCompose }
+  const cfg = AI_COMPOSE_MODES[mode]
+  if (!cfg) return null
+  const draft = ui.draft || {}
+  const body = String(draft.body || '').trim()
+  const toList = (draft.to || []).map(id => { const c = contact(id); return c ? `${c.name}<${c.email}>` : id }).join('、')
+  let prompt
+  if (mode === 'write') {
+    const base = body ? `\n草稿要点：\n${body.slice(0, 500)}` : ''
+    prompt = `请根据以下信息起草一封中文邮件正文（200 字以内，直接给正文）：\n主题：${draft.subject || '(未定)'}\n收件人：${toList || '(待定)'}${base}`
+  } else {
+    if (!body) { ui.aiCompose = { error: mode === 'polish' ? '先写点内容再润色' : '先写点内容再精简' }; emit(); return ui.aiCompose }
+    prompt = mode === 'polish' ? `请润色下面这封邮件的正文：\n\n${body}` : `请精简下面这封邮件的正文，80 字以内：\n\n${body}`
+  }
+  ui.aiCompose = { pending: true, mode, ts: now() }; emit()
+  try {
+    const text = await aiChat(ai, [{ role: 'system', content: cfg.system }, { role: 'user', content: prompt }])
+    ui.aiCompose = { mode, ts: now(), origin: body, text }
+  } catch (e) {
+    ui.aiCompose = { mode, ts: now(), error: `生成失败：${(e && e.message) || e}` }
+  }
+  save(); emit()
+  return ui.aiCompose
+}
+/** 采用 AI 结果：覆盖正文，回到编辑态 */
+export function applyAiCompose() {
+  const d = ui.aiCompose
+  if (!d || !d.text) return
+  ui.draft.body = d.text; ui.aiCompose = null
+  save(); emit()
+}
+export function discardAiCompose() { ui.aiCompose = null; emit() }
 
 /* ================= live 模式：API 路由 + SSE 驱动 ================= */
 let liveEventsClose = null
@@ -957,6 +1224,17 @@ export async function openSearchHit(hit) {
 export const openAttachment = (msg, att) => fetchAttachment({
   account: msg.account || (liveAcct() || {}).id, folder: msg.folder, uid: msg.uid, part: att.part,
 })
+/** 全部邮件的附件聚合（跨会话、按时间倒序）：文件页的数据源。
+    条目原样来自消息（{name,size,type?,part?}）；demo/旧数据没有 part，视图据此区分「可下载」与「仅演示」。 */
+export function allAttachments() {
+  const out = []
+  for (const t of state.threads) {
+    for (const m of t.messages || []) {
+      for (const a of m.attachments || []) out.push({ att: a, msg: m, thread: t })
+    }
+  }
+  return out.sort((x, y) => ((y.msg.ts || 0) - (x.msg.ts || 0)))
+}
 async function bootLive() {
   // 门禁先问一句：非本机来源在拿到会话之前，连 SSE 都不该去敲（服务端回 403，白重试一轮）
   const g = await gateProbe()
@@ -993,7 +1271,7 @@ function startLive() {
 const hasNotif = () => typeof Notification !== 'undefined' && typeof Notification.requestPermission === 'function'
 /** 供设置页如实描述环境：iOS 非 HTTPS、无痕策略、老浏览器都会让 Notification 缺席 —— 那是「不支持」，不是「用户关了」 */
 export const notifPermState = () => permState({ supported: hasNotif(), permission: hasNotif() ? Notification.permission : null })
-function systemNotify(p, t) {
+export function systemNotify(p, t) {
   if (!state.settings.desktopNotif || notifPermState() !== PERM.GRANTED) return
   try {
     const n = new Notification(p.title, { body: p.body, tag: p.tag }) // tag=会话 id：同会话的新信替换旧通知，不堆一串
@@ -1007,6 +1285,7 @@ function alertIncoming(accountId) {
   if (getMode() !== 'live') return
   const fresh = trackerFor(accountId).diff(state.threads.filter(x => x.account === accountId))
   if (!fresh.length) return
+  wakeSnoozed(accountId, fresh)
   const top = topView()
   const openThreadId = top.name === 'chat' ? top.params.id : null
   const plan = planOf(fresh, state.threads, threadName)
@@ -1076,6 +1355,7 @@ onGate(gateRecheck)
    页面刷新后 fid 取不到字节 → 发送前挡下并让人重加，而不是静默发出一封少附件的信。
    上限与服务端同口径（server/attachment.mjs）：本地先拦，省一趟注定失败的 10MB 上行。 */
 const MAX_SEND_BYTES = 10 * 1024 * 1024, MAX_SEND_COUNT = 10
+export const ATT_LIMITS = { maxBytes: MAX_SEND_BYTES, maxCount: MAX_SEND_COUNT }
 const uiFiles = new Map() // fid → base64
 const readB64 = f => new Promise((res, rej) => {
   const r = new FileReader()
@@ -1083,6 +1363,22 @@ const readB64 = f => new Promise((res, rej) => {
   r.onerror = () => rej(r.error || new Error('read'))
   r.readAsDataURL(f)
 })
+// 单文件校验并读成内存条目（写进 uiFiles）；失败返回 null（错误已 toast）。写信与会话回复共用
+export async function fileToEntry(f) {
+  if (!f.size) { toast(`「${f.name}」是空文件，已跳过`); return null }
+  if (f.size > MAX_SEND_BYTES) { toast(`「${f.name}」超过 ${fmtSize(MAX_SEND_BYTES)} 上限，请压缩后重试`); return null }
+  try {
+    const fid = uid()
+    uiFiles.set(fid, await readB64(f))
+    return { fid, name: f.name, size: fmtSize(f.size), bytes: f.size, type: f.type || '' }
+  } catch {
+    uiFiles.delete(fid)
+    toast(`「${f.name}」读取失败，请重试`)
+    return null
+  }
+}
+// 从任意清单里移除一条附件（含释放内存字节）
+export function dropFileEntry(a) { if (a?.fid) uiFiles.delete(a.fid) }
 export async function pickFiles(fileList) {
   const files = Array.from(fileList || [])
   if (!files.length) return true
@@ -1090,32 +1386,22 @@ export async function pickFiles(fileList) {
   let total = ui.draft.attachments.reduce((s, a) => s + (a.bytes || 0), 0)
   let added = 0
   for (const f of files) {
-    if (!f.size) { toast(`「${f.name}」是空文件，已跳过`); continue }
-    if (f.size > MAX_SEND_BYTES) { toast(`「${f.name}」超过 ${fmtSize(MAX_SEND_BYTES)} 上限，请压缩后重试`); continue }
     if (total + f.size > MAX_SEND_BYTES) { toast(`附件总大小超过 ${fmtSize(MAX_SEND_BYTES)} 上限，后面的附件未添加`); break }
-    let fid
-    try {
-      fid = uid()
-      uiFiles.set(fid, await readB64(f))
-      ui.draft.attachments.push({ fid, name: f.name, size: fmtSize(f.size), bytes: f.size })
-      total += f.size; added++
-    } catch {
-      uiFiles.delete(fid)
-      toast(`「${f.name}」读取失败，请重试`)
-    }
+    const entry = await fileToEntry(f)
+    if (entry) { ui.draft.attachments.push(entry); total += f.size; added++ }
   }
   if (added) { emit(); toast(`已添加 ${added} 个附件`) }
   return added > 0
 }
 export function dropAttach(i) {
   const [a] = ui.draft.attachments.splice(i, 1)
-  if (a?.fid) uiFiles.delete(a.fid)
+  dropFileEntry(a)
   emit()
 }
-// 上行用的附件条目；返回 null 表示有附件已在刷新中丢了字节，须拦下这次发送
-function outboundAttachments() {
+// 上行用的附件条目；list 缺省取写信草稿。返回 null 表示有附件已在刷新中丢了字节，须拦下这次发送
+function outboundAttachments(list = ui.draft.attachments) {
   const out = []
-  for (const a of ui.draft.attachments) {
+  for (const a of list) {
     const content = a.fid ? uiFiles.get(a.fid) : undefined
     if (!a.fid) continue // demo 池子里的假附件（live 模式选不到它，防御性跳过）
     if (!content) return null
@@ -1160,7 +1446,7 @@ async function liveSendMail() {
   if (strangerN) setTimeout(() => toast(`📭 ${strangerN} 个地址未存通讯录，可在会话顶部一键存入`), 1200)
   return true
 }
-async function liveReply(id, subject, body, all = false) {
+async function liveReply(id, subject, body, all = false, atts = []) {
   const t = thread(id); if (!t) return false
   if (!body.trim()) { toast('写点什么再发送吧'); return false }
   const own = state.accounts.find(a => a.id === t.account)?.email || primaryAcct()?.email
@@ -1175,13 +1461,16 @@ async function liveReply(id, subject, body, all = false) {
   if (!to.length && !cc.length) { toast('找不到回复对象，请改用「写邮件」'); return false }
   const subj = subject.trim() || 'Re: (无主题)'
   const text = body.trim() + '\n\n——\n' + state.me.signature
+  const outAtts = outboundAttachments(atts)
+  if (outAtts === null) { toast('附件内容已失效（页面刷新过），请重新添加后再发送'); return false }
   let r
   ui.sending = true; emit()
   try {
-    r = await req('/send', { method: 'POST', body: { account: t.account, to, cc, subject: subj, body: text, ...(last ? { inReplyTo: last.id, references: [last.id] } : {}) } })
+    r = await req('/send', { method: 'POST', body: { account: t.account, to, cc, subject: subj, body: text, ...(last ? { inReplyTo: last.id, references: [last.id] } : {}), ...(outAtts.length ? { attachments: outAtts } : {}) } })
   } catch (e) { toast(e.hint || e.message || '发送失败'); return false } // 草稿保留（t.draft 不动）
   finally { ui.sending = false; emit() }
-  if (!t.messages.some(m => m.id === r.messageId)) t.messages.push({ id: r.messageId, from: 'me', subject: subj, body: text, ts: now(), attachments: [], to, cc, account: t.account }) // 同上：已发送补拉先到则不重复追加；带上 to/cc，服务端回显前「回复全部」也有信头可依
+  if (!t.messages.some(m => m.id === r.messageId)) t.messages.push({ id: r.messageId, from: 'me', subject: subj, body: text, ts: now(), attachments: (atts || []).map(({ name, size }) => ({ name, size })), to, cc, account: t.account }) // 同上：已发送补拉先到则不重复追加；带上 to/cc，服务端回显前「回复全部」也有信头可依
+  for (const a of atts || []) if (a.fid) uiFiles.delete(a.fid) // 字节已交给 SMTP，内存不留副本
   t.draft = ''
   save(); beep('send')
   return true
@@ -1191,8 +1480,9 @@ async function liveReply(id, subject, body, all = false) {
 // 接入配置独立存 key：参数写坏只影响这一份配置，不污染业务数据快照（demo 种子与 mailmessage-h5-v1 原样不动）
 const ADAPTER_KEY = 'mailmessage-h5-adapters-v1'
 const ADAPTER_DEFAULT = {
-  ads: { provider: 'local', url: '', pid: '', reportUrl: '', label: '' },
-  games: { provider: 'local', url: '', label: '' },
+  // mode=jd 时走本机服务端签名转发（secretkey 官方禁止入库，只存本机）；url 可留空
+  ads: { provider: 'local', url: '', pid: '', reportUrl: '', label: '', mode: '', secret: '' },
+  games: { provider: 'local', url: '', mode: '', key: '', label: '' },
   minis: { provider: 'local', url: '', jsConfigUrl: '', label: '' },
 }
 const ADAPTER_MAPPER = { ads: mapRemoteAd, games: mapRemoteGame, minis: mapRemoteMini }
@@ -1213,14 +1503,38 @@ export function setAdapter(kind, patch) {
 }
 export async function loadRemote(kind) {
   const cfg = adapterCfg[kind]
-  if (cfg.provider !== 'remote' || !cfg.url || ui.remote.loading === kind) return
+  const isJd = kind === 'ads' && cfg.mode === 'jd'
+  if (cfg.provider !== 'remote' || (isJd ? !cfg.key || !cfg.secret : !cfg.url) || ui.remote.loading === kind) return
   ui.remote.loading = kind; ui.remote.error[kind] = ''; emit()
   try {
-    const r = await fetch(cfg.url, { headers: { accept: 'application/json' } })
-    if (!r.ok) throw new Error('HTTP ' + r.status)
-    const j = await r.json()
-    const arr = Array.isArray(j) ? j : (j && (j.ads || j.games || j.minis)) || []
-    ui.remote[kind] = arr.map(ADAPTER_MAPPER[kind]).filter(Boolean) // 坏素材逐条丢弃，不整批失败
+    let arr, mapper = ADAPTER_MAPPER[kind]
+    if (isJd) {
+      // 京粉签名必须在本机服务端完成（secretkey 不出现在公网代码里），H5/公网部署无此服务不可用
+      const origin = typeof location !== 'undefined' && location.origin ? location.origin : ''
+      if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) throw new Error('京粉数据源需在电脑版中使用')
+      const r = await fetch('/api/jd/query', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ appKey: cfg.key, secretKey: cfg.secret, siteId: cfg.pid }) })
+      const text = await r.text()
+      let j; try { j = JSON.parse(text) } catch (e) { throw new Error('本机服务返回了非 JSON 响应') }
+      if (!r.ok) { const m = j && (j.message || (j.error && j.error.message)); throw new Error(m || ('HTTP ' + r.status)) }
+      arr = extractJdList(j); mapper = mapJdGoods
+    } else {
+      const headers = { accept: 'application/json, application/xml, text/xml, */*' }
+      if (cfg.key) headers.authorization = 'Bearer ' + cfg.key // 部分私有 JSON 源用 Bearer key；itch RSS 不需要
+      const r = await fetch(cfg.url, { headers })
+      if (!r.ok) throw new Error('HTTP ' + r.status)
+      const text = await r.text()
+      if (/^\s*(<\?xml|<rss|<feed)/i.test(text)) {
+        if (kind !== 'games' || cfg.mode !== 'itch') throw new Error('XML/RSS 数据源仅限「游戏 · itch.io」预设')
+        if (typeof DOMParser === 'undefined') throw new Error('当前环境不支持 RSS 解析')
+        const doc = new DOMParser().parseFromString(text, 'text/xml')
+        arr = Array.from(doc.querySelectorAll('item,entry'))
+        mapper = mapItchRssItem
+      } else {
+        const j = JSON.parse(text)
+        arr = Array.isArray(j) ? j : (j && (j.ads || j.games || j.minis)) || []
+      }
+    }
+    ui.remote[kind] = arr.map(mapper).filter(Boolean) // 坏素材逐条丢弃，不整批失败
     if (!ui.remote[kind].length) ui.remote.error[kind] = '接口可用但没有可用素材（字段不全已丢弃）'
   } catch (e) {
     ui.remote[kind] = []
@@ -1247,6 +1561,7 @@ export const gameById = id => gameList().find(g => g.id === id)
 export const bestGame = id => (state.bestGame || {})[`${state.filter}|${id}`] ?? null
 export function openGame(g) {
   if (g.kind === 'embed') { push('game', { id: g.id }); return }
+  if (g.kind === 'link') { if (g.url) window.open(g.url, '_blank', 'noopener'); return } // 页面型交给系统浏览器
   if (g.play === 'memory') startMemory(); else push('reaction')
 }
 // 嵌入游戏的成绩回传（见 adapters.parseGameScore）：bestGame 按「邮箱范围 + 游戏」分别存
@@ -1298,7 +1613,7 @@ export async function wxSetup() {
 
 /* ================= 启动：主题 + URL hash 深链（用于预览截图） ================= */
 document.documentElement.dataset.theme = state.settings.theme
-const VIEW_NAMES = ['chat', 'compose', 'picker', 'chatInfo', 'contactDetail', 'newFriends', 'groups', 'tags', 'rss', 'feed', 'article', 'ads', 'games', 'memory', 'reaction', 'game', 'minis', 'todo', 'fx', 'weather', 'adapters', 'profile', 'editProfile', 'accounts', 'addAccount', 'bindLive', 'settings', 'signature', 'about', 'remoteAccess', 'trash']
+const VIEW_NAMES = ['chat', 'compose', 'picker', 'chatInfo', 'contactDetail', 'newFriends', 'groups', 'tags', 'rss', 'feed', 'article', 'ads', 'games', 'memory', 'reaction', 'game', 'minis', 'todo', 'fx', 'weather', 'adapters', 'profile', 'editProfile', 'accounts', 'addAccount', 'bindLive', 'settings', 'signature', 'about', 'remoteAccess', 'trash', 'setupName', 'helpAuthCode']
 const TAB_NAMES = ['chats', 'contacts', 'discover', 'me']
 ;(function bootFromHash() {
   try {

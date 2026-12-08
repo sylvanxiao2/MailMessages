@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  AD_TAG, localAds, remoteAds, report, mapRemoteAd,
-  localGames, remoteGames, mapRemoteGame, parseGameScore,
+  AD_TAG, localAds, remoteAds, report, mapRemoteAd, mapJdGoods, extractJdList,
+  localGames, remoteGames, mapRemoteGame, mapItchRssFields, parseGameScore,
   localMinis, remoteMinis, mapRemoteMini, isWeChat, weappUsable, weappPath, weappTemplate,
 } from './adapters.js'
 
@@ -65,6 +65,32 @@ test('mapRemoteGame：仅接受 https 嵌入地址', () => {
   assert.equal(g.best, 'score')
 })
 
+test('mapRemoteGame：page=true 输出浏览器打开型，允许 http；脏 url 丢弃', () => {
+  const l = mapRemoteGame({ id: 'p', title: '商店页', url: 'http://s.example/g', page: true, desc: 'D' })
+  assert.equal(l.kind, 'link')
+  assert.equal(l.cta, '在浏览器打开 →')
+  assert.ok(!('best' in l)) // 页面型不参与成绩体系
+  assert.equal(mapRemoteGame({ title: 'X', url: 'javascript:alert(1)', page: true }), null)
+  assert.equal(mapRemoteGame({ title: 'X', url: '', page: true }), null)
+  assert.equal(mapRemoteGame({ title: 'X', kind: 'link', url: 'https://ok.example' }).kind, 'link') // 平台自带 kind=link 也认
+})
+
+test('mapItchRssFields：RSS 字段归一为页面型，剥标签/剥 HTML/逐条丢弃', () => {
+  assert.equal(mapItchRssFields(null), null)
+  assert.equal(mapItchRssFields({ plainTitle: '无链接' }), null)
+  assert.equal(mapItchRssFields({ plainTitle: '脏链', link: 'javascript:alert(1)' }), null)
+  const g = mapItchRssFields({
+    plainTitle: '异星农场 [DEMO] [Free] [Windows]',
+    imageurl: 'https://img.itch.zone/aW1hLnBuZw==/315x250%23c/x.png',
+    link: 'https://foo.itch.io/farm',
+    description: '<p>种田模拟 <b>好玩</b></p>',
+  })
+  assert.equal(g.kind, 'link')
+  assert.equal(g.title, '异星农场', '方括号标签全部剥掉')
+  assert.equal(g.icon, 'https://img.itch.zone/aW1hLnBuZw==/315x250%23c/x.png')
+  assert.equal(g.desc, '种田模拟 好玩', '描述剥 HTML 并压空白')
+})
+
 test('parseGameScore：只认本协议的回传，脏数据一律忽略', () => {
   assert.equal(parseGameScore(null), null)
   assert.equal(parseGameScore({ source: 'other', score: 10 }), null)
@@ -75,15 +101,36 @@ test('parseGameScore：只认本协议的回传，脏数据一律忽略', () => 
 })
 
 test('mapRemoteMini：必须有 AppID，path 补 .html', () => {
-  assert.equal(mapRemoteMini({ title: 'T' }), null)
-  assert.equal(mapRemoteMini({ appId: 'wx1' }), null)
-  const m = mapRemoteMini({ appId: 'wx1', title: 'T', page: 'pages/index/index' })
-  assert.equal(m.kind, 'weapp')
-  assert.equal(m.id, 'w-wx1')
-  assert.equal(weappPath(m), 'pages/index/index.html')
-  assert.equal(weappPath({ page: 'pages/a.html' }), 'pages/a.html')
-  assert.equal(weappPath({ page: '' }), '')
-  assert.match(m.hint, /微信/)
+assert.equal(mapRemoteMini({ title: 'T' }), null)
+assert.equal(mapRemoteMini({ appId: 'wx1' }), null)
+const m = mapRemoteMini({ appId: 'wx1', title: 'T', page: 'pages/index/index' })
+assert.equal(m.kind, 'weapp')
+assert.equal(m.id, 'w-wx1')
+assert.equal(weappPath(m), 'pages/index/index.html')
+assert.equal(weappPath({ page: 'pages/a.html' }), 'pages/a.html')
+assert.equal(weappPath({ page: '' }), '')
+assert.match(m.hint, /微信/)
+})
+
+test('mapJdGoods：宽容字段提取，佣金小数/百分比归一，缺标题丢弃', () => {
+assert.equal(mapJdGoods(null), null)
+assert.equal(mapJdGoods({ skuName: '', price: 9.9 }), null)
+const a = mapJdGoods({ goodsName: '无线耳机', skuId: '1001', shopName: '自营', commissionInfo: { shareRatio: 0.052 }, price: 199, clickURL: 'https://item.jd.com/1001.html' })
+assert.equal(a.title, '无线耳机')
+assert.equal(a.desc, '自营 · 佣金 5.2% · ¥199')
+assert.equal(a.landing, 'https://item.jd.com/1001.html')
+assert.equal(a.id, 'jd-1001')
+const b = mapJdGoods({ name: ' Percent果 ', shareRatio: 8, jdPrice: '39.9' }) // 顶层比例字段、百分比数值
+assert.equal(b.desc, '佣金 8% · ¥39.9')
+assert.equal(b.brand, '京东')
+})
+
+test('extractJdList：兼容 resultJson.data.list / list / result.list', () => {
+assert.deepEqual(extractJdList(null), [])
+assert.deepEqual(extractJdList({ resultJson: { data: { list: [1, 2] } } }), [1, 2])
+assert.deepEqual(extractJdList({ list: [3] }), [3])
+assert.deepEqual(extractJdList({ result: { list: [4] } }), [4])
+assert.deepEqual(extractJdList({ data: {} }), [])
 })
 
 test('微信开放标签可用性判定', () => {
