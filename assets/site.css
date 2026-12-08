@@ -169,3 +169,13 @@ footer .sep { margin: 0 10px; color: var(--line); }
   .nav-links a.hide-m { display: none; }
   .hero { padding: 60px 0 48px; }
 }
+
+@media (max-width: 640px) {
+  /* 小屏导航只保留品牌与下载按钮，其余入口见 hero 与页脚，避免文字竖排 */
+  .nav-links a:not(.btn) { display: none; }
+  .nav-inner { height: 58px; }
+  .brand-name small { display: none; }
+  .hero h1 { letter-spacing: 0; }
+}
+
+.btn { white-space: nowrap; }

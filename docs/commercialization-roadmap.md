@@ -1,6 +1,7 @@
 # 邮信 MailMessage 商用化路线图
 
 > 制定日期：2026-12-06。本文件是决策与排期基线，阶段任务拆解随进度增量更新。
+> **更新（2026-12-08）**：v0.1.0 已在 GitHub Releases 发布，官网 https://sylvanxiao2.github.io/MailMessages/ 上线（首页 + 安装指南）；升级链路 `minVersion` 固定为 0.1.0 基线（允许跳过小版本）；移动端按本路线图阶段 2 正式立项（原生邮件插件，不做纯套壳），当前无 Apple 开发者账号，iOS 维持靠后。
 > 配套文档：`README.md`（产品总览）、`DESIGN.md`（设计系统）、`real-provider-checklists.md`（真服务商验证）、`third-party-integration.md`（广告/游戏/小程序接入）。
 
 ## 0. 决策基线（已拍板）
