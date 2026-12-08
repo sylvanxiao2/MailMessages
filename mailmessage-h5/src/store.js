@@ -21,7 +21,7 @@ export const THEMES = [
 ]
 /* 内置 AI 模型预设（OpenAI Chat Completions 兼容；密钥只存本机，由用户在对应平台注册获取） */
 export const AI_PROVIDERS = [
-  { key: 'agnes', label: 'Agnes · agnes-2.0-flash', endpoint: 'https://api.agnes-ai.com/v1/chat/completions', model: 'agnes-2.0-flash', note: '爱思科技自研模型，注册即用：platform.agnes-ai.com' },
+  { key: 'agnes', label: 'Agnes 3.0 Flash · agnes-3.0-flash', endpoint: 'https://api.agnes-ai.com/v1/chat/completions', model: 'agnes-3.0-flash', note: '爱思科技自研模型，注册即用：platform.agnes-ai.com' },
   { key: 'deepseek', label: 'DeepSeek · deepseek-chat', endpoint: 'https://api.deepseek.com/chat/completions', model: 'deepseek-chat', note: '深度求索：platform.deepseek.com' },
 ]
 /** 当前配置命中哪个预设（endpoint+model 完全一致才算；手改过即视为自定义） */

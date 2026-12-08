@@ -283,7 +283,7 @@ test('AI 模型预设：选择即联动 endpoint/model，可反查与降级自�
   const keepAi = JSON.parse(JSON.stringify(st.settings.ai))
   S.pickAiProvider('agnes')
   assert.equal(st.settings.ai.endpoint, 'https://api.agnes-ai.com/v1/chat/completions')
-  assert.equal(st.settings.ai.model, 'agnes-2.0-flash')
+  assert.equal(st.settings.ai.model, 'agnes-3.0-flash')
   assert.equal(S.aiProviderKey(st.settings.ai), 'agnes')
   S.setAi({ model: 'my-model' })
   assert.equal(S.aiProviderKey(st.settings.ai), 'custom', '手改模型 ID 后按自定义处理')
