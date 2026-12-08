@@ -181,9 +181,20 @@ footer .sep { margin: 0 10px; color: var(--line); }
 @media (max-width: 640px) {
   /* 小屏导航只保留品牌与下载按钮，其余入口见 hero 与页脚，避免文字竖排 */
   .nav-links a:not(.btn) { display: none; }
-  .nav-inner { height: 58px; }
+  .nav-inner { height: 58px; gap: 8px; }
+  .brand { gap: 8px; }
+  .brand-mark { width: 30px; height: 30px; border-radius: 9px; font-size: 15px; }
+  .brand-name { font-size: 15.5px; }
   .brand-name small { display: none; }
+  .nav-links { gap: 8px; }
+  .lang-btn { padding: 5px 9px; font-size: 12px; }
+  .btn.sm { padding: 8px 14px; font-size: 13px; }
   .hero h1 { letter-spacing: 0; }
 }
 
 .btn { white-space: nowrap; }
+
+/* ---------- 语言切换 ---------- */
+.lang-btn { font: inherit; font-size: 13px; line-height: 1; color: var(--green-deep); background: transparent; border: 1.5px solid var(--line); border-radius: 999px; padding: 6px 12px; cursor: pointer; white-space: nowrap; transition: border-color .15s, color .15s; }
+.lang-btn:hover { border-color: var(--green); color: var(--green); }
+html[lang="en"] .brand-name small { display: none; }

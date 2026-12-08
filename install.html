@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>安装与使用指南 · 邮信 MailMessage</title>
-<meta name="description" content="邮信 MailMessage 安装与使用指南：Windows 下载安装、邮箱绑定、AI 助手设置，以及移动端侧载说明。" />
+<title id="i18n-title">安装与使用指南 · 邮信 MailMessage</title>
+<meta name="description" id="i18n-desc" content="邮信 MailMessage 安装与使用指南：Windows 下载安装、邮箱绑定、AI 助手设置，以及移动端侧载说明。" />
 <link rel="stylesheet" href="./assets/site.css" />
 </head>
 <body>
@@ -21,14 +21,15 @@
   <div class="wrap nav-inner">
     <a class="brand" href="./">
       <span class="brand-mark">邮</span>
-      <span class="brand-name">邮信<small>MailMessage</small></span>
+      <span class="brand-name" data-i18n-html="brand.html">邮信<small>MailMessage</small></span>
     </a>
     <nav class="nav-links">
-      <a href="./#features">功能</a>
-      <a href="./#download">下载</a>
-      <a href="./install.html">安装指南</a>
+      <a href="./#features" data-i18n="nav.features">功能</a>
+      <a href="./#download" data-i18n="nav.download">下载</a>
+      <a href="./install.html" data-i18n="nav.install">安装指南</a>
       <a class="hide-m" href="https://github.com/sylvanxiao2/MailMessages" target="_blank" rel="noopener">GitHub</a>
-      <a class="btn sm" href="./#download">下载 Windows 版</a>
+      <button class="lang-btn" id="langBtn" type="button">EN</button>
+      <a class="btn sm" href="./#download"><span data-i18n="nav.cta">下载 Windows 版</span></a>
     </nav>
   </div>
 </header>
@@ -37,160 +38,143 @@
   <section class="block">
     <div class="wrap">
       <div class="block-title">
-        <h2>安装与使用指南</h2>
-        <p>当前版本 v0.1.0 · Windows / macOS</p>
+        <h2 data-i18n="ins.block.title">安装与使用指南</h2>
+        <p data-i18n="ins.block.ver">当前版本 v0.1.0 · Windows / macOS</p>
       </div>
 <div class="toc">
-<a href="#win"><svg class="ic toc-ic"><use href="#i-win"/></svg>Windows</a>
-<a href="#mac"><svg class="ic toc-ic"><use href="#i-mac"/></svg>macOS</a>
-<a href="#android"><svg class="ic toc-ic"><use href="#i-android"/></svg>Android</a>
-        <a href="#ios"><svg class="ic toc-ic"><use href="#i-ios"/></svg>iOS</a>
-        <a href="#faq"><svg class="ic toc-ic"><use href="#i-help"/></svg>常见问题</a>
+<a href="#win"><svg class="ic toc-ic"><use href="#i-win"/></svg><span data-i18n="ins.toc.win">Windows</span></a>
+<a href="#mac"><svg class="ic toc-ic"><use href="#i-mac"/></svg><span data-i18n="ins.toc.mac">macOS</span></a>
+<a href="#android"><svg class="ic toc-ic"><use href="#i-android"/></svg><span data-i18n="ins.toc.and">Android</span></a>
+        <a href="#ios"><svg class="ic toc-ic"><use href="#i-ios"/></svg><span data-i18n="ins.toc.ios">iOS</span></a>
+        <a href="#faq"><svg class="ic toc-ic"><use href="#i-help"/></svg><span data-i18n="ins.toc.faq">常见问题</span></a>
       </div>
 
       <!-- ============ Windows ============ -->
-      <h3 id="win" style="font-size:20px;margin-bottom:6px"><svg class="ic sec-ic"><use href="#i-win"/></svg>Windows 10 / 11（x64）</h3>
+      <h3 id="win" style="font-size:20px;margin-bottom:6px"><svg class="ic sec-ic"><use href="#i-win"/></svg><span data-i18n="ins.win.h3">Windows 10 / 11（x64）</span></h3>
       <div class="steps">
         <div class="step">
           <div class="step-no">1</div>
           <div>
-            <h3>下载安装包</h3>
-            <p>在本指南顶部或<a href="./">官网首页</a>点「下载 Windows 版」，进入 GitHub Release 页面后下载
-              <code>MailMessage-0.1.0-setup.exe</code>（约 124 MB）。也可以直接使用固定链接：
-              <code>github.com/sylvanxiao2/MailMessages/releases/latest/download/MailMessage-0.1.0-setup.exe</code>。</p>
+            <h3 data-i18n="ins.win.s1.t">下载安装包</h3>
+            <p data-i18n-html="ins.win.s1.b.html">在本指南顶部或<a href="./">官网首页</a>点「下载 Windows 版」，进入 GitHub Release 页面后下载 <code>MailMessage-0.1.0-setup.exe</code>（约 124 MB）。也可以直接使用固定链接：<code>github.com/sylvanxiao2/MailMessages/releases/latest/download/MailMessage-0.1.0-setup.exe</code>。</p>
           </div>
         </div>
         <div class="step">
           <div class="step-no">2</div>
           <div>
-            <h3>运行安装器（处理 SmartScreen）</h3>
-            <p>双击安装包。如果 Windows 弹出蓝色提示「Windows 已保护你的电脑」，这是未签名安装包的正常现象：
-              点击「<strong>更多信息</strong>」→「<strong>仍要运行</strong>」即可继续。安装包来自官方 GitHub Release，
-              可对照 Release 页面提供的 sha256 校验值确认完整性。</p>
+            <h3 data-i18n="ins.win.s2.t">运行安装器（处理 SmartScreen）</h3>
+            <p data-i18n-html="ins.win.s2.b.html">双击安装包。如果 Windows 弹出蓝色提示「Windows 已保护你的电脑」，这是未签名安装包的正常现象：点击「<strong>更多信息</strong>」→「<strong>仍要运行</strong>」即可继续。安装包来自官方 GitHub Release，可对照 Release 页面提供的 sha256 校验值确认完整性。</p>
           </div>
         </div>
         <div class="step">
           <div class="step-no">3</div>
           <div>
-            <h3>完成安装</h3>
-            <p>安装向导保持默认设置点「下一步」即可，完成后会自动打开邮信，开始菜单也会生成快捷方式。
-              卸载可在系统「设置 → 应用」中操作。</p>
+            <h3 data-i18n="ins.win.s3.t">完成安装</h3>
+            <p data-i18n-html="ins.win.s3.b.html">安装向导保持默认设置点「下一步」即可，完成后会自动打开邮信，开始菜单也会生成快捷方式。卸载可在系统「设置 → 应用」中操作。</p>
           </div>
         </div>
         <div class="step">
           <div class="step-no">4</div>
           <div>
-            <h3>绑定你的第一个邮箱</h3>
-            <p>首次打开是空邮箱，按引导绑定即可：</p>
-            <p>· <strong>QQ / 163 邮箱</strong>：需在邮箱网页版「设置 → 账号」开启 POP3/SMTP 服务并获取<strong>授权码</strong>，用授权码代替密码登录；</p>
-            <p>· <strong>Gmail</strong>：需先在 Google 账号开启两步验证，再生成「应用专用密码」；</p>
-            <p>· <strong>Outlook / Hotmail</strong>：直接用账号密码登录。</p>
+            <h3 data-i18n="ins.win.s4.t">绑定你的第一个邮箱</h3>
+            <p data-i18n-html="ins.win.s4.b.html">首次打开是空邮箱，按引导绑定即可：<br />· <strong>QQ / 163 邮箱</strong>：需在邮箱网页版「设置 → 账号」开启 POP3/SMTP 服务并获取<strong>授权码</strong>，用授权码代替密码登录；<br />· <strong>Gmail</strong>：需先在 Google 账号开启两步验证，再生成「应用专用密码」；<br />· <strong>Outlook / Hotmail</strong>：直接用账号密码登录。</p>
           </div>
         </div>
         <div class="step">
           <div class="step-no">5</div>
           <div>
-            <h3>（可选）开启 AI 助手</h3>
-            <p>进入「我 → 设置 → AI」，模型选择 <strong>Agnes 3.0 Flash</strong> 或 <strong>DeepSeek</strong>，填入对应平台申请的 API Key
-              （Agnes：<code>platform.agnes-ai.com</code>；DeepSeek：<code>platform.deepseek.com</code>，均注册即用）。
-              密钥只保存在本机，且只有你主动点击 AI 按钮时才会发送内容。不填也不影响任何邮件功能。</p>
+            <h3 data-i18n="ins.win.s5.t">（可选）开启 AI 助手</h3>
+            <p data-i18n-html="ins.win.s5.b.html">进入「我 → 设置 → AI」，模型选择 <strong>Agnes 3.0 Flash</strong> 或 <strong>DeepSeek</strong>，填入对应平台申请的 API Key（Agnes：<code>platform.agnes-ai.com</code>；DeepSeek：<code>platform.deepseek.com</code>，均注册即用）。密钥只保存在本机，且只有你主动点击 AI 按钮时才会发送内容。不填也不影响任何邮件功能。</p>
           </div>
         </div>
         <div class="step">
           <div class="step-no">6</div>
           <div>
-            <h3>以后如何升级</h3>
-            <p>客户端每 24 小时自动检查一次新版本，发现后弹窗提示「立即更新 / 稍后提醒 / 跳过此版本」；也可在
-              「我 → 关于邮信 → 检查更新」手动检查。点击「立即更新」会自动下载安装包并覆盖安装。</p>
+            <h3 data-i18n="ins.win.s6.t">以后如何升级</h3>
+            <p data-i18n-html="ins.win.s6.b.html">客户端每 24 小时自动检查一次新版本，发现后弹窗提示「立即更新 / 稍后提醒 / 跳过此版本」；也可在「我 → 关于邮信 → 检查更新」手动检查。点击「立即更新」会自动下载安装包并覆盖安装。</p>
           </div>
         </div>
       </div>
 
       <!-- ============ macOS ============ -->
-      <h3 id="mac" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-mac"/></svg>macOS 12+（Apple Silicon / Intel 通用）</h3>
+      <h3 id="mac" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-mac"/></svg><span data-i18n="ins.mac.h3">macOS 12+（Apple Silicon / Intel 通用）</span></h3>
       <div class="steps">
         <div class="step">
           <div class="step-no">1</div>
           <div>
-            <h3>下载 dmg</h3>
-            <p>在<a href="./">官网首页</a>或 GitHub Release 页下载 <code>MailMessage-0.1.0-mac-universal.dmg</code>。通用包同时支持 Apple 芯片（M 系列）与 Intel 芯片，无需区分机型。</p>
+            <h3 data-i18n="ins.mac.s1.t">下载 dmg</h3>
+            <p data-i18n-html="ins.mac.s1.b.html">在<a href="./">官网首页</a>或 GitHub Release 页下载 <code>MailMessage-0.1.0-mac-universal.dmg</code>。通用包同时支持 Apple 芯片（M 系列）与 Intel 芯片，无需区分机型。</p>
           </div>
         </div>
         <div class="step">
           <div class="step-no">2</div>
           <div>
-            <h3>安装到「应用程序」</h3>
-            <p>双击 dmg 挂载磁盘映像，把 <strong>邮信 MailMessage</strong> 图标拖入「应用程序」（Applications）文件夹即可完成安装；可以推出 dmg 后删除它。</p>
+            <h3 data-i18n="ins.mac.s2.t">安装到「应用程序」</h3>
+            <p data-i18n-html="ins.mac.s2.b.html">双击 dmg 挂载磁盘映像，把 <strong>邮信 MailMessage</strong> 图标拖入「应用程序」（Applications）文件夹即可完成安装；可以推出 dmg 后删除它。</p>
           </div>
         </div>
         <div class="step">
           <div class="step-no">3</div>
           <div>
-            <h3>首次打开被拦截怎么办（重要）</h3>
-            <p>由于当前暂无 Apple 开发者账号，安装包<strong>未签名、未公证</strong>，macOS Gatekeeper 会提示「无法验证开发者」甚至「已损坏，应移到废纸篓」。处理方法任选其一：</p>
-            <p>· <strong>右键打开</strong>：在 Finder 的「应用程序」里<strong>右键点按 App</strong> → 选「打开」→ 弹窗中再点「打开」，本次放行后以后正常双击即可；</p>
-            <p>· <strong>终端放行</strong>：打开「终端」执行 <code>sudo xattr -rd com.apple.quarantine /Applications/MailMessage.app</code>，输入开机密码后启动 App。</p>
+            <h3 data-i18n="ins.mac.s3.t">首次打开被拦截怎么办（重要）</h3>
+            <p data-i18n-html="ins.mac.s3.b.html">由于当前暂无 Apple 开发者账号，安装包<strong>未签名、未公证</strong>，macOS Gatekeeper 会提示「无法验证开发者」甚至「已损坏，应移到废纸篓」。处理方法任选其一：<br />· <strong>右键打开</strong>：在 Finder 的「应用程序」里<strong>右键点按 App</strong> → 选「打开」→ 弹窗中再点「打开」，本次放行后以后正常双击即可；<br />· <strong>终端放行</strong>：打开「终端」执行 <code>sudo xattr -rd com.apple.quarantine /Applications/MailMessage.app</code>，输入开机密码后启动 App。</p>
           </div>
         </div>
         <div class="step">
           <div class="step-no">4</div>
           <div>
-            <h3>绑定邮箱与升级</h3>
-            <p>使用方式与 Windows 版一致：空邮箱引导绑定 QQ / 163 / Gmail / Outlook，「我 → 设置 → AI」可启用 Agnes / DeepSeek 助手；客户端每 24 小时自动检查更新，也可在设置页手动检查。</p>
+            <h3 data-i18n="ins.mac.s4.t">绑定邮箱与升级</h3>
+            <p data-i18n-html="ins.mac.s4.b.html">使用方式与 Windows 版一致：空邮箱引导绑定 QQ / 163 / Gmail / Outlook，「我 → 设置 → AI」可启用 Agnes / DeepSeek 助手；客户端每 24 小时自动检查更新，也可在设置页手动检查。</p>
           </div>
         </div>
       </div>
 
       <!-- ============ Android ============ -->
-      <h3 id="android" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-android"/></svg>Android</h3>
+      <h3 id="android" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-android"/></svg><span data-i18n="ins.and.h3">Android</span></h3>
       <div class="steps">
         <div class="step">
           <div class="step-no">!</div>
           <div>
-            <h3>即将推出</h3>
-            <p>Android 版本正在开发中，不进应用市场，将在本官网提供 <strong>APK 侧载包</strong> 与图文教程。届时安装流程为：
-              下载 APK → 系统弹出「未知来源」提示时在设置中允许该浏览器/文件管理器安装 → 打开后绑定邮箱使用。
-              可以先收藏本页，上线后会第一时间更新。</p>
+            <h3 data-i18n="ins.and.t">即将推出</h3>
+            <p data-i18n-html="ins.and.b.html">Android 版本正在开发中，不进应用市场，将在本官网提供 <strong>APK 侧载包</strong> 与图文教程。届时安装流程为：下载 APK → 系统弹出「未知来源」提示时在设置中允许该浏览器/文件管理器安装 → 打开后绑定邮箱使用。可以先收藏本页，上线后会第一时间更新。</p>
           </div>
         </div>
       </div>
 
       <!-- ============ iOS ============ -->
-      <h3 id="ios" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-ios"/></svg>iOS</h3>
+      <h3 id="ios" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-ios"/></svg><span data-i18n="ins.ios.h3">iOS</span></h3>
       <div class="steps">
         <div class="step">
           <div class="step-no">!</div>
           <div>
-            <h3>即将推出 · 受苹果政策限制</h3>
-            <p>iPhone / iPad 侧载比安卓复杂：苹果要求安装包必须经开发者账号签名。不进 App Store 的可行方式为
-              自签工具（如 AltStore / Sideloadly，需 Apple ID、签名 7 天后需续签）或 TestFlight 测试名额。
-              项目组正在评估最省事的方案，包体与教程将在上线时随官网一同公布。可以关注 GitHub 仓库动态。</p>
+            <h3 data-i18n="ins.ios.t">即将推出 · 受苹果政策限制</h3>
+            <p data-i18n-html="ins.ios.b.html">iPhone / iPad 侧载比安卓复杂：苹果要求安装包必须经开发者账号签名。不进 App Store 的可行方式为自签工具（如 AltStore / Sideloadly，需 Apple ID、签名 7 天后需续签）或 TestFlight 测试名额。项目组正在评估最省事的方案，包体与教程将在上线时随官网一同公布。可以关注 GitHub 仓库动态。</p>
           </div>
         </div>
       </div>
 
       <!-- ============ FAQ ============ -->
-      <h3 id="faq" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-help"/></svg>常见问题</h3>
+      <h3 id="faq" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-help"/></svg><span data-i18n="ins.faq.h3">常见问题</span></h3>
       <div class="faq">
         <details>
-          <summary>安装包会被杀毒软件 / SmartScreen 报毒吗？</summary>
-          <p>安装包为 NSIS 打包、当前未购买代码签名证书，Windows SmartScreen 与部分杀软可能拦截或误报。安装包仅从官方 GitHub Release 分发，可用 sha256 校验完整性。团队后续会补充正式签名以消除提示。</p>
+          <summary data-i18n="ins.faq.1.q">安装包会被杀毒软件 / SmartScreen 报毒吗？</summary>
+          <p data-i18n="ins.faq.1.a">安装包为 NSIS 打包、当前未购买代码签名证书，Windows SmartScreen 与部分杀软可能拦截或误报。安装包仅从官方 GitHub Release 分发，可用 sha256 校验完整性。团队后续会补充正式签名以消除提示。</p>
         </details>
         <details>
-          <summary>我的邮件和数据存在哪里？会上传吗？</summary>
-          <p>邮信坚持「数据留本机」：没有云端聚合服务，邮件、通讯录与 AI 密钥都只存在你自己的电脑上。唯一的外发场景是你主动点击 AI 按钮把正文发给所选模型处理。</p>
+          <summary data-i18n="ins.faq.2.q">我的邮件和数据存在哪里？会上传吗？</summary>
+          <p data-i18n="ins.faq.2.a">邮信坚持「数据留本机」：没有云端聚合服务，邮件、通讯录与 AI 密钥都只存在你自己的电脑上。唯一的外发场景是你主动点击 AI 按钮把正文发给所选模型处理。</p>
         </details>
         <details>
-          <summary>AI 助手要收费吗？</summary>
-          <p>软件本身免费（含广告位）。AI 功能由你自选模型并自持密钥：Agnes 目前注册后 API 全免费；DeepSeek 按平台规则计费。不填密钥也能完整使用邮件功能。</p>
+          <summary data-i18n="ins.faq.3.q">AI 助手要收费吗？</summary>
+          <p data-i18n="ins.faq.3.a">软件本身免费（含广告位）。AI 功能由你自选模型并自持密钥：Agnes 目前注册后 API 全免费；DeepSeek 按平台规则计费。不填密钥也能完整使用邮件功能。</p>
         </details>
 <details>
-<summary>有 Mac 版吗？</summary>
-<p>有，已随 v0.1.0 提供 Apple Silicon / Intel 通用 dmg（见上方 macOS 章节）。由于暂无 Apple 开发者账号，安装包未签名未公证，首次打开需按指南放行 Gatekeeper；待后续购得证书后会补签名与公证。</p>
+<summary data-i18n="ins.faq.4.q">有 Mac 版吗？</summary>
+<p data-i18n-html="ins.faq.4.a.html">有，已随 v0.1.0 提供 Apple Silicon / Intel 通用 dmg（见上方 macOS 章节）。由于暂无 Apple 开发者账号，安装包未签名未公证，首次打开需按指南放行 Gatekeeper；待后续购得证书后会补签名与公证。</p>
 </details>
         <details>
-          <summary>更新失败 / 装不上旧版本怎么办？</summary>
-          <p>直接到<a href="https://github.com/sylvanxiao2/MailMessages/releases/latest" target="_blank" rel="noopener">最新版本页</a>重新下载安装包，双击覆盖安装即可，原有邮件数据不受影响。</p>
+          <summary data-i18n="ins.faq.5.q">更新失败 / 装不上旧版本怎么办？</summary>
+          <p data-i18n-html="ins.faq.5.a.html">直接到<a href="https://github.com/sylvanxiao2/MailMessages/releases/latest" target="_blank" rel="noopener">最新版本页</a>重新下载安装包，双击覆盖安装即可，原有邮件数据不受影响。</p>
         </details>
       </div>
     </div>
@@ -200,9 +184,10 @@
 <footer>
   <div class="wrap">
     <a href="https://github.com/sylvanxiao2/MailMessages" target="_blank" rel="noopener">GitHub</a><span class="sep">·</span>
-    当前版本 v0.1.0<span class="sep">·</span>© 2026 邮信 MailMessage
+    <span data-i18n="foot.version">当前版本 v0.1.0</span><span class="sep">·</span><span data-i18n-html="foot.copy">© 2026 邮信 MailMessage</span>
   </div>
 </footer>
 
+<script src="./assets/i18n.js"></script>
 </body>
 </html>
