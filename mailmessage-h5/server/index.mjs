@@ -19,7 +19,8 @@ const port = +(process.env.PORT || 8787)
 const bind = process.env.MAILMSG_BIND || '127.0.0.1'
 const openLan = /^(0\.0\.0\.0|::)$/.test(bind)
 app.listen(port, bind, () => {
-  console.log(`MailMessage live server: http://127.0.0.1:${port}` + (openLan ? '' : '（仅 loopback）')) // 启动日志不含任何凭据
+  const shown = bind === '::' ? '[::]' : bind
+  console.log(`MailMessage live server: http://${shown}:${port}` + (openLan ? '' : '（仅 loopback）')) // 启动日志不含任何凭据；显示真实绑定地址，不误报 127.0.0.1
   if (openLan) {
     const ips = Object.values(os.networkInterfaces()).flat().filter(n => n && n.family === 'IPv4' && !n.internal).map(n => n.address)
     console.log(`!! MAILMSG_BIND 已放开局域网监听，同网设备可访问：${ips.join(' / ') || '（未识别到局域网 IPv4，请用 ipconfig 核对实际地址）'}:${port}`)

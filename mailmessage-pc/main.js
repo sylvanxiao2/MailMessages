@@ -116,6 +116,15 @@ async function createWindow(base) {
     shell.openExternal(url)
     return { action: 'deny' }
   })
+  // 页面内导航只允许留在本机服务（防误点/重定向把应用窗当浏览器用）；其余交系统浏览器
+  const localOrigin = (() => { try { return new URL(base).origin } catch { return null } })()
+  win.webContents.on('will-navigate', (e, url) => {
+    if (localOrigin && (url === localOrigin || url.startsWith(localOrigin + '/'))) return
+    e.preventDefault()
+    shell.openExternal(url).catch(() => {})
+  })
+  // 禁止页面注入 webview（避免 node 能力经第三方标签页泄漏）
+  win.webContents.on('will-attach-webview', e => e.preventDefault())
   if (SMOKE) {
     let pageOk = false
     let apiOk = false

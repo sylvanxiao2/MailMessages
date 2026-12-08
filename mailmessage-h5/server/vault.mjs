@@ -19,7 +19,11 @@ const dec = (k, f) => {
   return Buffer.concat([d.update(Buffer.from(f.ct, 'base64')), d.final()]).toString('utf8')
 }
 const load = () => existsSync(join(DIR, 'vault.json')) ? JSON.parse(readFileSync(join(DIR, 'vault.json'), 'utf8')) : { records: [] }
-const persist = db => writeFileSync(join(DIR, 'vault.json'), JSON.stringify(db, null, 2))
+const persist = db => {
+  const p = join(DIR, 'vault.json')
+  writeFileSync(p, JSON.stringify(db, null, 2))
+  chmodSync(p, 0o600) // 凭据保险库密文仅本人可读（Unix 生效；Windows 下等价只读位，另由系统 ACL 兜底）
+}
 export function add({ provider, email, kind, secret, oauth, clientId }) {
   const k = key(), db = load()
   const rec = { id: randomBytes(6).toString('hex'), provider, email, kind, createdAt: Date.now(), clientId: clientId || null,
