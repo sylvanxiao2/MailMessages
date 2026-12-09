@@ -121,7 +121,7 @@
 
       'ins.win.h3': 'Windows 10 / 11（x64）',
       'ins.win.s1.t': '下载安装包',
-      'ins.win.s1.b.html': '在本指南顶部或<a href="./">官网首页</a>点「下载 Windows 版」，进入 GitHub Release 页面后下载 <code>MailMessage-0.1.0-setup.exe</code>（约 124 MB）。也可以直接使用固定链接：<code>github.com/sylvanxiao2/MailMessages/releases/latest/download/MailMessage-0.1.0-setup.exe</code>。',
+      'ins.win.s1.b.html': '在本指南顶部或<a href="./">官网首页</a>点「下载 Windows 版」，进入 GitHub Release 页面后下载 <code>MailMessage-0.1.1-setup.exe</code>（约 124 MB）。也可以直接使用固定链接：<code>github.com/sylvanxiao2/MailMessages/releases/latest/download/MailMessage-0.1.1-setup.exe</code>。',
       'ins.win.s2.t': '运行安装器（处理 SmartScreen）',
       'ins.win.s2.b.html': '双击安装包。如果 Windows 弹出蓝色提示「Windows 已保护你的电脑」，这是未签名安装包的正常现象：点击「<strong>更多信息</strong>」→「<strong>仍要运行</strong>」即可继续。安装包来自官方 GitHub Release，可对照 Release 页面提供的 sha256 校验值确认完整性。',
       'ins.win.s3.t': '完成安装',
@@ -135,7 +135,7 @@
 
       'ins.mac.h3': 'macOS 12+（Apple Silicon / Intel 通用）',
       'ins.mac.s1.t': '下载 dmg',
-      'ins.mac.s1.b.html': '在<a href="./">官网首页</a>或 GitHub Release 页下载 <code>MailMessage-0.1.0-mac-universal.dmg</code>。通用包同时支持 Apple 芯片（M 系列）与 Intel 芯片，无需区分机型。',
+      'ins.mac.s1.b.html': '在<a href="./">官网首页</a>或 GitHub Release 页下载 <code>MailMessage-0.1.1-mac-universal.dmg</code>。通用包同时支持 Apple 芯片（M 系列）与 Intel 芯片，无需区分机型。',
       'ins.mac.s2.t': '安装到「应用程序」',
       'ins.mac.s2.b.html': '双击 dmg 挂载磁盘映像，把 <strong>邮信 MailMessage</strong> 图标拖入「应用程序」（Applications）文件夹即可完成安装；可以推出 dmg 后删除它。',
       'ins.mac.s3.t': '首次打开被拦截怎么办（重要）',
@@ -175,7 +175,7 @@
 
       'ins.win.h3': 'Windows 10 / 11 (x64)',
       'ins.win.s1.t': 'Download the installer',
-      'ins.win.s1.b.html': 'Click "Download Windows" at the top of this guide or on the <a href="./">official site</a>, then on the GitHub Releases page download <code>MailMessage-0.1.0-setup.exe</code> (~124 MB). You can also use the direct link: <code>github.com/sylvanxiao2/MailMessages/releases/latest/download/MailMessage-0.1.0-setup.exe</code>.',
+      'ins.win.s1.b.html': 'Click "Download Windows" at the top of this guide or on the <a href="./">official site</a>, then on the GitHub Releases page download <code>MailMessage-0.1.1-setup.exe</code> (~124 MB). You can also use the direct link: <code>github.com/sylvanxiao2/MailMessages/releases/latest/download/MailMessage-0.1.1-setup.exe</code>.',
       'ins.win.s2.t': 'Run the installer (handling SmartScreen)',
       'ins.win.s2.b.html': 'Double-click the installer. If Windows shows the blue "Windows protected your PC" prompt, that\'s normal for an unsigned package: click "<strong>More info</strong>" → "<strong>Run anyway</strong>" to continue. The installer comes from the official GitHub Release; verify integrity against the sha256 shown there.',
       'ins.win.s3.t': 'Finish setup',
@@ -189,7 +189,7 @@
 
       'ins.mac.h3': 'macOS 12+ (Apple Silicon / Intel universal)',
       'ins.mac.s1.t': 'Download the dmg',
-      'ins.mac.s1.b.html': 'Get <code>MailMessage-0.1.0-mac-universal.dmg</code> from the <a href="./">official site</a> or the GitHub Releases page. The universal build runs on both Apple silicon (M-series) and Intel — no need to pick a variant.',
+      'ins.mac.s1.b.html': 'Get <code>MailMessage-0.1.1-mac-universal.dmg</code> from the <a href="./">official site</a> or the GitHub Releases page. The universal build runs on both Apple silicon (M-series) and Intel — no need to pick a variant.',
       'ins.mac.s2.t': 'Install into Applications',
       'ins.mac.s2.b.html': 'Open the dmg, drag the <strong>MailMessage</strong> icon into the Applications folder, and you\'re done. You can eject and delete the dmg afterwards.',
       'ins.mac.s3.t': 'If macOS blocks the first launch (important)',
