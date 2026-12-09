@@ -15,7 +15,7 @@
       'hero.cta_win': '下载 Windows 版',
       'hero.cta_mac': '下载 macOS 版',
 
-      'hero.badge.html': 'v0.1.0 · <b>Windows / macOS 已发布</b> · 移动端开发中',
+      'hero.badge.html': 'v0.1.1 · <b>Windows / macOS 已发布</b> · 移动端开发中',
       'hero.h1.html': '邮信 <span class="en">MailMessage</span>',
       'hero.slogan.html': '邮件，就该像微信一样简单。<br />把 QQ、163、Gmail、Outlook 收进同一个会话式收件箱，数据只留在你的电脑上。',
       'hero.cta_guide': '查看安装指南',
@@ -37,9 +37,9 @@
       'feat.6.d': 'Windows 已上架；Android 与 iOS 正在路上，官网将提供侧载安装包与完整图文教程。',
 
       'dl.title': '下载',
-      'dl.sub': '目前为首个公开版本 v0.1.0，全部免费。',
-      'dl.win_meta.html': 'Windows 10 / 11 x64 · 约 124 MB<br />v0.1.0 · 已发布',
-      'dl.mac_meta.html': 'Apple Silicon / Intel 通用<br />v0.1.0 · dmg 安装',
+      'dl.sub': '目前为首个公开版本 v0.1.1，全部免费。',
+      'dl.win_meta.html': 'Windows 10 / 11 x64 · 约 124 MB<br />v0.1.1 · 已发布',
+      'dl.mac_meta.html': 'Apple Silicon / Intel 通用<br />v0.1.1 · dmg 安装',
       'dl.and_meta.html': '即将推出<br />官网提供 APK 侧载包与安装教程',
       'dl.ios_meta.html': '即将推出<br />不进 App Store，侧载方式另行公布',
       'dl.soon': '即将推出 · 敬请期待',
@@ -50,7 +50,7 @@
       'ins.sub': '从下载安装到绑定第一个邮箱，手把手教你。',
       'ins.open': '打开安装与使用指南 →',
 
-      'foot.version': '当前版本 v0.1.0',
+      'foot.version': '当前版本 v0.1.1',
       'foot.copy': '© 2026 邮信 MailMessage',
     },
 
@@ -67,7 +67,7 @@
       'hero.cta_win': 'Download for Windows',
       'hero.cta_mac': 'Download for macOS',
 
-      'hero.badge.html': 'v0.1.0 · <b>Windows / macOS out now</b> · Mobile in progress',
+      'hero.badge.html': 'v0.1.1 · <b>Windows / macOS out now</b> · Mobile in progress',
       'hero.h1.html': '<span class="en">MailMessage</span>',
       'hero.slogan.html': 'Email should be as simple as messaging.<br />QQ, 163, Gmail and Outlook in one chat-style inbox — and your data never leaves your computer.',
       'hero.cta_guide': 'View install guide',
@@ -89,9 +89,9 @@
       'feat.6.d': 'Windows is out; Android and iOS are on the way, with sideload packages and full guides here.',
 
       'dl.title': 'Download',
-      'dl.sub': 'First public release v0.1.0 — everything free.',
-      'dl.win_meta.html': 'Windows 10 / 11 x64 · ~124 MB<br />v0.1.0 · Released',
-      'dl.mac_meta.html': 'Apple Silicon / Intel universal<br />v0.1.0 · dmg',
+      'dl.sub': 'First public release v0.1.1 — everything free.',
+      'dl.win_meta.html': 'Windows 10 / 11 x64 · ~124 MB<br />v0.1.1 · Released',
+      'dl.mac_meta.html': 'Apple Silicon / Intel universal<br />v0.1.1 · dmg',
       'dl.and_meta.html': 'Coming soon<br />APK sideload & install guide here',
       'dl.ios_meta.html': 'Coming soon<br />Not on App Store — sideload details TBA',
       'dl.soon': 'Coming soon',
@@ -102,7 +102,7 @@
       'ins.sub': 'From download to your first connected account — step by step.',
       'ins.open': 'Open the install guide →',
 
-      'foot.version': 'v0.1.0',
+      'foot.version': 'v0.1.1',
       'foot.copy': '© 2026 MailMessage',
     },
   }
@@ -112,7 +112,7 @@
     zh: {
       'ins.page.title': '安装与使用指南 · 邮信 MailMessage',
       'ins.block.title': '安装与使用指南',
-      'ins.block.ver': '当前版本 v0.1.0 · Windows / macOS',
+      'ins.block.ver': '当前版本 v0.1.1 · Windows / macOS',
       'ins.toc.win': 'Windows',
       'ins.toc.mac': 'macOS',
       'ins.toc.and': 'Android',
@@ -158,7 +158,7 @@
       'ins.faq.3.q': 'AI 助手要收费吗？',
       'ins.faq.3.a': '软件本身免费（含广告位）。AI 功能由你自选模型并自持密钥：Agnes 目前注册后 API 全免费；DeepSeek 按平台规则计费。不填密钥也能完整使用邮件功能。',
       'ins.faq.4.q': '有 Mac 版吗？',
-      'ins.faq.4.a.html': '有，已随 v0.1.0 提供 Apple Silicon / Intel 通用 dmg（见上方 macOS 章节）。由于暂无 Apple 开发者账号，安装包未签名未公证，首次打开需按指南放行 Gatekeeper；待后续购得证书后会补签名与公证。',
+      'ins.faq.4.a.html': '有，已随 v0.1.1 提供 Apple Silicon / Intel 通用 dmg（见上方 macOS 章节）。由于暂无 Apple 开发者账号，安装包未签名未公证，首次打开需按指南放行 Gatekeeper；待后续购得证书后会补签名与公证。',
       'ins.faq.5.q': '更新失败 / 装不上旧版本怎么办？',
       'ins.faq.5.a.html': '直接到<a href="https://github.com/sylvanxiao2/MailMessages/releases/latest" target="_blank" rel="noopener">最新版本页</a>重新下载安装包，双击覆盖安装即可，原有邮件数据不受影响。',
     },
@@ -166,7 +166,7 @@
     en: {
       'ins.page.title': 'Install & Usage Guide · MailMessage',
       'ins.block.title': 'Install & Usage Guide',
-      'ins.block.ver': 'Current version v0.1.0 · Windows / macOS',
+      'ins.block.ver': 'Current version v0.1.1 · Windows / macOS',
       'ins.toc.win': 'Windows',
       'ins.toc.mac': 'macOS',
       'ins.toc.and': 'Android',
@@ -212,7 +212,7 @@
       'ins.faq.3.q': 'Is the AI assistant paid?',
       'ins.faq.3.a': 'The app itself is free (ad-supported). AI is opt-in with your own keys: Agnes is currently free after registration; DeepSeek bills per its platform rules. Skipping the keys still gives you the full email experience.',
       'ins.faq.4.q': 'Is there a Mac version?',
-      'ins.faq.4.a.html': 'Yes — v0.1.0 ships a universal dmg for Apple Silicon and Intel (see the macOS section above). Without an Apple Developer account yet, it is unsigned and unnotarized, so the first launch needs the Gatekeeper steps in this guide; signing and notarization will be added once a certificate is in place.',
+      'ins.faq.4.a.html': 'Yes — v0.1.1 ships a universal dmg for Apple Silicon and Intel (see the macOS section above). Without an Apple Developer account yet, it is unsigned and unnotarized, so the first launch needs the Gatekeeper steps in this guide; signing and notarization will be added once a certificate is in place.',
       'ins.faq.5.q': 'What if an update fails or an old version won\'t install?',
       'ins.faq.5.a.html': 'Just grab the latest installer from the <a href="https://github.com/sylvanxiao2/MailMessages/releases/latest" target="_blank" rel="noopener">latest release page</a> and run it over the old copy — your existing mail data is unaffected.',
     },
