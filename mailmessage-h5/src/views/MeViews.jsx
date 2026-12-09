@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Input, Selector, Switch, TextArea } from 'antd-mobile'
+import { Input, Selector, Switch, TextArea, Dialog, Toast } from 'antd-mobile'
 import * as S from '../store.js'
 import { req, setMode } from '../api.js'
 import { PERM } from '../notify.js'
@@ -539,6 +539,68 @@ export function Trash() {
 }
 
 /* ---------- 关于 ---------- */
+const APP_VERSION = '0.1.1'
+
+// 是否运行在 Capacitor App 壳内（移动端），用于显示移动端「检查更新」入口
+function isCap() {
+  try {
+    const p = window.Capacitor && window.Capacitor.getPlatform && window.Capacitor.getPlatform()
+    return p === 'android' || p === 'ios'
+  } catch { return false }
+}
+
+function isNewerVer(a, b) {
+  const pa = String(a).split('.').map(Number)
+  const pb = String(b).split('.').map(Number)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i] || 0
+    const y = pb[i] || 0
+    if (x !== y) return x > y
+  }
+  return false
+}
+
+// 移动端检查更新：读取 GitHub Releases 最新版本，有新版则提示前往下载页（APK 侧载）
+function CapCheckUpdate() {
+  const [checking, setChecking] = useState(false)
+  async function check() {
+    if (checking) return
+    setChecking(true)
+    try {
+      const res = await fetch('https://api.github.com/repos/sylvanxiao2/MailMessages/releases/latest', { headers: { accept: 'application/vnd.github+json' }, cache: 'no-cache', signal: AbortSignal.timeout(8000) })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const j = await res.json()
+      const latest = String(j.tag_name || '').replace(/^v/, '')
+      if (!latest) throw new Error('版本信息缺失')
+      if (isNewerVer(latest, APP_VERSION)) {
+        Dialog.show({
+          title: `发现新版本 v${latest}`,
+          content: (
+            <div>
+              <p style={{ margin: '4px 0 8px' }}>当前版本 v{APP_VERSION}{(j.body || '').slice(0, 240) ? '。更新内容：' : ''}</p>
+              {(j.body || '').slice(0, 240) && <p style={{ margin: '0 0 10px', color: 'var(--ink-2)' }}>{(j.body || '').trim().replace(/\r/g, '').slice(0, 240)}</p>}
+              <a href={j.html_url} target="_blank" rel="noopener noreferrer">打开下载页，获取新安装包 ›</a>
+            </div>
+          ),
+          confirmText: '知道了',
+        })
+      } else {
+        Toast.show({ content: `已是最新版本 v${APP_VERSION}`, position: 'bottom' })
+      }
+    } catch (e) {
+      const msg = e && e.name === 'TimeoutError' ? '网络较慢，请稍后重试' : ((e && e.message) || '网络异常')
+      Toast.show({ content: `检查更新失败：${msg}`, position: 'bottom' })
+    } finally {
+      setChecking(false)
+    }
+  }
+  return (
+    <div className="form-block" style={{ marginTop: 10 }}>
+      <Cell icon={<Icon name="download" size={20} />} iconBg="var(--grad-about)" iconColor="#4A2E00" title="检查更新" sub={`当前版本 v${APP_VERSION}${checking ? ' · 检查中…' : ''}`} onClick={check} />
+    </div>
+  )
+}
+
 function updateText(info) {
   if (!info) return ''
   if (info.error) return '检查失败，稍后重试'
@@ -567,7 +629,7 @@ export function About() {
 <div className="about-hero">
 <BrandLogo size={76} />
 <div className="aname">邮信 MailMessage</div>
-<div className="aver">版本 1.0.0 · React + Ant Design Mobile H5</div>
+<div className="aver">版本 {APP_VERSION} · React + Ant Design Mobile H5</div>
 </div>
 {pc && (
 <div className="form-block" style={{ marginTop: 10 }}>
@@ -578,12 +640,13 @@ export function About() {
 </div>
 </div>
 )}
+{isCap() && <CapCheckUpdate />}
 <div className="form-block" style={{ marginTop: 10 }}>
 <Cell icon={<Icon name="info" size={20} />} iconBg="var(--grad-about)" iconColor="#4A2E00" title="开源许可与致谢" sub="本产品基于的开源软件、许可证与出处" onClick={() => S.push('openSource')} />
 </div>
 <div className="article" style={{ paddingTop: 0 }}>
 <p>邮信是一个「以邮件为消息」的微信：每封邮件是一条聊天气泡，群发邮件自动成为群聊；发现页收纳 RSS 订阅、广告、游戏与小程序；「我」管理个人资料、绑定邮箱与设置。</p>
-<p>本应用使用本地模拟数据，不连接真实邮件服务。所有操作即时生效并保存在浏览器本地（localStorage），可在设置中导出或退出重置。提供纸感浅色、深色玻璃、清新渐变三种外观风格。</p>
+<p>绑定邮箱后的收发经由本机服务完成，邮件与凭据只留在本机；未绑定时可进入演示数据体验完整功能。提供纸感浅色、深色玻璃、清新渐变三种外观风格。</p>
 </div>
 </div>
 </>

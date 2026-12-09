@@ -1,6 +1,6 @@
 {
   "name": "mailmessage-pc",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "邮信 MailMessage PC 客户端（数据只留本机，内嵌邮件服务）",
   "main": "main.js",
@@ -14,18 +14,35 @@
     "appId": "com.xiaohuige.mailmessage",
     "productName": "MailMessage",
     "artifactName": "MailMessage-${version}-setup.${ext}",
-    "directories": { "output": "release" },
-    "files": ["main.js", "preload.cjs", "updater.cjs", "package.json"],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.js",
+      "preload.cjs",
+      "updater.cjs",
+      "package.json"
+    ],
     "asar": false,
-    "extraResources": [{ "from": ".build/app", "to": "app" }],
+    "extraResources": [
+      {
+        "from": ".build/app",
+        "to": "app"
+      }
+    ],
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "icon": "build/icon.ico",
       "signAndEditExecutable": false
     },
     "mac": {
       "identity": null,
-      "target": ["dmg", "zip"],
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "icon": "build/icon.icns",
       "artifactName": "MailMessage-${version}-mac-${arch}.${ext}",
       "category": "public.app-category.productivity"
