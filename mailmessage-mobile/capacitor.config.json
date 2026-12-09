@@ -1,0 +1,11 @@
+{
+  "appId": "com.newxin.mailmessage",
+  "appName": "邮信 MailMessage",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

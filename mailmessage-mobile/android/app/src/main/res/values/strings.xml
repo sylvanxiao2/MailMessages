@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">邮信 MailMessage</string>
+    <string name="title_activity_main">邮信 MailMessage</string>
+    <string name="package_name">com.newxin.mailmessage</string>
+    <string name="custom_url_scheme">com.newxin.mailmessage</string>
+</resources>

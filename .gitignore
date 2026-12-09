@@ -12,5 +12,13 @@ mailmessage-pc/node_modules/
 mailmessage-pc/.build/
 mailmessage-pc/release/
 mailmessage-pc/.cache/
+# 移动端 Capacitor 构建中间产物与产物包（按 www + android 工程可重建；apk 单独取用）
+mailmessage-mobile/node_modules/
+mailmessage-mobile/android/build/
+mailmessage-mobile/android/.gradle/
+mailmessage-mobile/android/app/build/
+mailmessage-mobile/android/local.properties
+mailmessage-mobile/release/
+mailmessage-mobile/.capacitor/
 # Qoder Sites 本机发布绑定记录（含 action/project id，按机器而异，不入版本库）
 *.qoder.site
