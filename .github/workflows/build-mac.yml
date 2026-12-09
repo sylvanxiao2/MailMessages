@@ -1,13 +1,17 @@
 name: build-mac
 
 # macOS 客户端构建（Windows 无法直接产出 mac 包，用 GitHub 的 macOS 构建机）。
-# 产物通过 Actions Artifact 输出，由人工下载后上传到 GitHub Release。
+# 产物直接上传到同版本 GitHub Release（dmg / zip / 升级清单），并保留一份 Actions Artifact 备查。
 # 触发：推送 v* tag 自动构建；也可在 Actions 页面手动 Dispatch。
+# 注意：tag 触发时请确保 tag 指向 package.json 版本号已更新的提交，否则构建出的包版本与 tag 不符。
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   mac:
@@ -53,6 +57,19 @@ jobs:
       - name: Generate update manifest
         working-directory: mailmessage-pc
         run: npm run manifest
+
+            # 6) 把 macOS 资产直接挂到同版本 Release（--clobber 覆盖同名旧资产）
+      - name: Upload assets to GitHub Release
+        working-directory: mailmessage-pc
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          gh release upload "v$V" --repo "$GITHUB_REPOSITORY" \
+            release/MailMessage-$V-mac-universal.dmg \
+            release/MailMessage-$V-mac-universal.zip \
+            release/mailmessage-latest.json \
+            --clobber
 
       - uses: actions/upload-artifact@v4
         with:
