@@ -1,1 +1,1 @@
-{"name":"mailmessage-mobile","version":"0.1.0","private":true,"description":"邮信 MailMessage 移动端（Capacitor 壳，离线演示版）","dependencies":{"@capacitor/android":"^9.1.1","@capacitor/cli":"^9.1.1","@capacitor/core":"^9.1.1"}}
+{"name":"mailmessage-mobile","version":"0.1.1","private":true,"description":"邮信 MailMessage 移动端（Capacitor 壳，离线演示版）","dependencies":{"@capacitor/android":"^9.1.1","@capacitor/cli":"^9.1.1","@capacitor/core":"^9.1.1"}}

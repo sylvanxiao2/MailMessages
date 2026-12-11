@@ -85,6 +85,7 @@ async function check({ fromUser = false } = {}) {
     releasedAt: manifest.releasedAt || null,
     notes: manifest.notes || '',
     mandatory,
+    platform: process.platform,
     manifest,
   }
   log(`检查结果：${JSON.stringify({ current, latest, available, mandatory })}`)
@@ -104,12 +105,14 @@ async function check({ fromUser = false } = {}) {
 
 async function notify(info) {
   const { dialog } = require('electron')
+  const isMac = process.platform === 'darwin'
   const buttons = info.mandatory ? ['立即更新'] : ['立即更新', '稍后提醒', '跳过此版本']
+  const detail = `当前版本 ${info.currentVersion}${isMac ? '\n\ndmg 下载完成后会自动打开安装映像，把「邮信」拖入「应用程序」即可完成升级。' : ''}${info.notes ? '\n\n更新内容：\n' + info.notes : ''}`
   const r = await dialog.showMessageBox(_win, {
     type: 'info',
     title: '发现新版本',
     message: `邮信 MailMessage ${info.latestVersion}`,
-    detail: `当前版本 ${info.currentVersion}${info.notes ? '\n\n更新内容：\n' + info.notes : ''}`,
+    detail,
     buttons,
     defaultId: 0,
     cancelId: Math.min(1, buttons.length - 1),
@@ -143,7 +146,8 @@ async function downloadAndInstall(info) {
   const dl = info.manifest.downloads && (info.manifest.downloads[key] || info.manifest.downloads.win)
   if (!dl || !dl.url) throw new Error('升级源缺少当前平台的安装包地址')
   const ext = process.platform === 'darwin' ? '.dmg' : '.exe'
-  const dest = path.join(require('node:os').tmpdir(), `MailMessage-${info.latestVersion}-setup${ext}`)
+  const name = process.platform === 'darwin' ? `MailMessage-${info.latestVersion}-mac-universal${ext}` : `MailMessage-${info.latestVersion}-setup${ext}`
+  const dest = path.join(require('node:os').tmpdir(), name)
   log(`下载：${dl.url} -> ${dest}`)
   await downloadTo(dl.url, dest)
   if (dl.sha256) {

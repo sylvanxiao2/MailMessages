@@ -18,6 +18,7 @@ mailmessage-mobile/android/build/
 mailmessage-mobile/android/.gradle/
 mailmessage-mobile/android/app/build/
 mailmessage-mobile/android/local.properties
+mailmessage-mobile/android/keystore.properties
 mailmessage-mobile/release/
 mailmessage-mobile/.capacitor/
 # Qoder Sites 本机发布绑定记录（含 action/project id，按机器而异，不入版本库）
