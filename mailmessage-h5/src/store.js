@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { req, events, getMode, setMode, fetchAttachment, onGate } from './api.js'
+import { req, events, getMode, setMode, getToken, setToken, fetchAttachment, onGate } from './api.js'
 import { GATE, gateStateOf, isGated } from './gate.js'
 import { PERM, createInboundTracker, permState, planOf, shouldAlert } from './notify.js'
 import { hydrate, keepLocalOnly, mergeOlderThreads, threadIdOfHit, refsOfThread, deleteNote, folderLabel } from './live-adapter.js'
@@ -1323,17 +1323,23 @@ export async function gateProbe() {
   ui.gate = g; emit()
   return g
 }
-/** 登录：成功即接管 SSE 与首拉；失败把归一错误原样交回视图（口令错 / 锁定期 hint 不同，视图要说不同的话） */
+/** 登录：成功即接管 SSE 与首拉；失败把归一错误原样交回视图（口令错 / 锁定期 hint 不同，视图要说不同的话）
+ *   响应里的 token 是移动端壳（无 cookie）唯一的会话凭据，必须落 localStorage */
 export async function gateUnlock(password) {
-  try { await req('/auth/login', { method: 'POST', body: { password } }) } catch (e) { return e }
+  try {
+    const r = await req('/auth/login', { method: 'POST', body: { password } })
+    if (r && r.token) setToken(r.token)
+  } catch (e) { return e }
   ui.gate = GATE.OPEN
   if (!liveEventsClose) startLive()
   else await liveRefresh().catch(() => { ui.sync = 'offline' })
   return null
 }
-/** 退出本机登录：吊销会话后重新问状态——电脑本机免登录，所以本机上按这一下不会把自己关在门外 */
+/** 退出本机登录：吊销会话后重新问状态——电脑本机免登录，所以本机上按这一下不会把自己关在门外。
+ *   跨端 token 一并清掉：留着也只会被服务端当无效会话拒掉 */
 export async function gateSignOut() {
   await req('/auth/logout', { method: 'POST' }).catch(() => { /* 会话本来就没了：结果一致 */ })
+  setToken('')
   stopLive()
   const g = await gateProbe()
   if (!isGated(g)) startLive()

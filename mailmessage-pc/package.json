@@ -1,6 +1,6 @@
 {
   "name": "mailmessage-pc",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "邮信 MailMessage PC 客户端（数据只留本机，内嵌邮件服务）",
   "main": "main.js",

@@ -26,6 +26,10 @@ const cookieOf = req => {
   }
   return out[COOKIE] || ''
 }
+// 移动端壳（Capacitor，页面 http://localhost）无 cookie 语义：用 Bearer 头或 SSE 的 ?token= 传会话。
+// 两者都复用同一套 auth.verify（只认 token 散列），与 cookie 会话完全等价、可一起吊销。
+const bearerOf = req => /^Bearer\s+(.+)$/i.exec(String(req.headers.authorization || ''))?.[1] || ''
+const tokenOf = req => bearerOf(req) || String(req.query.token || '')
 
 const HINTS = {
   AUTH_FAILED: '请确认已开通 IMAP/SMTP 并使用授权码（非登录密码）；Gmail 需应用专用密码或 OAuth',
@@ -82,14 +86,14 @@ async function trialConnect(provider, auth) {
 export function createApp({ engine, wx = createWechat(), isLoopback = req => isLoopbackAddr(req.socket && req.socket.localAddress) }) {
   const app = express()
   const states = new Map() // oauth state → {provider,clientId,email,verifier,expiresAt}
-  // CORS：仅放行 loopback http 源（spec §2），其余源不设 ACAO
+  // CORS：仅放行 loopback / localhost http 源（PC 同源免跨域；手机壳页面源为 http://localhost），其余源不设 ACAO
   app.use((req, res, next) => {
     const origin = req.headers.origin
     if (origin && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
       res.setHeader('Access-Control-Allow-Origin', origin)
       res.setHeader('Vary', 'Origin')
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,DELETE,OPTIONS')
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization')
     }
     if (req.method === 'OPTIONS') return res.sendStatus(204)
     next()
@@ -115,18 +119,25 @@ export function createApp({ engine, wx = createWechat(), isLoopback = req => isL
     if (isLoopback(req)) return next()
     if (openDoors.has(req.path)) return next()
     if (auth.verify(cookieOf(req))) return next()
+    const tok = tokenOf(req)
+    if (tok && auth.verify(tok)) return next()
     const e = auth.isConfigured() ? err('AUTH_REQUIRED', '请先登录远程访问口令')
       : err('AUTH_NOT_CONFIGURED', '远程访问未开放：尚未设置访问口令')
     return fail(res, e, statusFor(e))
   })
 
-  // 登录状态：给前端决定「直接进 / 出登录页 / 提示先在电脑上设口令」；只回布尔与计数，不回任何口令或 token 痕迹
-  app.get('/api/auth/status', (req, res) => res.json({
+// 登录状态：给前端决定「直接进 / 出登录页 / 提示先在电脑上设口令」；只回布尔与计数，不回任何口令或 token 痕迹。
+// 手机壳跨源不带 cookie（Authorization: Bearer 走同一会话表），所以 cookie 与 Bearer 都要认，
+// 否则远程设备拿着合法 token 也会被自己的门禁页拦在门外
+app.get('/api/auth/status', (req, res) => {
+  const signedIn = Boolean(auth.verify(cookieOf(req)) || auth.verify(tokenOf(req)))
+  res.json({
     local: isLoopback(req),
     configured: auth.isConfigured(),
-    signedIn: Boolean(auth.verify(cookieOf(req))),
+    signedIn,
     sessions: isLoopback(req) ? auth.sessions().length : 0,
-  }))
+  })
+})
 
   app.post('/api/auth/login', wrap(async (req, res) => {
     if (!auth.isConfigured()) throw err('AUTH_NOT_CONFIGURED', '远程访问未开放：尚未设置访问口令')
@@ -139,7 +150,8 @@ export function createApp({ engine, wx = createWechat(), isLoopback = req => isL
     }
     const s = auth.issue()
     res.setHeader('Set-Cookie', cookieHeader(encodeURIComponent(s.token), COOKIE_MAX_AGE))
-    res.json({ ok: true, expiresAt: s.expiresAt })
+    // token 同时进响应体：cookie 供 PC 浏览器沿用，移动端壳改走 Authorization 头（见上方 tokenOf）
+    res.json({ ok: true, expiresAt: s.expiresAt, token: s.token })
   }))
 
   // 登出走门禁：只有已登录的会话能吊销自己（未登录时它本来就是 401，不额外开口子）

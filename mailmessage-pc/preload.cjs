@@ -5,4 +5,6 @@ contextBridge.exposeInMainWorld('mailmsg', {
   version: ipcRenderer.sendSync('mailmsg:version'),
   platform: process.platform,
   checkUpdates: () => ipcRenderer.invoke('mailmsg:check-updates'),
+  lanInfo: () => ipcRenderer.invoke('mailmsg:lan-info'),
+  setLan: (on) => ipcRenderer.invoke('mailmsg:set-lan', on),
 })

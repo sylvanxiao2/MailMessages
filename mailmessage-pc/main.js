@@ -4,6 +4,7 @@
 const { app, BrowserWindow, shell, ipcMain } = require('electron')
 const { fork } = require('node:child_process')
 const net = require('node:net')
+const os = require('node:os')
 const path = require('node:path')
 const fs = require('node:fs')
 const updater = require('./updater.cjs')
@@ -15,6 +16,7 @@ let child = null
 let win = null
 let quitting = false
 let userDataDir = null
+let currentPort = null
 
 // 固定数据目录为 %APPDATA%\MailMessage（避免随打包名落到 mailmessage-pc）
 function ensureUserData() {
@@ -25,6 +27,12 @@ function ensureUserData() {
   }
   return userDataDir
 }
+
+// 「允许手机连接」本机开关：仅影响服务绑定地址（127.0.0.1 ↔ 0.0.0.0），不落任何凭据
+const pcCfgPath = () => path.join(ensureUserData(), 'pc-config.json')
+const loadPcConfig = () => { try { return JSON.parse(fs.readFileSync(pcCfgPath(), 'utf8')) } catch { return {} } }
+const savePcConfig = c => { try { fs.writeFileSync(pcCfgPath(), JSON.stringify(c, null, 2)) } catch { /* 写不了也不影响启动 */ } }
+const lanAddrs = () => Object.values(os.networkInterfaces()).flat().filter(n => n && n.family === 'IPv4' && !n.internal).map(n => n.address)
 
 function serverEntry() {
   if (app.isPackaged) return path.join(process.resourcesPath, 'app', 'server', 'index.mjs')
@@ -57,7 +65,8 @@ function startServer(port) {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1', // 用 Electron 自带 Node 跑服务，免单独分发 node.exe
       PORT: String(port),
-      MAILMSG_BIND: '127.0.0.1',
+      // 默认只绑回环；用户在「我 → 设置」打开「允许手机连接」后改绑 0.0.0.0（局域网明文，绑定类接口仍限本机）
+      MAILMSG_BIND: loadPcConfig().lan ? '0.0.0.0' : '127.0.0.1',
       MAILMSG_DATA_DIR: dataDir,
     },
     stdio: ['ignore', out, out, 'ipc'],
@@ -65,6 +74,15 @@ function startServer(port) {
   child.on('exit', code => {
     if (!quitting) console.log(`[mailmsg] 邮件服务进程退出：${code}（重启应用可恢复）`)
   })
+}
+
+// 开关切换时重启内嵌服务（复用原端口：手机已存的地址不变）
+async function restartServer() {
+  if (!currentPort) return
+  if (child) { try { child.kill() } catch { /* 已退出 */ } ; child = null }
+  await new Promise(r => setTimeout(r, 600))
+  startServer(currentPort)
+  try { await waitPort(currentPort) } catch { /* 端口被占时下次启动会再换 */ }
 }
 
 function waitPort(port, timeout = 20000) {
@@ -147,6 +165,14 @@ if (!app.requestSingleInstanceLock()) {
   })
   ipcMain.on('mailmsg:version', e => { e.returnValue = app.getVersion() })
   ipcMain.handle('mailmsg:check-updates', () => updater.check({ fromUser: true }))
+  ipcMain.handle('mailmsg:lan-info', () => ({ enabled: Boolean(loadPcConfig().lan), addrs: lanAddrs(), port: currentPort }))
+  ipcMain.handle('mailmsg:set-lan', async (_e, on) => {
+    const c = loadPcConfig()
+    c.lan = Boolean(on)
+    savePcConfig(c)
+    await restartServer()
+    return { ok: true, enabled: Boolean(on), addrs: lanAddrs(), port: currentPort }
+  })
   app.whenReady().then(async () => {
     const port = await pickPort()
     if (!port) {
@@ -155,6 +181,7 @@ if (!app.requestSingleInstanceLock()) {
       updater.scheduleStartupCheck(app, win)
       return
     }
+    currentPort = port
     startServer(port)
     try {
       await waitPort(port)

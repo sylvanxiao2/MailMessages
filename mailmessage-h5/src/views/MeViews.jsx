@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Input, Selector, Switch, TextArea, Dialog, Toast } from 'antd-mobile'
 import * as S from '../store.js'
-import { req, setMode } from '../api.js'
+import { req, setMode, getSvc, setSvc, getToken, setToken } from '../api.js'
 import { PERM } from '../notify.js'
 import { BrandLogo, Icon } from '../icons.jsx'
 import { Cell, Card, EmptyBox, Banner, Hint, MeAvatar, NavTextBtn, PageNav, Skeleton, confirmDialog } from '../ui.jsx'
@@ -349,6 +349,17 @@ export function Settings() {
   S.useStore()
   const state = S.getState()
   const s = state.settings
+  const [lan, setLan] = useState(null)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.mailmsg) return
+    window.mailmsg.lanInfo().then(setLan).catch(() => { /* 拿不到就按未开启展示 */ })
+  }, [])
+  const toggleLan = async v => {
+    try {
+      const r = await window.mailmsg.setLan(v)
+      setLan({ enabled: r.enabled, addrs: r.addrs, port: r.port })
+    } catch { /* 重启失败保持原状 */ }
+  }
   if (!s.ai) s.ai = {}
   const ai = s.ai
   const providerKey = S.aiProviderKey(ai)
@@ -433,12 +444,28 @@ export function Settings() {
             </Card>
           </>
         )}
+        {typeof window !== 'undefined' && window.mailmsg ? (
+          <>
+            <div className="sec-label">手机连接</div>
+            <Card style={{ marginTop: 0 }}>
+              <Cell title="允许手机连接"
+                sub={lan && lan.enabled ? `已开放 · 手机上填 http://${(lan.addrs && lan.addrs[0]) || '192.168.x.x'}:${lan.port || 8787}（多网卡时选与手机同网段地址）` : '开启后同一局域网的手机可连本机服务收发邮件'}
+                extra={<Switch checked={!!(lan && lan.enabled)} aria-label="允许手机连接" onChange={toggleLan} />} />
+            </Card>
+          </>
+        ) : null}
         <div className="sec-label">数据</div>
         <Card style={{ marginTop: 0 }}>
+          {typeof window !== 'undefined' && isCap() ? (
+            <Cell title="连接电脑" sub={getSvc() ? `已连接 ${getSvc()}` : '连电脑上运行的邮信，同步真实邮件'} onClick={() => S.push('connectPc')} />
+          ) : null}
           <Cell title="三方接入" sub="广告 / 游戏 / 小程序数据源" onClick={() => S.push('adapters')} />
           {typeof window === 'undefined' || !window.mailmsg ? (
             <Cell title="数据模式" sub={S.mode() === 'live' ? '真实邮箱 · 经本地服务收发' : '演示数据 · 本地模拟，不联网'}
-              extra={<Switch checked={S.mode() === 'live'} aria-label="数据模式" onChange={v => { setMode(v ? 'live' : 'demo'); location.hash = '/?entered=1&tab=chats'; location.reload() }} />} />
+              extra={<Switch checked={S.mode() === 'live'} aria-label="数据模式" onChange={v => {
+                if (v && !getSvc()) { S.push('connectPc'); return } // 手机壳没有配置过服务地址时先引导去连接页
+                setMode(v ? 'live' : 'demo'); location.hash = '/?entered=1&tab=chats'; location.reload()
+              }} />} />
           ) : null}
         </Card>
         <div className="form-block">
@@ -539,7 +566,7 @@ export function Trash() {
 }
 
 /* ---------- 关于 ---------- */
-const APP_VERSION = '0.1.1'
+const APP_VERSION = '0.2.0'
 
 // 是否运行在 Capacitor App 壳内（移动端），用于显示移动端「检查更新」入口
 function isCap() {
@@ -792,4 +819,71 @@ full="各组件版权归其原作者所有，按各自许可证授权使用。�
 </div>
 </>
 )
+}
+/* ---------- 连接电脑（手机壳专用：连电脑上运行的邮信本机服务） ---------- */
+export function ConnectPC() {
+  S.useStore()
+  const cur = getSvc()
+  const [addr, setAddr] = useState(cur || '')
+  const [pw, setPw] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState(null)
+  const connect = async () => {
+    const a = addr.trim()
+    if (!/^https?:\/\/.+/i.test(a)) { setErr({ message: '请填写完整地址', hint: '形如 http://192.168.1.100:8787' }); return }
+    setBusy(true); setErr(null)
+    try {
+      // 先存地址：登录请求要走新地址；失败回滚，避免半成品状态把后续请求带向错误服务
+      setSvc(a)
+      const e = await S.gateUnlock(pw)
+      if (e) { setSvc(cur); setErr(e); return }
+      // 光有 svc/token 不够：模式标记不落，重载后会按 demo 渲染（演示数据冒充真实邮件）
+      setMode('live')
+      S.toast('已连接电脑')
+      // 重载让启动流程按 localStorage 里的 svc/token/mode 恢复 live 主界面（hash 变化本身不会触发视图切换）
+      location.hash = '/?entered=1&tab=chats'
+      location.reload()
+    } finally { setBusy(false) }
+  }
+  const disconnect = async () => {
+    if (!(await confirmDialog({ title: '断开连接？', content: `将停止同步并回到演示数据模式。`, okText: '断开', danger: true }))) return
+    setSvc(''); setToken(''); setMode('demo')
+    location.reload()
+  }
+  return (
+    <>
+      <PageNav title="连接电脑" />
+      <div className="scroll">
+        <Hint>在电脑上打开「邮信 MailMessage」→「我 → 设置 → 允许手机连接」，把页面显示的地址与远程访问口令填到下面；手机需与电脑在同一局域网。</Hint>
+        <div className="form-block">
+          <div className="form-row" style={{ alignItems: 'flex-start' }}>
+            <label style={{ paddingTop: 8 }}>服务地址</label>
+            <Input value={addr} onChange={setAddr} placeholder="http://192.168.1.100:8787" style={{ flex: 1 }} />
+          </div>
+          <div className="form-row" style={{ alignItems: 'flex-start' }}>
+            <label style={{ paddingTop: 8 }}>访问口令</label>
+            <Input type="password" value={pw} onChange={setPw} placeholder="电脑上设置的远程访问口令" style={{ flex: 1 }} />
+          </div>
+        </div>
+        {err ? (
+          <div className="mm-banner err">
+            <div className="b-text">
+              <div style={{ fontWeight: 600 }}>{err.message || '连接失败'}</div>
+              {err.hint ? <div style={{ fontSize: 12, opacity: .8, marginTop: 2 }}>{err.hint}</div> : null}
+            </div>
+          </div>
+        ) : null}
+        <button className="mm-btn block" disabled={busy} onClick={connect}>{busy ? '连接中…' : (cur ? '重新连接' : '连接')}</button>
+        {cur ? (
+          <>
+            <div className="sec-label">当前连接</div>
+            <Card style={{ marginTop: 0 }}>
+              <Cell title="已连接电脑" sub={cur} />
+            </Card>
+            <button className="mm-btn danger block" onClick={disconnect}>断开连接</button>
+          </>
+        ) : null}
+      </div>
+    </>
+  )
 }

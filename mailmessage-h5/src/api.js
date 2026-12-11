@@ -4,10 +4,31 @@
 
 import { isGateError } from './gate.js'
 
-const BASE = '/api'
+const DEFAULT_BASE = '/api'
+// 手机端（Capacitor）连电脑本机服务：服务地址与会话 token 由「连接电脑」页写入 localStorage。
+// PC / 浏览器里这两项为空，仍走同源相对路径 + cookie 会话，行为与原来完全一致。
+const SVC_KEY = 'mailmessage-svc'
+const TOKEN_KEY = 'mailmessage-token'
+export function getSvc() {
+  try { return String(localStorage.getItem(SVC_KEY) || '').replace(/\/+$/, '') } catch (e) { return '' }
+}
+export function setSvc(v) {
+  try { v ? localStorage.setItem(SVC_KEY, String(v).replace(/\/+$/, '')) : localStorage.removeItem(SVC_KEY) } catch (e) { /* 隐私模式等 */ }
+}
+export function getToken() {
+  try { return String(localStorage.getItem(TOKEN_KEY) || '') } catch (e) { return '' }
+}
+export function setToken(t) {
+  try { t ? localStorage.setItem(TOKEN_KEY, String(t)) : localStorage.removeItem(TOKEN_KEY) } catch (e) { /* 隐私模式等 */ }
+}
+// 跨源时服务地址是主机根（如 http://192.168.40.122:8788），接口统一在 /api 下；
+// 各调用点传的是 '/accounts' 这种不含 /api 的路径，所以这里补上前缀
+const baseOf = () => (getSvc() ? getSvc() + '/api' : DEFAULT_BASE)
+const isCross = () => /^https?:\/\//i.test(baseOf())
+const authHeaders = () => { const t = getToken(); return t ? { Authorization: `Bearer ${t}` } : {} }
 // 提示里的端口跟着页面来源走：默认 8787，改过 PORT 或从局域网访问时别指到一个没服务的地址
 const SVC_ADDR = location.port ? '127.0.0.1:' + location.port : '127.0.0.1:8787'
-const NET_ERR = () => ({ code: 'NETWORK', message: '无法连接本地邮件服务', hint: '请确认后端服务已启动（' + SVC_ADDR + '）后重试' })
+const NET_ERR = () => ({ code: 'NETWORK', message: '无法连接邮件服务', hint: getSvc() ? `请确认电脑已打开邮信并允许手机连接，且手机与电脑在同一局域网（${getSvc()}）` : '请确认后端服务已启动（' + SVC_ADDR + '）后重试' })
 
 // 会话失效不能让每个调用点各自判断 401：store 注册一个回调，请求层负责识别并上报一次
 let gateHandler = null
@@ -28,10 +49,11 @@ function handle(res, data, fallback) {
 export async function req(path, { method = 'GET', body } = {}) {
   let res
   try {
-    res = await fetch(BASE + path, {
+    res = await fetch(baseOf() + path, {
       method,
-      credentials: 'same-origin', // 远程门禁的会话 cookie：同源必带，跨源本站 CORS 不放行、到不了这里
-      headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      // 跨源（手机连电脑）不带 cookie：会话走 Authorization 头；同源（PC）仍是 cookie
+      credentials: isCross() ? 'omit' : 'same-origin',
+      headers: Object.assign(body !== undefined ? { 'Content-Type': 'application/json' } : {}, authHeaders()),
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
   } catch (e) {
@@ -48,7 +70,7 @@ export async function fetchAttachment({ account, folder, uid, part } = {}) {
   const q = new URLSearchParams({ account: String(account), folder: String(folder), uid: String(uid), part: String(part) })
   let res
   try {
-    res = await fetch(BASE + '/attachments?' + q, { credentials: 'same-origin' })
+    res = await fetch(baseOf() + '/attachments?' + q, { credentials: isCross() ? 'omit' : 'same-origin', headers: authHeaders() })
   } catch (e) {
     throw NET_ERR()
   }
@@ -68,7 +90,9 @@ export function events({ onMail, onStatus, onReauth, onOpen, onGateError } = {})
   const bind = (name, fn) => es.addEventListener(name, e => { try { fn && fn(JSON.parse(e.data)) } catch (err) { /* 忽略坏 payload */ } })
   const connect = () => {
     if (closed || frozen) return
-    es = new EventSource(BASE + '/events')
+    // EventSource 不能自定义头：跨源时把同一会话 token 放 query（服务端与 Bearer 走同一验证）
+    const url = baseOf() + '/events' + (isCross() && getToken() ? '?token=' + encodeURIComponent(getToken()) : '')
+    es = new EventSource(url)
     bind('mail-new', onMail)
     bind('sync-status', onStatus)
     bind('reauth-needed', onReauth)
