@@ -18,7 +18,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       # 1) 移动端依赖 + 同步 iOS 工程（CI 上重建 SPM symlink、拷贝 www 到 App/public）
       - name: Sync iOS project
