@@ -1,0 +1,57 @@
+name: build-ios
+
+# iOS 安装包构建（Windows 无法跑 Xcode，用 GitHub 的 macOS 构建机）。
+# 当前无 Apple 开发者账号与证书：产出「未签名」ipa，可用 Sideloadly / AltStore
+# 等侧载工具以个人 Apple ID 重签后安装（自签 7 天有效；$99 开发者账号可签 1 年）。
+# 后续如购入开发者账号并配置 secrets（APPLE_CERT_BASE64 / APPLE_PROFILE_BASE64 /
+# APPLE_TEAM_ID），可在 Archive 前恢复签名步骤输出正式包。
+# 触发：Actions 页面手动 Dispatch（默认）；也可按需放开 tag 自动构建。
+
+on:
+  workflow_dispatch:
+
+jobs:
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 1) 移动端依赖 + 同步 iOS 工程（CI 上重建 SPM symlink、拷贝 www 到 App/public）
+      - name: Sync iOS project
+        working-directory: mailmessage-mobile
+        run: |
+          npm install
+          npx cap sync ios
+
+      # 2) Release archive（未签名：CODE_SIGNING_ALLOWED=NO 仅表示产物未签名，
+      #    侧载工具可基于此 ipa 用个人证书重签）
+      - name: Archive (unsigned)
+        working-directory: mailmessage-mobile/ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO
+
+      # 3) 手工压 ipa（Payload/*.app → zip）
+      - name: Pack unsigned ipa
+        run: |
+          VERSION=$(node -p "require('./mailmessage-mobile/package.json').version")
+          APP="$RUNNER_TEMP/App.xcarchive/Products/Applications/App.app"
+          mkdir -p "$RUNNER_TEMP/payload/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/payload/Payload/"
+          cd "$RUNNER_TEMP/payload"
+          zip -rq "$GITHUB_WORKSPACE/MailMessage-$VERSION-ios-unsigned.ipa" Payload
+          cd "$GITHUB_WORKSPACE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa-unsigned
+          path: MailMessage-*-ios-unsigned.ipa
+          if-no-files-found: error
