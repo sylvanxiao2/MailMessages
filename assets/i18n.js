@@ -221,6 +221,200 @@
     Object.assign(DICT[lang], INSTALL_DICT[lang])
   }
 
+  const LEGAL_DICT = {
+    zh: {
+      'foot.privacy': '隐私政策',
+      'foot.terms': '用户协议',
+
+      'page.privacy.title': '隐私政策 · 邮信 MailMessage',
+      'page.privacy.desc': '邮信 MailMessage 隐私政策：数据只留在你的设备上，不设云端聚合服务；说明我们存储什么、不收集什么、以及你可以行使的权利。',
+      'page.privacy.h2': '隐私政策',
+      'legal.updated': '最后更新：2026 年 12 月 11 日',
+      'priv.body.html': `
+<h2>一、我们的立场</h2>
+<p>邮信 MailMessage（运营主体：小辉哥投资（文昌）集团有限公司，「我们」）把「数据留本机」作为产品底线：<b>不设云端聚合服务、没有账号体系、没有任何服务器存储你的邮件</b>。本政策说明产品如何处理信息，以及你可以行使的权利。</p>
+
+<h2>二、存在哪里</h2>
+<p>以下数据只保存在你自己的设备上，删除应用即彻底消失：</p>
+<ul>
+<li><b>邮箱凭据</b>（授权码 / OAuth 令牌）：PC 端存放在系统用户数据目录（Windows 为 %APPDATA%\\MailMessage）；Android 端存放在应用私有目录。</li>
+<li><b>邮件缓存与通讯录</b>：同步后在上述目录内做本地缓存。</li>
+<li><b>AI 模型密钥</b>：仅在你主动填写后保存，可随时清除。</li>
+<li><b>应用设置</b>与（演示模式下的）演示数据。</li>
+</ul>
+
+<h2>三、不收集什么</h2>
+<ul>
+<li>不上传邮件正文、附件或通讯录；</li>
+<li>不建账号、不设数据库、不做行为画像；</li>
+<li>不接入行为定向广告；</li>
+<li>除你主动点击 AI 功能外，没有任何内容离开设备。</li>
+</ul>
+
+<h2>四、会发生的网络请求</h2>
+<ol>
+<li><b>邮件收发</b>：由你自己的邮箱服务商（QQ、163、Gmail、Outlook 等）完成，我们仅按你的操作连接其服务器；</li>
+<li><b>AI 功能</b>：填入密钥并开启后，所选邮件文本发送到对应模型服务商（Agnes / DeepSeek 等），默认关闭；</li>
+<li><b>版本检查</b>：客户端定期请求一份公开的版本清单文件（托管于 GitHub Releases），<b>不含任何用户标识与邮件数据</b>；</li>
+<li><b>「连接电脑」</b>：手机与电脑处于同一局域网时，手机通过 HTTP 直接访问电脑上运行的邮信服务。<b>该链路为明文传输</b>，邮件正文与附件在局域网内可见，请仅在可信网络下使用；服务默认只监听本机，需你在电脑端显式开启「允许手机连接」。</li>
+<li><b>发现页三方内容</b>：如启用第三方来源，其内容加载自对应服务，可能按对方自身政策处理设备信息；启用前可在「设置 → 三方接入」查看来源。</li>
+</ol>
+
+<h2>五、广告与赞助</h2>
+<p>当前版本不含第三方广告 SDK；发现页广告位仅展示上下文/展示类内容（包括来自你邮箱的赞助商邮件），不根据你的行为定向投放。</p>
+
+<h2>六、儿童与敏感信息</h2>
+<p>本软件面向 14 岁及以上用户；邮件内容属于他人信息，请确保你有合法来源与使用权。</p>
+
+<h2>七、你的权利与数据删除</h2>
+<p>由于我们不持有你的数据，你无需向我们申请导出：卸载应用（或清除应用数据）即删除全部本地信息；PC 端可手动删除 %APPDATA%\\MailMessage 目录。我们的运营主体位于中国并将遵循 PIPL 相关要求；对境外用户，因我方不持有个人数据，GDPR 项下的访问/导出请求无对应数据可提供。</p>
+
+<h2>八、政策更新</h2>
+<p>本政策的更新以官网发布为准；重大变更将在应用内提示。</p>
+
+<h2>九、联系我们</h2>
+<p>通过 GitHub 仓库 <a href="https://github.com/sylvanxiao2/MailMessages" target="_blank" rel="noopener">sylvanxiao2/MailMessages</a> 提交 Issue，或通过<a href="./">官网</a>获取帮助。</p>
+`,
+
+      'page.terms.title': '用户协议 · 邮信 MailMessage',
+      'page.terms.desc': '邮信 MailMessage 用户协议：服务内容、你的义务、开源许可、免责声明与适用法律。',
+      'page.terms.h2': '用户协议',
+      'terms.body.html': `
+<h2>一、协议范围</h2>
+<p>本用户协议（「本协议」）是你与小辉哥投资（文昌）集团有限公司（「我们」）就下载、安装和使用邮信 MailMessage（含 Windows / macOS / Android 客户端，「本软件」）所订立的协议。继续使用即表示你已阅读并同意本协议。</p>
+
+<h2>二、服务内容</h2>
+<ul>
+<li>本软件是本地优先的邮件客户端：聚合你自己的邮箱、会话式阅读与写信、可选的 AI 辅助，以及「连接电脑」等能力。</li>
+<li>本软件免费使用，可包含展示类广告与赞助入口；部分能力未来可能以订阅或内购提供，届时代价与范围会明确标示。</li>
+</ul>
+
+<h2>三、你的义务</h2>
+<ul>
+<li>不得利用本软件从事违反适用法律的行为（发送垃圾邮件、钓鱼、传播恶意内容等）；</li>
+<li>使用你的邮箱账号须遵守对应服务商的条款，且你对邮件内容拥有合法来源与处置权；</li>
+<li>不得对本软件进行逆向、去除开源许可标识或冒用品牌分发（个人修改以不违反所用开源许可证为限）。</li>
+</ul>
+
+<h2>四、开源与知识产权</h2>
+<p>本软件基于开源组件构建（Electron、React、Ant Design Mobile、Vite、imapflow、nodemailer、Capacitor 等），各组件版权归其作者并按各自许可证授权，清单见应用内「关于 → 开源许可」。本软件的名称、图标与界面设计权利归我们所有。</p>
+
+<h2>五、免责声明</h2>
+<ul>
+<li>本软件按「现状」提供，我们不对适销性或特定用途适用性作默示保证；</li>
+<li>邮件同步依赖你的邮箱服务商，我们不对第三方服务的可用性、安全性或合规性负责；</li>
+<li>「连接电脑」链路为局域网明文传输，启用前请自行评估风险（详见隐私政策第四节）。</li>
+</ul>
+
+<h2>六、责任限制</h2>
+<p>在法律允许的范围内，我们对因使用或无法使用本软件而产生的间接、衍生或利润损失不承担责任；累计赔偿责任不超过你已为使用本软件实际支付的费用（当前免费，则责任限于零元）。</p>
+
+<h2>七、协议变更</h2>
+<p>我们可能不时更新本协议；重大变更将在官网或应用内明示，变更后继续使用视为接受。</p>
+
+<h2>八、适用法律与联系</h2>
+<p>本协议适用中华人民共和国法律。联系与反馈渠道：GitHub 仓库 <a href="https://github.com/sylvanxiao2/MailMessages" target="_blank" rel="noopener">sylvanxiao2/MailMessages</a>。</p>
+`,
+    },
+
+    en: {
+      'foot.privacy': 'Privacy Policy',
+      'foot.terms': 'Terms of Service',
+
+      'page.privacy.title': 'Privacy Policy · MailMessage',
+      'page.privacy.desc': 'MailMessage keeps your data on your device only — no cloud aggregation. This policy explains what is stored, what is never collected, and your rights.',
+      'page.privacy.h2': 'Privacy Policy',
+      'legal.updated': 'Last updated: December 11, 2026',
+      'priv.body.html': `
+<h2>1. Our stance</h2>
+<p>MailMessage (operated by Xiaohui Ge Investment (Wenchang) Group Co., Ltd., "we") treats "data stays on your device" as a hard line: <b>no cloud aggregation service, no account system, no server storing your mail.</b></p>
+
+<h2>2. What is stored, and where</h2>
+<ul>
+<li><b>Mailbox credentials</b> (app passwords / OAuth tokens): in the per-user app data folder (Windows: %APPDATA%\\MailMessage; Android: the app-private directory).</li>
+<li><b>Mail cache and contacts</b>: local caches in the same folder.</li>
+<li><b>AI model keys</b>: saved only after you enter them; removable at any time.</li>
+<li><b>App settings</b> and demo data in demo mode.</li>
+</ul>
+
+<h2>3. What we never collect</h2>
+<ul>
+<li>No mail bodies, attachments or contacts are uploaded;</li>
+<li>No accounts, no databases, no behavioral profiling;</li>
+<li>No behavior-targeted advertising;</li>
+<li>Nothing leaves the device except when you explicitly click an AI action.</li>
+</ul>
+
+<h2>4. Network requests that can occur</h2>
+<ol>
+<li><b>Sending/receiving mail</b>: performed with your own providers (QQ, 163, Gmail, Outlook, etc.) on your instruction;</li>
+<li><b>AI features</b>: once enabled with your own keys, the selected text is sent to the chosen provider (Agnes / DeepSeek, etc.). Off by default;</li>
+<li><b>Update checks</b>: the client periodically fetches a public version manifest hosted on GitHub Releases — it contains <b>no user identifiers or mail data</b>;</li>
+<li><b>"Connect to PC"</b>: on the same LAN, your phone talks to the MailMessage service running on your computer over HTTP. <b>This link is unencrypted</b>: message bodies and attachments are visible within the LAN. Use trusted networks only. The service listens on localhost by default; you must explicitly enable "Allow mobile connection" on the PC;</li>
+<li><b>Discover page sources</b>: if third-party sources are enabled, their content loads from those services and may be handled under their own policies. Check Settings → Integrations before enabling.</li>
+</ol>
+
+<h2>5. Ads and sponsorship</h2>
+<p>The current release ships no third-party ad SDK. Ad slots show contextual/display content only (including sponsor mails already in your mailbox), never behavior-targeted.</p>
+
+<h2>6. Children and sensitive information</h2>
+<p>Intended for users aged 14+. Mail content belongs to others — ensure you have a lawful source and the right to use it.</p>
+
+<h2>7. Your rights and deletion</h2>
+<p>Because we hold none of your data, there is nothing to export from us: uninstalling (or clearing app data) deletes everything locally; on Windows you can also delete the %APPDATA%\\MailMessage folder. Our operating entity is based in China and follows PIPL requirements; for users outside China, GDPR access/export requests have no corresponding data on our side.</p>
+
+<h2>8. Changes</h2>
+<p>Updates are published on this site; material changes will be announced in-app.</p>
+
+<h2>9. Contact</h2>
+<p>Open an issue at <a href="https://github.com/sylvanxiao2/MailMessages" target="_blank" rel="noopener">sylvanxiao2/MailMessages</a>, or reach us via the <a href="./">official site</a>.</p>
+`,
+
+      'page.terms.title': 'Terms of Service · MailMessage',
+      'page.terms.desc': 'MailMessage Terms of Service: what the software does, your obligations, open-source licenses, disclaimers and governing law.',
+      'page.terms.h2': 'Terms of Service',
+      'terms.body.html': `
+<h2>1. Scope</h2>
+<p>These Terms of Service ("Terms") form an agreement between you and Xiaohui Ge Investment (Wenchang) Group Co., Ltd. ("we") for downloading, installing and using MailMessage (the "Software"), covering the Windows / macOS / Android clients. By continuing to use it you acknowledge and accept these Terms.</p>
+
+<h2>2. The service</h2>
+<ul>
+<li>MailMessage is a local-first email client: aggregating your own mailboxes, chat-style reading and composing, optional AI assistance, and features such as "Connect to PC".</li>
+<li>It is free to use and may contain display ads and sponsorship entries. Some capabilities may later be offered via subscription or in-app purchase, with pricing and scope clearly indicated.</li>
+</ul>
+
+<h2>3. Your obligations</h2>
+<ul>
+<li>Do not use the Software for unlawful purposes (spam, phishing, malware distribution, etc.);</li>
+<li>Your use of each mailbox account must comply with that provider's terms, and you must have a lawful source of and right to use the mail content;</li>
+<li>Do not reverse-engineer, strip open-source notices, or redistribute under our brand. Personal modifications are allowed as long as the applicable open-source licenses are respected.</li>
+</ul>
+
+<h2>4. Open source and IP</h2>
+<p>The Software is built on open-source components (Electron, React, Ant Design Mobile, Vite, imapflow, nodemailer, Capacitor, etc.), whose copyrights remain with their authors under their respective licenses (see About → Open Source in the app). Our name, logo and interface design rights belong to us.</p>
+
+<h2>5. Disclaimers</h2>
+<ul>
+<li>The Software is provided "as is"; we make no implied warranties of merchantability or fitness for a particular purpose;</li>
+<li>Mail sync depends on your providers; we are not responsible for third-party availability, security or compliance;</li>
+<li>The "Connect to PC" link is unencrypted on the LAN — assess the risk before enabling (see Privacy Policy section 4).</li>
+</ul>
+
+<h2>6. Limitation of liability</h2>
+<p>To the extent permitted by law, we are not liable for indirect, consequential or lost-profit damages arising from use or inability to use the Software. Our aggregate liability is capped at the amount you actually paid for the Software (currently free, so the cap is zero).</p>
+
+<h2>7. Changes to the Terms</h2>
+<p>We may update these Terms from time to time; material changes will be announced on the official site or in-app. Continued use after a change means acceptance.</p>
+
+<h2>8. Governing law and contact</h2>
+<p>These Terms are governed by the laws of the People's Republic of China. Contact and feedback: <a href="https://github.com/sylvanxiao2/MailMessages" target="_blank" rel="noopener">sylvanxiao2/MailMessages</a>.</p>
+`,
+    },
+  }
+  for (const lang of Object.keys(LEGAL_DICT)) {
+    Object.assign(DICT[lang], LEGAL_DICT[lang])
+  }
+
   // ---------- 引擎 ----------
   const STORE_KEY = 'mm-lang'
   let cur = null
@@ -245,10 +439,12 @@
     document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
     document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n) })
     document.querySelectorAll('[data-i18n-html]').forEach(el => { el.innerHTML = t(el.dataset.i18nHtml) })
+    // 页面级标题/描述：body[data-page="xxx"] 时优先取 'page.xxx.title'，缺省回退全站通用
+    const pageKey = (document.body && document.body.dataset.page) || ''
     const titleEl = document.getElementById('i18n-title')
-    if (titleEl) titleEl.textContent = t('page.title')
+    if (titleEl) titleEl.textContent = (pageKey && t('page.' + pageKey + '.title')) || t('page.title')
     const descEl = document.getElementById('i18n-desc')
-    if (descEl) descEl.setAttribute('content', t('page.desc'))
+    if (descEl) descEl.setAttribute('content', (pageKey && t('page.' + pageKey + '.desc')) || t('page.desc'))
     const btn = document.getElementById('langBtn')
     if (btn) {
       btn.textContent = lang === 'zh' ? 'EN' : '中文'
