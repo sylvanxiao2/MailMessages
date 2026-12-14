@@ -15,9 +15,9 @@
       'hero.cta_win': '下载 Windows 版',
       'hero.cta_mac': '下载 macOS 版',
 
-      'hero.badge.html': 'v0.2.0 · <b>Windows / macOS 已发布</b> · 移动端开发中',
+      'hero.badge.html': 'v0.2.0 · <b>四端安装包已就绪</b>（桌面 + 移动）',
       'hero.h1.html': '邮信 <span class="en">MailMessage</span>',
-      'hero.slogan.html': '邮件，就该像微信一样简单。<br />把 QQ、163、Gmail、Outlook 收进同一个会话式收件箱，数据只留在你的电脑上。',
+      'hero.slogan.html': '邮件，就该像微信一样简单。<br />把 QQ、163、Gmail、Outlook 收进同一个会话式收件箱，数据只留在你自己的设备上。',
       'hero.cta_guide': '查看安装指南',
       'hero.note': 'Windows 10 / 11（x64）· macOS 12+ 通用 · 免费下载使用',
 
@@ -67,9 +67,9 @@
       'hero.cta_win': 'Download for Windows',
       'hero.cta_mac': 'Download for macOS',
 
-      'hero.badge.html': 'v0.2.0 · <b>Windows / macOS out now</b> · Mobile in progress',
+      'hero.badge.html': 'v0.2.0 · <b>Ready for all four platforms</b> (desktop + mobile)',
       'hero.h1.html': '<span class="en">MailMessage</span>',
-      'hero.slogan.html': 'Email should be as simple as messaging.<br />QQ, 163, Gmail and Outlook in one chat-style inbox — and your data never leaves your computer.',
+      'hero.slogan.html': 'Email should be as simple as messaging.<br />QQ, 163, Gmail and Outlook in one chat-style inbox — and your data never leaves your own devices.',
       'hero.cta_guide': 'View install guide',
       'hero.note': 'Windows 10 / 11 (x64) · macOS 12+ universal · Free to download',
 
