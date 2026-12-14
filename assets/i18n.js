@@ -112,7 +112,7 @@
     zh: {
       'ins.page.title': '安装与使用指南 · 邮信 MailMessage',
       'ins.block.title': '安装与使用指南',
-      'ins.block.ver': '当前版本 v0.2.0 · Windows / macOS',
+      'ins.block.ver': '当前版本 v0.2.0 · Windows / macOS / Android / iOS',
       'ins.toc.win': 'Windows',
       'ins.toc.mac': 'macOS',
       'ins.toc.and': 'Android',
@@ -177,7 +177,7 @@
     en: {
       'ins.page.title': 'Install & Usage Guide · MailMessage',
       'ins.block.title': 'Install & Usage Guide',
-      'ins.block.ver': 'Current version v0.2.0 · Windows / macOS',
+      'ins.block.ver': 'Current version v0.2.0 · Windows / macOS / Android / iOS',
       'ins.toc.win': 'Windows',
       'ins.toc.mac': 'macOS',
       'ins.toc.and': 'Android',
