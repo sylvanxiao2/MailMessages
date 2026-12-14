@@ -133,22 +133,58 @@
       <h3 id="android" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-android"/></svg><span data-i18n="ins.and.h3">Android</span></h3>
       <div class="steps">
         <div class="step">
-          <div class="step-no">!</div>
+          <div class="step-no">1</div>
           <div>
-            <h3 data-i18n="ins.and.t">即将推出</h3>
-            <p data-i18n-html="ins.and.b.html">Android 版本正在开发中，不进应用市场，将在本官网提供 <strong>APK 侧载包</strong> 与图文教程。届时安装流程为：下载 APK → 系统弹出「未知来源」提示时在设置中允许该浏览器/文件管理器安装 → 打开后绑定邮箱使用。可以先收藏本页，上线后会第一时间更新。</p>
+            <h3 data-i18n="ins.and.s1.t">下载 APK 安装包</h3>
+            <p data-i18n-html="ins.and.s1.b.html">在<a href="./">官网首页</a>点「下载 Android 版」，或从 GitHub Release 下载 <code>MailMessage-0.2.0-android.apk</code>（约 3.6 MB，Android 8.0+）。也可直接访问固定链接：<code>github.com/sylvanxiao2/MailMessages/releases/latest/download/MailMessage-0.2.0-android.apk</code>。</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-no">2</div>
+          <div>
+            <h3 data-i18n="ins.and.s2.t">允许「未知来源」并安装</h3>
+            <p data-i18n-html="ins.and.s2.b.html">点开下载好的 APK，系统会询问是否允许该浏览器 / 文件管理器安装应用，按提示开启后继续（不同品牌的入口略有差异，一般就在弹窗内）。安装包已用项目自签证书签名，可对照 Release 页面提供的 sha256 校验。</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-no">3</div>
+          <div>
+            <h3 data-i18n="ins.and.s3.t">打开使用</h3>
+            <p data-i18n-html="ins.and.s3.b.html">首次打开可先用内置演示数据体验会话式收件箱；在「我 → 设置」绑定你的邮箱即可真实收发，全部数据只留在这台手机上。后续版本会继续以 APK 形式在本页更新。</p>
           </div>
         </div>
       </div>
 
       <!-- ============ iOS ============ -->
       <h3 id="ios" style="font-size:20px;margin:48px 0 6px"><svg class="ic sec-ic"><use href="#i-ios"/></svg><span data-i18n="ins.ios.h3">iOS</span></h3>
+      <p data-i18n-html="ins.ios.b.html" style="margin-bottom:22px">iPhone / iPad 采用同一个安装包（ipa）。当前包体为<b>未签名</b>状态：不进 App Store，需用侧载工具以你的 Apple ID 自签安装。以下为最省事的路径（AltStore 同理）。</p>
       <div class="steps">
         <div class="step">
-          <div class="step-no">!</div>
+          <div class="step-no">1</div>
           <div>
-            <h3 data-i18n="ins.ios.t">即将推出 · 受苹果政策限制</h3>
-            <p data-i18n-html="ins.ios.b.html">iPhone / iPad 侧载比安卓复杂：苹果要求安装包必须经开发者账号签名。不进 App Store 的可行方式为自签工具（如 AltStore / Sideloadly，需 Apple ID、签名 7 天后需续签）或 TestFlight 测试名额。项目组正在评估最省事的方案，包体与教程将在上线时随官网一同公布。可以关注 GitHub 仓库动态。</p>
+            <h3 data-i18n="ins.ios.s1.t">下载 ipa 安装包</h3>
+            <p data-i18n-html="ins.ios.s1.b.html">打开 GitHub 仓库的 <a href="https://github.com/sylvanxiao2/MailMessages/actions/workflows/build-ios.yml">Actions · build-ios</a> 页，在<b>最新一次成功的运行</b>里下载 Artifacts 中的 <code>ios-ipa-unsigned</code>（解压得到 <code>MailMessage-0.2.0-ios-unsigned.ipa</code>，iPhone / iPad 通用，约 0.8 MB；Artifacts 自构建起保留 90 天）。</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-no">2</div>
+          <div>
+            <h3 data-i18n="ins.ios.s2.t">用 Sideloadly 安装</h3>
+            <p data-i18n-html="ins.ios.s2.b.html">电脑安装 <a href="https://sideloadly.io" target="_blank" rel="noopener">Sideloadly</a>（支持 Windows / macOS），iPhone 用数据线连接并在弹窗里点「信任」。打开 Sideloadly 把 ipa 拖进去，输入你的 Apple ID（仅用于自签名），点 <b>Start</b> 等待完成。</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-no">3</div>
+          <div>
+            <h3 data-i18n="ins.ios.s3.t">信任开发者证书</h3>
+            <p data-i18n-html="ins.ios.s3.b.html">首次打开前先信任证书：设置 → 通用 → VPN与设备管理 → 选中你的 Apple ID 证书 → 点「信任」。之后即可正常打开邮信。</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="step-no">4</div>
+          <div>
+            <h3 data-i18n="ins.ios.s4.t">关于 7 天签名</h3>
+            <p data-i18n-html="ins.ios.s4.b.html">免费 Apple ID 自签有效期 <b>7 天</b>：到期后重新用 Sideloadly 安装一遍即可，应用内数据不受影响。若日后注册苹果开发者账号（$99/年），可自行签名一年，我们也会改用 TestFlight 分发正式包。</p>
           </div>
         </div>
       </div>
