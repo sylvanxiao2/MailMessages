@@ -5,9 +5,22 @@ import express from 'express'
 import { createApp } from './api.mjs'
 import { createSync } from './sync.mjs'
 import * as vault from './vault.mjs'
+import { fetchFeed } from './rss.mjs'
+import * as feeds from './feeds.mjs'
 
 const engine = createSync()
 const app = createApp({ engine })
+// RSS 订阅轮询：启动即补一轮（停服期间错过的更新），此后每 30min 一次；失败只记 lastError，不打断其他源
+const FEED_INTERVAL = 30 * 60 * 1000
+const feedTick = async (first) => {
+  if (!feeds.list().length) return
+  await feeds.syncAll(fetchFeed, (s, r) => {
+    if (r.error) console.log(`[feeds] ${s.name} 同步失败：${r.error}`)
+    else if (!first && r.added) console.log(`[feeds] ${s.name} 新增 ${r.added} 篇`)
+  })
+}
+setTimeout(() => feedTick(true).catch(() => { /* 首抓失败已落在各源 lastError */ }), 3000)
+setInterval(() => feedTick(false).catch(() => { /* 单源失败不影响其余 */ }), FEED_INTERVAL)
 // 生产期单进程同时服务 dist/ 静态文件与 API（spec §2）；开发期 dist 不存在则仅 API（Vite 代理 /api）
 const dist = join(import.meta.dirname, '..', 'dist')
 if (existsSync(dist)) app.use(express.static(dist))

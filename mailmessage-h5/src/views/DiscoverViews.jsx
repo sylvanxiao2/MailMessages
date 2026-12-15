@@ -9,7 +9,9 @@ import { Cell, Card, EmptyBox, Hint, NavTextBtn, NotFound, PageNav, SrcTags, pro
 export function Rss() {
   S.useStore()
   const feeds = S.scopedFeeds()
-  const subscribed = new Set(feeds.map(f => f.url).filter(Boolean))
+  // 与服务端 CONFLICT 同口径（去尾斜杠）：已订阅的源不再出现在下方推荐列表
+  const subscribed = new Set(feeds.map(f => String(f.url || '').replace(/\/$/, '')).filter(Boolean))
+  const recs = S.RSS_PRESETS.filter(p => !subscribed.has(p.url.replace(/\/$/, '')))
   const add = async () => {
     const v = await promptDialog({ title: '订阅新源', defaultValue: 'https://example.com/feed.xml', okText: '订阅' })
     if (v != null) S.rssAdd(v)
@@ -27,7 +29,7 @@ export function Rss() {
                   icon={<span style={{ fontSize: 15, fontWeight: 800 }}>{f.icon}</span>} iconBg={f.color}>
                   <div className="cbody">
                     <div className="ctitle">{f.name} <SrcTags ids={[f.account]} /></div>
-                    <div className="csub">{f.desc} · {f.articles.length} 篇文章</div>
+                    <div className="csub">{f.lastError ? `同步失败 · ${f.lastError}` : `${f.desc || f.url} · ${f.articles.length} 篇`}{f.lastSync ? ` · ${S.fmtAgo(Date.now() - f.lastSync)}更新` : ''}</div>
                   </div>
                   {un ? <span className="adm-badge-content" style={{ position: 'static', transform: 'none', minWidth: 18, height: 18, borderRadius: 9, display: 'inline-grid', placeItems: 'center', padding: '0 5px', background: 'var(--red)', color: 'var(--on-red)', fontSize: 11, fontWeight: 600 }}>{un}</span> : null}
                 </Cell>
@@ -35,19 +37,19 @@ export function Rss() {
             })}
           </Card>
         ) : <EmptyBox title={S.scopeLabel() + '暂无订阅源'} desc="从下方推荐源挑一个，或点右上角「订阅」输入地址" />}
-        <div className="sec-label">推荐源（实测可用 · 点开即订阅）</div>
-        <Card>
-          {S.RSS_PRESETS.map(p => {
-            const done = subscribed.has(p.url)
-            return (
-              <Cell key={p.url} onClick={done ? undefined : () => S.rssAdd(p.url, p.name)}
-                icon={<span style={{ fontSize: 14, fontWeight: 800 }}>{p.name[0]}</span>}
-                iconBg={done ? '#C8C8CD' : S.AV_COLORS[S.RSS_PRESETS.indexOf(p) % S.AV_COLORS.length]}
-                title={p.name} sub={p.desc}
-                extra={done ? <span className="hint">已订阅</span> : undefined} />
-            )
-          })}
-        </Card>
+        {recs.length ? (
+          <>
+            <div className="sec-label">推荐源（实测可用 · 点开即订阅）</div>
+            <Card>
+              {recs.map(p => (
+                <Cell key={p.url} onClick={() => S.rssAdd(p.url, p.name)}
+                  icon={<span style={{ fontSize: 14, fontWeight: 800 }}>{p.name[0]}</span>}
+                  iconBg={S.AV_COLORS[S.RSS_PRESETS.indexOf(p) % S.AV_COLORS.length]}
+                  title={p.name} sub={p.desc} />
+              ))}
+            </Card>
+          </>
+        ) : null}
         <Hint line={`订阅以摘要邮件投递 · 新订阅归入当前邮箱（${S.scopeLabel()}）`} title="RSS 订阅说明"
           full="订阅源以「摘要邮件」的形式投递到对应邮箱，阅读文章会自动标记对应邮件为已读；新订阅归入当前邮箱。推荐源地址均已实测可访问。" />
       </div>
@@ -61,14 +63,16 @@ export function Feed({ params }) {
   const fa = S.getState().accounts.find(a => a.id === f.account)
   return (
     <>
-      <PageNav title={f.name} sub={`${f.desc} · ${fa ? S.acctLabel(fa) + ' 邮箱' : ''}`} />
+      <PageNav title={f.name} sub={`${f.desc || f.url}${fa ? ' · ' + S.acctLabel(fa) + ' 邮箱' : ''}`}
+        right={<NavTextBtn onClick={() => S.syncFeed(f.id)}>刷新</NavTextBtn>} />
       <div className="scroll">
+        {f.lastError ? <Hint line={`上次同步失败：${f.lastError}（可点右上角「刷新」重试）`} /> : null}
         <Card style={{ marginTop: 10 }}>
           {f.articles.map(a => (
             <div className="feed-item" key={a.id} onClick={() => S.openArticle(f.id, a.id)}>
               <h4>{!a.read && <span className="unread-dot" />}<span>{a.title}</span></h4>
               <p>{a.summary}</p>
-              <div className="meta">{S.fmtList(Date.now() - a.time)} · {a.read ? '已读' : '未读'}</div>
+              <div className="meta">{a.ts ? S.fmtAgo(Date.now() - a.ts) : (a.time ? S.fmtAgo(a.time) : '')} · {a.link ? <a href={a.link} target="_blank" rel="noopener noreferrer" onClick={e => e.stopPropagation()}>查看原文 ↗</a> : null} · {a.read ? '已读' : '未读'}</div>
             </div>
           ))}
         </Card>
@@ -87,10 +91,11 @@ export function Article({ params }) {
       <div className="scroll">
         <div className="article">
           <h2>{a.title}</h2>
-          <div className="meta">{f.name} · {S.fmtFull(Date.now() - a.time)} · 约 {Math.ceil(a.body.join('').length / 400)} 分钟读完</div>
+          <div className="meta">{f.name}{a.ts ? ' · ' + S.fmtAgo(Date.now() - a.ts) : ''} · 约 {Math.ceil(a.body.join('').length / 400)} 分钟读完</div>
           {a.body.map((p, i) => <p key={i}>{p}</p>)}
-          <Hint line={`本文投递自订阅邮件，已自动标记为已读`} title="订阅邮件"
-            full={`本文投递自订阅邮件《${a.title}》，已自动标记为已读。`} />
+          {a.link ? <p><a className="btn sm" href={a.link} target="_blank" rel="noopener noreferrer">查看原文 ↗</a></p> : null}
+          <Hint line="本文为订阅源摘要投递，阅读后已自动标记为已读" title="订阅邮件"
+            full={`本文投递自订阅源「${f.name}」，阅读后已自动标记为已读。摘要之外的完整内容请前往原文查看。`} />
         </div>
       </div>
     </>
@@ -324,9 +329,10 @@ export function Todo() {
     </>
   )
 }
+/* 演示汇率只保留给 demo 模式（完全离线）；live 的真实汇率由本机服务从 open.er-api.com 获取 */
 const RATES = { USD: 7.12, EUR: 7.78, JPY: 0.047, GBP: 9.05, HKD: 0.91 }
 const CUR_NAMES = { USD: '美元', EUR: '欧元', JPY: '日元', GBP: '英镑', HKD: '港币' }
-export function Fx() {
+function FxDemo() {
   S.useStore()
   const state = S.getState()
   const cur = state.fxSel || 'USD', amt = state.fxAmt ?? 100
@@ -359,7 +365,76 @@ export function Fx() {
     </>
   )
 }
-export function Weather() {
+export function Fx() {
+  S.useStore()
+  const state = S.getState()
+  const live = S.mode() === 'live'
+  useEffect(() => { if (live) S.loadFx() }, [])
+  if (!live) return <FxDemo />
+  const fx = state.fxData || {}
+  const rates = fx.rates || null
+  const cur = state.fxSel || 'USD', amt = state.fxAmt ?? 100
+  const list = rates ? Object.keys(rates) : []
+  return (
+    <>
+      <PageNav title="汇率换算" sub={rates ? `open.er-api.com · ${S.fmtAgo(Date.now() - fx.ts)}更新` : '小程序 · 全邮箱通用'} />
+      <div className="scroll">
+        {fx.error ? <div className="ad-note error">{fx.error}</div> : null}
+        <div className="form-block">
+          <div className="form-row"><label>金额</label>
+            <Input className="field" type="number" value={String(amt)} onChange={v => { state.fxAmt = Math.max(0, parseFloat(v) || 0); S.save() }} min={0} />
+          </div>
+          <div className="form-row" style={{ alignItems: 'flex-start' }}>
+            <label style={{ paddingTop: 8 }}>币种</label>
+            <div className="field">
+              <Selector value={[cur]} onChange={v => { if (v[0]) { state.fxSel = v[0]; S.save() } }}
+                options={list.map(k => ({ label: `${k} ${CUR_NAMES[k] || ''}`, value: k }))} />
+            </div>
+          </div>
+        </div>
+        {rates && rates[cur] != null ? (
+          <>
+            <div className="fx-result">
+              <div className="fv">¥ {(amt * rates[cur]).toFixed(2)}</div>
+              <div className="fl">{amt} {cur} ≈ 人民币（1 {cur} = {rates[cur]} CNY）</div>
+            </div>
+            <div className="sec-label">参考汇率（1 外币 = ? 人民币）</div>
+            <Card style={{ marginTop: 0 }}>
+              {list.map(k => <div className="fx-row" key={k}><span>1 {k}</span><span className="r">¥ {rates[k].toFixed(rates[k] < 1 ? 3 : 2)}</span></div>)}
+            </Card>
+            <Hint line="参考汇率来自 open.er-api.com（每日更新），非银行牌价，实际以银行为准" title="汇率说明"
+              full={`汇率数据来自 open.er-api.com（每日更新的参考汇率，最近更新：${fx.updated || '未知'}），仅供换算参考，实际兑换以银行牌价为准。数据经本机服务代理获取，不经过任何云端账号。`} />
+          </>
+        ) : <EmptyBox title={fx.error ? '暂时无法获取汇率' : '正在获取汇率…'} desc="首次获取约需几秒；离线或失败时会在这里提示" />}
+      </div>
+    </>
+  )
+}
+
+/* WMO 天气码（Open-Meteo weather_code）→ emoji + 中文描述 */
+const wmoOf = c => {
+  if (c === 0) return ['☀️', '晴']
+  if (c <= 2) return ['⛅', '多云']
+  if (c === 3) return ['☁️', '阴']
+  if (c === 45 || c === 48) return ['🌫️', '雾']
+  if (c >= 51 && c <= 57) return ['🌦️', '毛毛雨']
+  if (c >= 61 && c <= 67) return ['🌧️', '雨']
+  if (c >= 71 && c <= 77) return ['🌨️', '雪']
+  if (c >= 80 && c <= 82) return ['🌦️', '阵雨']
+  if (c >= 85 && c <= 86) return ['🌨️', '阵雪']
+  if (c >= 95) return ['⛈️', '雷暴']
+  return ['🌡️', '未知']
+}
+const dayLabel = date => {
+  const d = new Date(date + 'T00:00:00'), t = new Date()
+  t.setHours(0, 0, 0, 0)
+  const diff = Math.round((d.getTime() - t.getTime()) / 86400e3)
+  if (diff === 0) return '今天'
+  if (diff === 1) return '明天'
+  if (diff > 1 && diff < 7) return '周' + '日一二三四五六'[d.getDay()]
+  return `${d.getMonth() + 1}/${d.getDate()}`
+}
+function WeatherDemo() {
   return (
     <>
       <PageNav title="今日天气" sub="小程序 · 演示数据 · 全邮箱通用" />
@@ -376,6 +451,50 @@ export function Weather() {
         </div>
         <Hint line="周六晴，12~19°——西径山徒步的好天气" title="徒步建议"
           full="周六晴，12~19°——西径山徒步的好天气，记得给徒步群发封确认邮件。" />
+      </div>
+    </>
+  )
+}
+export function Weather() {
+  S.useStore()
+  const live = S.mode() === 'live'
+  useEffect(() => { if (live) S.loadWeather() }, [])
+  if (!live) return <WeatherDemo />
+  const w = S.getState().weather || {}
+  const d = w.data
+  const changeCity = async () => {
+    const v = await promptDialog({ title: '切换城市', defaultValue: w.city || '杭州', okText: '查看' })
+    if (v == null) return
+    const ok = await S.setWeatherCity(v)
+    const err = S.getState().weather.error
+    S.toast(ok ? `已切换到 ${S.getState().weather.city}` : (err || '没有找到该城市'))
+  }
+  const [, ct] = wmoOf(d?.current?.code ?? -1)
+  const today = d?.days && d.days[0]
+  const tip = d ? `${ct}，${Math.round(today.lo)}~${Math.round(today.hi)}°` : ''
+  return (
+    <>
+      <PageNav title="今日天气" sub={d ? `数据来源 Open-Meteo · ${S.fmtAgo(Date.now() - d.ts)}更新` : '小程序 · 全邮箱通用'}
+        right={<NavTextBtn onClick={changeCity}>城市</NavTextBtn>} />
+      <div className="scroll">
+        {w.error ? <div className="ad-note error">{w.error}</div> : null}
+        {!d && !w.error ? <div className="ad-note">正在获取天气…</div> : null}
+        {d ? (
+          <>
+            <div className="wx-hero">
+              <div className="wcity"><Icon name="location" size={15} /> {d.city.name}{[d.city.admin1, d.city.country].filter(Boolean).length ? ` · ${[d.city.admin1, d.city.country].filter(Boolean).join(' · ')}` : ''}</div>
+              <div className="wtemp">{Math.round(d.current.t)}°</div>
+              <div className="wdesc">{ct} · 体感 {Math.round(d.current.feels)}° · 湿度 {d.current.humidity}% · 风速 {Math.round(d.current.wind)} km/h</div>
+            </div>
+            <div className="wx-days">
+              {d.days.slice(0, 5).map(x => { const [i, t] = wmoOf(x.code); return (
+                <div className="wx-day" key={x.date}><div className="d">{dayLabel(x.date)}</div><div className="i">{i}</div><div className="t">{Math.round(x.lo)}~{Math.round(x.hi)}°</div></div>
+              ) })}
+            </div>
+            <Hint line={tip ? `今日${tip} · 点右上角「城市」可切换` : '点右上角「城市」可切换所在城市'} title="天气数据来源"
+              full="天气数据来自 Open-Meteo（开放气象数据，转载需署名），由本机服务每 10 分钟刷新一次。实际出行请以气象部门发布为准。" />
+          </>
+        ) : null}
       </div>
     </>
   )

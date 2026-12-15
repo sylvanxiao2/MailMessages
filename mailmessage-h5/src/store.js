@@ -38,6 +38,16 @@ export function fmtList(ts) {
   return `${d.getMonth() + 1}/${d.getDate()}`
 }
 export function fmtFull(ts) { const d = new Date(ts); return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${fmtClock(ts)}` }
+/** 「多久以前」：入参是毫秒差值（不是时间戳）。用于同步时间与文章发布时间的相对展示 */
+export function fmtAgo(ms) {
+const m = Math.max(0, Number(ms) || 0)
+if (m < 60e3) return '刚刚'
+if (m < 3600e3) return `${Math.floor(m / 60e3)} 分钟前`
+if (m < 86400e3) return `${Math.floor(m / 3600e3)} 小时前`
+if (m < 7 * 86400e3) return `${Math.floor(m / 86400e3)} 天前`
+if (m < 30 * 86400e3) return `${Math.floor(m / (7 * 86400e3))} 周前`
+return `${Math.floor(m / (30 * 86400e3))} 个月前`
+}
 export function fmtDiv(ts) { const d = new Date(ts); return d.toDateString() === new Date().toDateString() ? fmtClock(ts) : fmtList(ts) + ' ' + fmtClock(ts) }
 // 与 server/mapper.mjs 同口径（收信侧的附件体积由服务端格式化，发信侧选文件要在本地显示，两处必须长得一样）
 export function fmtSize(b) {
@@ -169,6 +179,9 @@ function seed() {
     bestReact: {},
     bestMem: {},
     snoozed: [],
+    // 发现页小工具：live 模式经本机服务取真实天气/汇率；demo 模式保留演示数据
+    weather: { city: '杭州', data: null, ts: 0, error: '' },
+    fxData: { rates: null, updated: '', quote: '', ts: 0, error: '' },
     entered: false,
   }
 }
@@ -190,6 +203,9 @@ if (!state.settings.theme) state.settings.theme = 'paper'
 
 /* 补齐联系人归属与订阅/广告/待办的来源字段（与 legacy normalizeScope 一致） */
 ;(function normalizeScope() {
+  // 旧存档兼容：小工具字段可能缺省。必须放最前——live 零账号时下面会提前 return，放后面永远补不上
+  if (!state.weather || typeof state.weather !== 'object') state.weather = { city: '杭州', data: null, ts: 0, error: '' }
+  if (!state.fxData || typeof state.fxData !== 'object') state.fxData = { rates: null, updated: '', quote: '', ts: 0, error: '' }
   const prim = state.accounts.find(a => a.primary) || state.accounts[0]
   if (!prim) { state.filter = 'all'; return } // live 可合法零账号（未绑定/全解绑）
   const home = id => state.accounts.some(a => a.id === id) ? id : prim.id
@@ -360,7 +376,12 @@ function resetSearch() {
   ui.searchHits = null; ui.searchSource = ''; ui.searchErr = ''; ui.searching = false; ui.searchHasMore = false
 }
 export function goMain(tab) { ui.stack = [{ name: 'main', params: { tab } }]; ui.navDir = 'pop'; resetSearch(); emit() }
-export function setTab(tab) { const top = topView(); if (top.name === 'main') { top.params = { tab }; resetSearch(); emit() } }
+export function setTab(tab) {
+  const top = topView()
+  if (top.name === 'main') { top.params = { tab }; resetSearch(); emit(); return }
+  // PC 宽屏双栏：栈顶是会话详情时，底部导航按「回主界面」处理（回到单栏所选模块，与会话返回同效）
+  goMain(tab)
+}
 
 /* ================= Toast（每个动作独立，可撤销） ================= */
 export function toast(msg, undoFn) {
@@ -691,18 +712,94 @@ export const RSS_PRESETS = [
   { name: 'IEEE Spectrum', url: 'https://spectrum.ieee.org/feeds', desc: '工程与前沿科技 · 英文' },
   { name: 'The Verge', url: 'https://www.theverge.com/rss/index.xml', desc: '科技·文化·评测 · 英文' },
 ]
-export function rssAdd(v, name) {
-  if (!/^https?:\/\/.+\..+/.test(v || '')) { toast('请输入有效的订阅地址'); return false }
-  const host = v.replace(/^https?:\/\//, '').split('/')[0]
-  state.feeds.push({ id: uid(), account: (scopeAcct() || primaryAcct() || { id: '' }).id, url: v, name: name || host, icon: (name || host)[0].toUpperCase(), color: AV_COLORS[state.feeds.length % AV_COLORS.length], desc: name ? '精选推荐源' : '自定义订阅源', articles: [
-    { id: uid(), title: `欢迎订阅 ${host}`, summary: '这是该订阅源投递的第一封摘要邮件。', time: 0, read: false, body: [`你已成功订阅 ${host}。`, '此后该源的更新将以摘要邮件的形式投递到这里，阅读即标记已读。', '（演示原型：不会真实抓取网络内容。）'] },
-  ] })
-  save(); toast(`已订阅 ${name || host}（${scopeLabel()}）`); return true
+/* 服务端 feed 记录 → 本地视图结构。icon/color 纯展示派生，不持久化在服务端；
+   正文段落按摘要切分（订阅只承诺「摘要投递」，原文一键跳转，不做全文镜像） */
+const parasOf = summary => {
+const t = String(summary || '').trim()
+if (!t) return ['（该源没有摘要，请点底部链接阅读原文）']
+const out = []
+for (let i = 0; i < t.length; i += 180) out.push(t.slice(i, i + 180))
+return out.length <= 6 ? out : [...out.slice(0, 6), `……（节选，全文见原文链接）`]
+}
+const feedFromApi = (f, idx) => {
+const host = String(f.url).replace(/^https?:\/\//, '').split('/')[0]
+const name = f.name || host
+return {
+id: f.id, account: f.account || '', url: f.url, name,
+icon: name[0].toUpperCase(), color: AV_COLORS[(idx == null ? state.feeds.length : idx) % AV_COLORS.length],
+desc: f.desc || '', lastSync: f.lastSync || 0, lastError: f.lastError || '',
+articles: (f.articles || []).map(a => ({ id: a.id, title: a.title, summary: a.summary || '', link: a.link || '', ts: a.ts, read: !!a.read, body: parasOf(a.summary) })),
+}
+}
+/** live：把服务端订阅全量接进本地（服务端是唯一事实源；本地不产生订阅数据） */
+async function liveFetchFeeds() {
+const data = await req('/feeds')
+state.feeds = (data.feeds || []).map((f, i) => feedFromApi(f, i))
+}
+export async function rssAdd(v, name) {
+if (!/^https?:\/\/.+\..+/.test(v || '')) { toast('请输入有效的订阅地址'); return false }
+const host = v.replace(/^https?:\/\//, '').split('/')[0]
+if (getMode() === 'live') {
+try {
+const data = await req('/feeds', { method: 'POST', body: { url: v, name: name || undefined, account: (scopeAcct() || primaryAcct() || { id: '' }).id } })
+state.feeds.push(feedFromApi(data.feed, state.feeds.length)); save()
+toast(`已订阅 ${data.feed.name}（${scopeLabel()}）`)
+return true
+} catch (e) { toast(e.hint || e.message || '订阅失败，请确认地址可访问'); return false }
+}
+state.feeds.push({ id: uid(), account: (scopeAcct() || primaryAcct() || { id: '' }).id, url: v, name: name || host, icon: (name || host)[0].toUpperCase(), color: AV_COLORS[state.feeds.length % AV_COLORS.length], desc: name ? '精选推荐源' : '自定义订阅源', articles: [
+{ id: uid(), title: `欢迎订阅 ${host}`, summary: '这是该订阅源投递的第一封摘要邮件。', time: 0, read: false, body: [`你已成功订阅 ${host}。`, '此后该源的更新将以摘要邮件的形式投递到这里，阅读即标记已读。'] },
+] })
+save(); toast(`已订阅 ${name || host}（${scopeLabel()}）`); return true
+}
+export async function syncFeed(id) {
+const f = state.feeds.find(x => x.id === id)
+if (!f) return
+try {
+const r = await req(`/feeds/${encodeURIComponent(id)}/sync`, { method: 'POST' })
+await liveFetchFeeds(); save()
+toast(r.error ? `同步失败：${r.error}` : (r.added ? `新增 ${r.added} 篇` : '已是最新'))
+} catch (e) { toast(e.hint || e.message || '同步失败，请稍后重试') }
 }
 export function openArticle(fid, aid) {
-  const f = state.feeds.find(x => x.id === fid), a = f?.articles.find(x => x.id === aid)
-  if (!a) return
-  a.read = true; save(); push('article', { fid, aid })
+const f = state.feeds.find(x => x.id === fid), a = f?.articles.find(x => x.id === aid)
+if (!a) return
+a.read = true; save()
+if (getMode() === 'live') req(`/feeds/${encodeURIComponent(fid)}/read`, { method: 'POST', body: { aid } }).catch(() => { /* 已读上报失败只是计数差，不打断阅读 */ })
+push('article', { fid, aid })
+}
+
+/* ---- 发现页小工具：今日天气 / 汇率换算（仅 live 联网；失败保留上次数据并在页面上提示） ---- */
+export async function loadWeather(force) {
+if (getMode() !== 'live') return
+// 兜底：字段因旧存档缺失时先补齐再取用，绝不把 TypeError 抛成静默死亡
+const w = state.weather && typeof state.weather === 'object' ? state.weather : (state.weather = { city: '杭州', data: null, ts: 0, error: '' })
+if (!force && w.data && Date.now() - w.ts < 10 * MIN) return
+try {
+const data = await req('/tools/weather?city=' + encodeURIComponent(w.city))
+state.weather = { ...w, city: (data.city && data.city.name) || w.city, data, ts: Date.now(), error: '' }
+save()
+} catch (e) { state.weather = { ...w, error: e.hint || e.message || '获取失败，请稍后重试' }; emit() }
+}
+export async function setWeatherCity(city) {
+const v = String(city || '').trim().slice(0, 40)
+if (!v) return false
+const prev = state.weather
+state.weather = { ...prev, city: v, data: null, error: '' }
+await loadWeather(true)
+// 失败且原来有可用数据：城市与预报回滚到上一座，只把错误提示留在页面上
+if (state.weather.error && prev.data) state.weather = { ...prev, error: state.weather.error }
+return !state.weather.error
+}
+export async function loadFx(force) {
+if (getMode() !== 'live') return
+const f = state.fxData && typeof state.fxData === 'object' ? state.fxData : (state.fxData = { rates: null, updated: '', quote: '', ts: 0, error: '' })
+if (!force && f.rates && Date.now() - f.ts < 60 * MIN) return
+try {
+const data = await req('/tools/fx')
+state.fxData = { ...f, rates: data.rates || null, updated: data.updated || '', quote: data.quote || '', ts: Date.now(), error: '' }
+save()
+} catch (e) { state.fxData = { ...f, error: e.hint || e.message || '获取失败，请稍后重试' }; emit() }
 }
 export function adDismiss(id) {
   providerOf('ads').dismiss(adRawOf(id))
@@ -994,22 +1091,24 @@ export function aiReady() {
   const ai = state.settings.ai || {}
   return !!(ai.enabled && ai.apiKey && ai.endpoint)
 }
-/** 统一的 OpenAI 兼容对话请求：30s 超时，错误透传服务商 message */
+/** 统一的 OpenAI 兼容对话请求：经本机服务代理转发（与 RSS/小工具同构），浏览器不直连模型接口——
+    Agnes 这类无 CORS 头的端点在浏览器必挂（实测 Failed to fetch），移动端 WebView 同理；
+    服务端做 https/内网地址校验与 60s 超时。30s 前端兜底，错误沿用 req 的 code/hint 体系 */
 async function aiChat(ai, messages) {
   const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null
-  const timer = ctl && setTimeout(() => ctl.abort(), 30000)
+  let timedOut = false
+  const timer = ctl && setTimeout(() => { timedOut = true; ctl.abort() }, 30000)
   try {
-    const resp = await fetch(ai.endpoint, {
+    const data = await req('/ai/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${ai.apiKey}` },
-      body: JSON.stringify({ model: ai.model || 'deepseek-chat', stream: false, messages }),
+      body: { endpoint: ai.endpoint, model: ai.model || 'deepseek-chat', apiKey: ai.apiKey, messages },
       signal: ctl ? ctl.signal : undefined,
     })
-    const data = await resp.json().catch(() => ({}))
-    if (!resp.ok) throw new Error((data && data.error && data.error.message) || `接口返回 ${resp.status}`)
-    const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
-    if (!text) throw new Error('接口没有返回内容')
-    return String(text).trim()
+    if (!data || !data.text) throw new Error('接口没有返回内容')
+    return String(data.text).trim()
+  } catch (e) {
+    if (timedOut) throw new Error('生成超时，请稍后重试')
+    throw e
   } finally {
     if (timer) clearTimeout(timer)
   }
@@ -1127,6 +1226,7 @@ export async function liveRefresh() {
   if (state.filter !== 'all' && !state.accounts.some(a => a.id === state.filter)) state.filter = 'all'
   const cur = liveAcct()
   if (cur) { try { await liveFetchThreads(cur.id) } catch (e) { liveStatus[cur.id] = 'offline' } }
+  try { await liveFetchFeeds() } catch (e) { /* 订阅拉取失败不打断邮件主流程；离线时保持本地已有订阅 */ }
   liveSyncUi(); save()
 }
 export function liveRetry() {

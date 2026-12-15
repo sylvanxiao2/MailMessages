@@ -20,20 +20,27 @@ const S = await import('./store.js')
 const hit = (account, subject) => ({ account, folder: 'Trash', uid: 1, messageId: `<${account}@x>`, subject })
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 
-test('RSS：推荐源全部 https 且信息完整；订阅落库名称/地址，坏地址拒绝', () => {
+test('RSS：推荐源全部 https 且信息完整；订阅落库名称/地址，坏地址拒绝', async () => {
   const st = S.getState(); const keep = st.feeds; st.feeds = []
-  assert.ok(S.RSS_PRESETS.length >= 8)
-  assert.ok(S.RSS_PRESETS.every(p => /^https:\/\//.test(p.url) && p.name && p.desc), '预置源必须全部 https')
-  assert.equal(S.rssAdd('ftp://x.com/a'), false)
-  assert.equal(S.rssAdd('not-a-url'), false)
-  assert.ok(S.rssAdd('https://sspai.com/feed', '少数派'))
-  assert.ok(S.rssAdd('https://example.com/my.xml'))
-  const feeds = st.feeds
-  assert.equal(feeds[0].name, '少数派')
-  assert.equal(feeds[0].url, 'https://sspai.com/feed')
-  assert.match(feeds[0].desc, /精选/)
-  assert.equal(feeds[1].name, 'example.com')
-  st.feeds = keep
+  // live 模式下订阅会打服务端去真实抓取，本用例只验本地校验与落库形状
+  const keepMode = globalThis.localStorage.getItem('mailmessage-mode')
+  globalThis.localStorage.setItem('mailmessage-mode', 'demo')
+  try {
+    assert.ok(S.RSS_PRESETS.length >= 8)
+    assert.ok(S.RSS_PRESETS.every(p => /^https:\/\//.test(p.url) && p.name && p.desc), '预置源必须全部 https')
+    assert.equal(await S.rssAdd('ftp://x.com/a'), false)
+    assert.equal(await S.rssAdd('not-a-url'), false)
+    assert.ok(await S.rssAdd('https://sspai.com/feed', '少数派'))
+    assert.ok(await S.rssAdd('https://example.com/my.xml'))
+    const feeds = st.feeds
+    assert.equal(feeds[0].name, '少数派')
+    assert.equal(feeds[0].url, 'https://sspai.com/feed')
+    assert.match(feeds[0].desc, /精选/)
+    assert.equal(feeds[1].name, 'example.com')
+  } finally {
+    st.feeds = keep
+    keepMode === null ? globalThis.localStorage.removeItem('mailmessage-mode') : globalThis.localStorage.setItem('mailmessage-mode', keepMode)
+  }
 })
 
 test('回收站迟到响应不得覆盖新账号清单', async () => {
@@ -254,7 +261,7 @@ test('AI 速览：只取近 24h 对方来信并截断', () => {
   st.threads = keepThreads
 })
 
-test('AI 速览：按 OpenAI 格式外发并把结果写回，接口异常有错误态', async () => {
+test('AI 速览：经本机服务代理外发并把结果写回，接口异常有错误态', async () => {
   const st = S.getState()
   const keepThreads = st.threads, keepAi = JSON.parse(JSON.stringify(st.settings.ai)), keepD = S.ui.aiDigest, keepFetch = globalThis.fetch
   st.threads = [{ id: 'ai-x', type: 'single', peer: 'p', account: 'a', unread: 1,
@@ -263,16 +270,19 @@ test('AI 速览：按 OpenAI 格式外发并把结果写回，接口异常有错
   let called = null
   globalThis.fetch = async (url, opts) => {
     called = { url: String(url), headers: opts.headers, body: JSON.parse(opts.body) }
-    return { ok: true, json: async () => ({ choices: [{ message: { content: '要点一\n要点二' } }] }) }
+    return { ok: true, status: 200, json: async () => ({ text: '要点一\n要点二' }) }
   }
   const d1 = await S.runAiDigest()
   assert.equal(d1.error, undefined)
   assert.match(d1.body, /要点一/)
-  assert.equal(called.url, 'https://x/chat')
-  assert.equal(called.headers.Authorization, 'Bearer sk-test')
+  assert.equal(called.url, '/api/ai/chat', '浏览器只打本机服务，不直连模型接口')
+  assert.equal(called.body.endpoint, 'https://x/chat')
+  assert.equal(called.body.apiKey, 'sk-test')
   assert.equal(called.body.model, 'm1')
+  assert.equal(Array.isArray(called.body.messages), true)
+  assert.ok(called.body.messages.some(m => m.role === 'user' && /排期/.test(m.content)), '来信内容进了 prompt')
   assert.equal(S.ui.aiDigest.title.includes('1 封'), true)
-  globalThis.fetch = async () => ({ ok: false, status: 429, json: async () => ({ error: { message: '余额不足' } }) })
+  globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ code: 'AI_HTTP', message: '余额不足', hint: '模型接口拒绝了这次请求，请核对密钥与模型 ID' }) })
   const d2 = await S.runAiDigest()
   assert.match(d2.error, /余额不足/, '接口错误进入错误态')
   st.threads = keepThreads; st.settings.ai = keepAi; S.ui.aiDigest = keepD; globalThis.fetch = keepFetch
@@ -301,20 +311,21 @@ test('写信 AI 助手：点采用才落稿，接口异常有错误态', async (
   let called = null
   globalThis.fetch = async (url, opts) => {
     called = { url: String(url), headers: opts.headers, body: JSON.parse(opts.body) }
-    return { ok: true, json: async () => ({ choices: [{ message: { content: '润色后正文' } }] }) }
+    return { ok: true, status: 200, json: async () => ({ text: '润色后正文' }) }
   }
   const d1 = await S.runAiCompose('polish')
   assert.equal(d1.error, undefined)
   assert.match(d1.text, /润色后正文/)
-  assert.equal(called.url, 'https://x/chat')
-  assert.equal(called.headers.Authorization, 'Bearer sk-test')
+  assert.equal(called.url, '/api/ai/chat', '浏览器只打本机服务，不直连模型接口')
+  assert.equal(called.body.endpoint, 'https://x/chat')
+  assert.equal(called.body.apiKey, 'sk-test')
   assert.equal(called.body.model, 'm1')
   assert.match(called.body.messages[1].content, /原稿内容/, '原稿进了 prompt')
   assert.equal(S.ui.draft.body, '原稿内容', '生成后未采用前不落稿')
   S.applyAiCompose()
   assert.equal(S.ui.draft.body, '润色后正文', '采用后覆盖正文')
   assert.equal(S.ui.aiCompose, null, '采用后清空结果卡片')
-  globalThis.fetch = async () => ({ ok: false, status: 500, json: async () => ({ error: { message: '服务异常' } }) })
+  globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ code: 'AI_HTTP', message: '服务异常', hint: '模型接口拒绝了这次请求，请核对密钥与模型 ID' }) })
   const d2 = await S.runAiCompose('shorten')
   assert.match(d2.error, /服务异常/, '接口错误进入错误态')
   st.settings.ai = { enabled: false, endpoint: '', model: '', apiKey: '' }

@@ -39,7 +39,7 @@ const bootEngine = async (t, opts) => {
   PRESETS.mock.imap.port = m.imapPort
   const rec = vault.add({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' })
   const eng = createSync()
-  t.after(() => eng.stop(rec.id))
+  t.after(() => { eng.stop(rec.id); vault.remove(rec.id) })
   await withTimeout(eng.start(rec.id), 8000, 'start')
   await waitStatus(eng, rec.id, 'ready')
   return { m, rec, eng }

@@ -260,7 +260,8 @@ export function BindLive() {
             : <div className="form-row"><label>{kind === 'app-password' ? '专用密码' : '授权码'}</label><Input className="field" value={secret} onChange={v => { setSecret(v); setErr(null); saveDraft({ secret: v }) }} placeholder="仅发送到本机服务加密保存" type="password" /></div>}
         </div>
         <div className="list-foot" style={{ textAlign: 'left', paddingTop: 4 }}>
-          {kind === 'oauth2' ? KIND_HINTS[kind] : <>
+          {kind === 'oauth2' ? <>{KIND_HINTS[kind]}{' '}
+            <button className="textlink" onClick={() => S.push('helpAuthCode', { provider, kind })}>如何创建应用？查看步骤 ›</button></> : <>
             {KIND_HINTS[kind]}{' '}
             <button className="textlink" onClick={() => S.push('helpAuthCode', { provider, kind })}>如何获取{kind === 'app-password' ? '应用专用密码' : '授权码'}？查看步骤 ›</button>
           </>}
@@ -279,6 +280,8 @@ export function BindLive() {
 const AUTH_HELP = {
   qq: {
     name: 'QQ 邮箱',
+    // entry：直达入口（PC 端由 Electron shell.openExternal 走系统浏览器；移动端 WebView 待 Browser 插件补齐）
+    entry: [['打开 mail.qq.com', 'https://mail.qq.com']],
     steps: [
       '登录 mail.qq.com，进入「设置 → 账号」',
       '找到「POP3/IMAP/SMTP/CardDAV/CalDAV/Exchange 服务」并展开',
@@ -289,6 +292,7 @@ const AUTH_HELP = {
   },
   '163': {
     name: '网易 163 邮箱',
+    entry: [['打开 mail.163.com', 'https://mail.163.com']],
     steps: [
       '登录 mail.163.com，进入「设置 → POP3/SMTP/IMAP」',
       '开启「IMAP/SMTP 服务」',
@@ -299,6 +303,7 @@ const AUTH_HELP = {
   },
   gmail: {
     name: 'Gmail',
+    entry: [['账号安全性', 'https://myaccount.google.com/security'], ['应用专用密码', 'https://myaccount.google.com/apppasswords']],
     steps: [
       '到 myaccount.google.com →「安全性」，先开启「两步验证」',
       '同一页搜索「应用专用密码」，选择「邮件 / 其他（自定义名称）」生成 16 位密码',
@@ -307,15 +312,32 @@ const AUTH_HELP = {
     ],
     servers: [['IMAP 接收', 'imap.gmail.com · 993 · SSL'], ['SMTP 发送', 'smtp.gmail.com · 465 · SSL']],
   },
+  outlook: {
+    name: 'Outlook',
+    // OAuth 只能从浏览器发起；到 outlook.live.com 登录你的账号
+    entry: [['登录 Outlook', 'https://outlook.live.com/mail/'], ['应用注册 · Azure 门户', 'https://portal.azure.com/#blade/Microsoft_AAD_RegisteredApps/ApplicationsListBlade']],
+    steps: [
+      '在 Azure 门户「应用注册」→「新注册」：名称随意（如 MailMessage）；支持的账户类型选「任何组织目录中的账户 + 个人 Microsoft 账户」；重定向 URI 选 Web，填 http://127.0.0.1:8787/api/oauth/callback',
+      '注册完成后，在「概述」页复制「应用程序(客户端) ID」',
+      '左侧「API 权限」→「添加权限」→「Office 365 Exchange Online」→「委托的权限」，勾选 IMAP.AccessAsUser.All 与 SMTP.Send，然后「代表你的组织授予管理员许可」（仅工作/学校账号需要；个人账号无需）',
+      '回到绑定页粘贴 Client ID，点「去授权」，用该 Outlook 账号登录即完成',
+    ],
+    servers: [['IMAP 接收', 'outlook.office365.com · 993 · SSL'], ['SMTP 发送', 'smtp.office365.com · 587 · STARTTLS']],
+  },
 }
 export function HelpAuthCode({ params }) {
   const p = AUTH_HELP[params.provider] || AUTH_HELP.qq
-  const title = params.provider === 'gmail' ? '获取应用专用密码' : '获取授权码'
+  const title = params.provider === 'outlook' ? 'Outlook · 应用注册指引' : params.provider === 'gmail' ? '获取应用专用密码' : '获取授权码'
   return (
     <>
       <PageNav title={title} />
       <div className="scroll">
-        <div className="sec-label">{p.name} · 四步拿到凭据</div>
+        <div className="sec-label">{params.provider === 'outlook' ? 'Outlook · 四步建好应用再授权' : `${p.name} · 四步拿到凭据`}</div>
+        {p.entry && (
+          <div className="help-entries">
+            {p.entry.map(([label, url]) => <a key={url} className="help-entry" href={url} target="_blank" rel="noopener noreferrer">↗ {label}</a>)}
+          </div>
+        )}
         <div className="form-block">
           <ol className="help-steps">
             {p.steps.map((s, i) => <li key={i}>{s}</li>)}
@@ -325,7 +347,7 @@ export function HelpAuthCode({ params }) {
         <div className="form-block">
           {p.servers.map(([k, v]) => <div className="form-row" key={k}><label>{k}</label><span className="val">{v}</span></div>)}
         </div>
-        <button className="mm-btn primary block" onClick={() => S.pop()}>我已拿到凭据，回去绑定</button>
+        <button className="mm-btn primary block" onClick={() => S.pop()}>{params.provider === 'outlook' ? '我已建好应用，回去授权' : '我已拿到凭据，回去绑定'}</button>
         <div className="list-foot" style={{ textAlign: 'left' }}>拿到后回到绑定页粘贴即可；凭据只提交到本机服务加密保存。</div>
       </div>
     </>
@@ -368,7 +390,7 @@ export function Settings() {
   return (
     <>
       <PageNav title="设置" />
-      <div className="scroll">
+      <div className="scroll settings-scroll">
         <div className="sec-label">新邮件</div>
         <div className="form-block">
           <div className="form-row" onClick={e => { if (!e.target.closest('.adm-switch')) S.toggleSetting('notify') }}><label>接收通知</label><span style={{ flex: 1 }} /><Switch checked={s.notify} onChange={() => S.toggleSetting('notify')} /></div>
@@ -459,7 +481,6 @@ export function Settings() {
           {typeof window !== 'undefined' && isCap() ? (
             <Cell title="连接电脑" sub={getSvc() ? `已连接 ${getSvc()}` : '连电脑上运行的邮信，同步真实邮件'} onClick={() => S.push('connectPc')} />
           ) : null}
-          <Cell title="三方接入" sub="广告 / 游戏 / 小程序数据源" onClick={() => S.push('adapters')} />
           {typeof window === 'undefined' || !window.mailmsg ? (
             <Cell title="数据模式" sub={S.mode() === 'live' ? '真实邮箱 · 经本地服务收发' : '演示数据 · 本地模拟，不联网'}
               extra={<Switch checked={S.mode() === 'live'} aria-label="数据模式" onChange={v => {
@@ -472,7 +493,12 @@ export function Settings() {
           <div className="form-row"><label>本地占用</label><span className="val">{(JSON.stringify(state).length / 1024).toFixed(1)} KB</span></div>
         </div>
         <Card style={{ marginTop: 0 }}>
-          <Cell title="导出演示数据" sub="下载当前状态的 JSON 快照" onClick={S.exportData} />
+          <Cell title="导出数据" sub="下载当前状态的 JSON 快照" onClick={S.exportData} />
+        </Card>
+        {/* 三方接入是给内容源提供方用的（自填外部接口），普通用户默认本地数据即可，故远离主路径 */}
+        <div className="sec-label">接入方入口</div>
+        <Card style={{ marginTop: 0 }}>
+          <Cell title="三方接入" sub="广告 / 游戏 / 小程序数据源 · 面向内容源提供方" onClick={() => S.push('adapters')} />
         </Card>
         <button className="mm-btn danger block" onClick={async () => {
           if (await confirmDialog({ title: '退出登录？', content: '将清空本机演示数据并回到欢迎页。', okText: '退出', danger: true })) S.logout()

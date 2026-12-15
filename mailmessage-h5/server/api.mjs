@@ -9,6 +9,9 @@ import { buildThreads } from './mapper.mjs'
 import { createWechat } from './wechat.mjs'
 import { jdQuery, DEFAULT_BIZ } from './jd.mjs'
 import { prepareOutboundAttachments } from './attachment.mjs'
+import { fetchFeed, RssError } from './rss.mjs'
+import * as feeds from './feeds.mjs'
+import { weatherOf, fxRates } from './tools.mjs'
 
 // OAuth redirect_uri 固定 8787：PORT env 可改监听端口，但服务商侧登记的回调地址不变，
 // 改 PORT 后 OAuth 回调将失效（spec §2.1；入口 index.mjs 同步提示）
@@ -53,12 +56,21 @@ const HINTS = {
   // 注意与服务商侧的 AUTH_FAILED（授权码不对，400）区分：LOGIN_FAILED 是「本站门禁没过」，
   // 两者混用会让 401 抢掉既有 IMAP 鉴权失败的 400 契约
   LOGIN_FAILED: '口令不正确',
+  RSS_FAILED: '无法抓取该订阅源，请稍后重试或在网页端确认地址可访问',
+  PARSE: '该地址不是有效的 RSS/Atom 订阅源，请填写 feed 地址（通常以 /feed 或 .xml 结尾）',
+  HTTP: '订阅源返回了异常状态码，请确认地址可公开访问',
+  TOOLS_NET: '暂时连不上天气/汇率服务，请稍后重试',
+  TOOLS_HTTP: '天气/汇率服务返回了异常状态码，请稍后重试',
+  TOOLS_PARSE: '天气/汇率服务返回了无法识别的数据，请稍后重试',
+  AI_NET: '连不上模型接口，请检查网络后重试',
+  AI_HTTP: '模型接口拒绝了这次请求，请核对密钥与模型 ID',
+  AI_TIMEOUT: '模型接口超时，请稍后重试',
 }
 // brief Step 3 错误归一 helper；VALIDATION 的 hint 按 message（brief HINTS 表：VALIDATION→按 message）
 // 未归一（无 code）的意外错误只回固定文本：底层 message 可能带绝对路径或库内部信息，不进响应
 // e.hint 优先：同一错误码在不同监听端口下要给出能真正打开的地址
 const fail = (res, e, st = 400) => res.status(st).json({ code: e.code || 'SERVER', message: e.code ? e.message : '服务内部错误，请稍后重试', hint: e.hint || (e.code === 'VALIDATION' ? e.message : HINTS[e.code] || '请稍后重试') })
-const statusFor = e => e.code === 'NOT_FOUND' || e.code === 'THREAD_NOT_FOUND' || e.code === 'MESSAGE_NOT_FOUND' ? 404 : e.code === 'ATTACHMENT_TOO_LARGE' ? 413
+const statusFor = e => e.code === 'NOT_FOUND' || e.code === 'THREAD_NOT_FOUND' || e.code === 'MESSAGE_NOT_FOUND' ? 404 : e.code === 'ATTACHMENT_TOO_LARGE' ? 413 : e.code === 'CONFLICT' ? 409
   : e.code === 'AUTH_REQUIRED' || e.code === 'LOGIN_FAILED' ? 401
   : e.code === 'AUTH_LOCKED' ? 429
   : e.code === 'NOT_LOOPBACK' || e.code === 'AUTH_NOT_CONFIGURED' ? 403 : (!e.code || e.code === 'SERVER') ? 500 : 400
@@ -187,6 +199,10 @@ app.get('/api/auth/status', (req, res) => {
     const { provider, email, kind, secret } = req.body || {}
     if (!provider || !email || !kind || !secret) throw err('VALIDATION', '缺少必填字段：provider/email/kind/secret')
     if (kind === 'oauth2') throw err('VALIDATION', 'oauth2 请通过 /api/oauth/start 授权绑定')
+    // 同一邮箱只允许一条账户记录：按 email 归一判重（大小写不敏感），重复直接拒绑
+    if (vault.list().some(r => String(r.email).toLowerCase() === String(email).toLowerCase())) {
+      throw err('CONFLICT', '该邮箱已绑定，无需重复绑定；如需重绑请先在账户列表解绑')
+    }
     assertKind(provider, kind) // mock 门禁在调用时读 MAILMSG_MOCK
     await trialConnect(provider, { user: email, pass: secret }) // 先试连成功才落库
     const rec = vault.add({ provider, email, kind, secret })
@@ -222,6 +238,10 @@ app.get('/api/auth/status', (req, res) => {
     if (!s || s.expiresAt < Date.now()) throw err('VALIDATION', 'OAuth state 无效或已过期，请重新发起授权')
     if (error || !code) throw err('VALIDATION', '授权被拒绝或缺少 code，请重新发起授权')
     const tok = await exchangeCode(s.provider, s.clientId, code, s.verifier, REDIRECT_URI)
+    // 同一邮箱判重：重复授权不再落第二条（浏览器跳转无 toast 通道，静默回首页）
+    if (vault.list().some(r => String(r.email).toLowerCase() === String(s.email).toLowerCase())) {
+      res.redirect(302, '/#/?entered=1&tab=me'); return
+    }
     await trialConnect(s.provider, { user: s.email, accessToken: tok.access }) // XOAUTH2 试连成功才落库
     const rec = vault.add({ provider: s.provider, email: s.email, kind: 'oauth2', clientId: s.clientId, oauth: { access: tok.access, refresh: tok.refresh, expiresAt: tok.expiresAt } })
     await engine.start(rec.id)
@@ -433,6 +453,92 @@ app.get('/api/auth/status', (req, res) => {
   // 微信开放标签跳转小程序所需的 JS-SDK 签名：只回传 appId/timestamp/nonceStr/signature，
   // 服务号 appsecret 与 jsapi_ticket 永不出现在响应里；未配置凭据时 ready:false + 可行动 hint
   app.get('/api/wechat/config', wrap(async (req, res) => res.json(await wx.configFor(String(req.query.url || '')))))
+
+  // RSS 订阅：抓取与解析全在本机服务内完成（浏览器不直连目标站点）。写操作只认 loopback，读操作走通用门禁
+  app.get('/api/feeds', wrap(async (req, res) => {
+    const subs = feeds.list().map(s => ({ ...s, articles: feeds.articlesOf(s.id) }))
+    res.json({ feeds: subs })
+  }))
+  // 订阅：先抓一次再落库，抓不到就不留半条记录；重复源按地址归一拒订
+  app.post('/api/feeds', requireLoopback, wrap(async (req, res) => {
+    const url = String((req.body && req.body.url) || '').trim()
+    if (!/^https?:\/\/.+\..+/.test(url)) throw err('VALIDATION', '请输入有效的订阅地址')
+    if (feeds.list().some(s => s.url.replace(/\/$/, '') === url.replace(/\/$/, ''))) throw err('CONFLICT', '这个源已经订阅过了')
+    const sub = feeds.add({ url, name: String((req.body && req.body.name) || '').trim() || undefined, account: String((req.body && req.body.account) || '') })
+    const r = await feeds.sync(sub, fetchFeed)
+    if (r.error) { feeds.remove(sub.id); throw new RssError(r.error, r.code) }
+    res.json({ feed: { ...feeds.get(sub.id), articles: feeds.articlesOf(sub.id) }, added: r.added })
+  }))
+  app.delete('/api/feeds/:id', requireLoopback, wrap(async (req, res) => {
+    const sub = feeds.get(req.params.id)
+    if (!sub) throw err('NOT_FOUND', '订阅源不存在')
+    feeds.remove(sub.id)
+    res.json({ ok: true })
+  }))
+  // 手动刷新：单源即时抓取（后台每 30min 也会轮询一次全部源）
+  app.post('/api/feeds/:id/sync', requireLoopback, wrap(async (req, res) => {
+    const sub = feeds.get(req.params.id)
+    if (!sub) throw err('NOT_FOUND', '订阅源不存在')
+    const r = await feeds.sync(sub, fetchFeed)
+    res.json({ added: r.added, error: r.error || '', lastSync: (feeds.get(sub.id) || {}).lastSync || 0 })
+  }))
+  // 阅读即已读：与「打开会话清未读」同口径
+  app.post('/api/feeds/:id/read', wrap(async (req, res) => {
+    const sub = feeds.get(req.params.id)
+    if (!sub) throw err('NOT_FOUND', '订阅源不存在')
+    feeds.markRead(sub.id, String((req.body && req.body.aid) || ''))
+    res.json({ ok: true })
+  }))
+
+  // 发现页小工具（今日天气 / 汇率换算）：与 RSS 同构——外部接口只由本机服务代理访问。
+  // city 走 geocoding 模糊匹配，故只做长度限制（注入由 encodeURIComponent 负责）
+  app.get('/api/tools/weather', wrap(async (req, res) => {
+    const city = String(req.query.city || '').trim().slice(0, 40)
+    if (!city) throw err('VALIDATION', '请填写城市名')
+    res.json(await weatherOf(city))
+  }))
+  app.get('/api/tools/fx', wrap(async (req, res) => res.json(await fxRates())))
+
+// AI（速览 / 写信助手）：与 RSS、小工具同构——模型接口只由本机服务代理访问，浏览器不直连。
+// 浏览器直连 Agnes 这类无 CORS 头的端点必挂（实测 Failed to fetch），移动端 WebView 更严格。
+// endpoint 限 https 且拒绝内网地址：本机服务可被局域网口令访问，不能变成 SSRF 跳板。
+const AI_TIMEOUT = 60_000
+const isPrivateHost = host => {
+  const h = String(host || '').toLowerCase()
+  if (!h || h.includes(':')) return true // 空主机 / IPv6（含 ::1、IPv4-mapped）一律拒
+  if (h === 'localhost' || h.endsWith('.localhost')) return true
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(h)) return false // 域名：DNS 解析在本机，公网域名不拦
+  const p = h.split('.').map(Number)
+  return p[0] === 10 || p[0] === 127 || p[0] === 0 || p[0] === 169 && p[1] === 254
+    || p[0] === 172 && p[1] >= 16 && p[1] <= 31 || p[0] === 192 && p[1] === 168
+}
+app.post('/api/ai/chat', wrap(async (req, res) => {
+  const b = req.body || {}
+  const endpoint = String(b.endpoint || '').trim().slice(0, 300)
+  let host = ''
+  try { const u = new URL(endpoint); if (u.protocol !== 'https:') throw new Error('non-https'); host = u.hostname } catch { throw err('VALIDATION', '接口地址必须是 https:// 开头的外网地址') }
+  if (isPrivateHost(host)) throw err('VALIDATION', '接口地址不能是内网/回环地址')
+  const apiKey = String(b.apiKey || '').trim()
+  if (!apiKey) throw err('VALIDATION', '缺少密钥')
+  const messages = Array.isArray(b.messages) ? b.messages.slice(0, 20)
+    .filter(m => m && typeof m.content === 'string' && m.content.trim())
+    .map(m => ({ role: m.role === 'assistant' ? 'assistant' : m.role === 'system' ? 'system' : 'user', content: String(m.content).slice(0, 8000) })) : []
+  if (!messages.length) throw err('VALIDATION', '消息内容为空')
+  let resp
+  try {
+    resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: String(b.model || 'deepseek-chat').slice(0, 80), stream: false, messages }),
+      signal: AbortSignal.timeout(AI_TIMEOUT),
+    })
+  } catch (e) { throw err(e.name === 'TimeoutError' ? 'AI_TIMEOUT' : 'AI_NET', e.message) }
+  const data = await resp.json().catch(() => ({}))
+  if (!resp.ok) throw err('AI_HTTP', (data && data.error && data.error.message) || `模型接口返回 ${resp.status}`)
+  const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content
+  if (!text) throw err('AI_HTTP', '模型接口没有返回内容')
+  res.json({ text: String(text) })
+}))
 
   // 京粉（京东联盟）商品查询：密钥只在 loopback 请求体里过手，服务端签名转发 api.jd.com，不落盘不写日志。
   // method 固定 jd.union.open.goods.query；biz 允许前端传关键词/分页（白名单字段），默认销量降序前 20。

@@ -33,7 +33,7 @@ test('绑定→线程→发信→已读→SSE 全链路 + 错误归一 + mock �
   let acc
   // 偏差补充：失败路径也清理——停 engine（防退避重连定时器拖住进程）、强关 srv 全部连接
   // （断言失败时 SSE reader 未 cancel，srv.close 会一直等开放连接）、关 mock
-  t.after(async () => { if (acc) engine.stop(acc); if (srv.listening) { srv.close(); srv.closeAllConnections() } await mock.close() })
+  t.after(async () => { if (acc) { engine.stop(acc); vault.remove(acc) } if (srv.listening) { srv.close(); srv.closeAllConnections() } await mock.close() })
   await new Promise(r => srv.once('listening', r)) // 偏差补充：listen 异步，address() 须待 listening（brief 原样取 null.port 会崩）
   const base = `http://127.0.0.1:${srv.address().port}`
   const J = (p, o) => fetch(base + p, { headers: { 'Content-Type': 'application/json' }, ...o }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))
@@ -176,7 +176,7 @@ test('GET /api/attachments 取回附件字节 + 参数校验 + 超限 413', asyn
   const app = createApp({ engine })
   const srv = app.listen(0, '127.0.0.1')
   let acc
-  t.after(async () => { if (acc) engine.stop(acc); if (srv.listening) { srv.close(); srv.closeAllConnections() } await m.close() })
+  t.after(async () => { if (acc) { engine.stop(acc); vault.remove(acc) } if (srv.listening) { srv.close(); srv.closeAllConnections() } await m.close() })
   await new Promise(r => srv.once('listening', r))
   const base = `http://127.0.0.1:${srv.address().port}`
   const J = (p, o) => fetch(base + p, { headers: { 'Content-Type': 'application/json' }, ...o }).then(async r => ({ status: r.status, body: await r.json().catch(() => null) }))

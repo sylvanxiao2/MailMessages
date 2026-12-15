@@ -24,10 +24,19 @@ export function buildThreads(rawMsgs, account, ownEmail) {
     const up = m.inReplyTo || (m.references || []).slice(-1)[0]
     if (up && byId.has(up)) union(m.messageId, up)
   }
+  // 无引用链的邮件再按「会话键」合并：主题首个【】/[] 前缀相同即同类通知（如【腾讯云】系列），
+  // 避免同一发件人的逐条通知各占一行；无方括号前缀时退回完整归一化主题（原行为）。
+  const subjKey = s => {
+    const ns = normSubject(s)
+    if (!ns) return ''
+    const pref = (String(s || '').match(/^\s*([【\[][^】\]]{1,20}[】\]])/) || [])[1]
+    return (pref ? pref : ns).toLowerCase()
+  }
   const subjRoot = new Map()
   for (const m of uniqueMsgs) {
     if (m.inReplyTo || (m.references || []).length) continue
-    const k = normSubject(m.subject)
+    const k = subjKey(m.subject)
+    if (!k) continue
     if (subjRoot.has(k)) union(m.messageId, subjRoot.get(k)); else subjRoot.set(k, m.messageId)
   }
   const groups = new Map()

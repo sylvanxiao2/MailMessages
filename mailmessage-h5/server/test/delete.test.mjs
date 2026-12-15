@@ -34,7 +34,8 @@ const bootEngine = async (t, opts = TRASH_BOX) => {
   PRESETS.mock.imap.port = m.imapPort
   const rec = vault.add({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' })
   const eng = createSync()
-  t.after(() => eng.stop(rec.id))
+  // 收尾连 vault 记录一起删：HTTP 绑定有同邮箱判重，残留会让后续用例 409
+  t.after(() => { eng.stop(rec.id); vault.remove(rec.id) })
   await withTimeout(eng.start(rec.id), 8000, 'start')
   await waitStatus(eng, rec.id, 'ready')
   return { m, rec, eng }
@@ -90,7 +91,7 @@ test('并发回收站清单与彻底删除不得串箱：清除只命中 Trash U
   PRESETS.mock.imap.port = m.imapPort
   const rec = vault.add({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' })
   const eng = createSync()
-  t.after(async () => { eng.stop(rec.id); await m.close() })
+  t.after(async () => { eng.stop(rec.id); vault.remove(rec.id); await m.close() })
   await withTimeout(eng.start(rec.id), 8000, 'start')
   await waitStatus(eng, rec.id, 'ready')
   const listing = eng.trashList(rec.id)
@@ -125,7 +126,7 @@ test('回收站清除与并发搜索不得借 mailbox 串箱，同 UID 收件箱
   PRESETS.mock.imap.port = m.imapPort
   const rec = vault.add({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' })
   eng = createSync()
-  t.after(async () => { eng.stop(rec.id); await m.close() })
+  t.after(async () => { eng.stop(rec.id); vault.remove(rec.id); await m.close() })
   await withTimeout(eng.start(rec.id), 8000, 'start')
   await waitStatus(eng, rec.id, 'ready')
   const purge = eng.purgeMessages(rec.id, [{ folder: 'Trash', uid: 1 }])
@@ -303,7 +304,7 @@ test('无 COPYUID 时删除只认领 UIDNEXT 之后的新副本，不误认同�
   PRESETS.mock.imap.port = m.imapPort
   const rec = vault.add({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' })
   const eng = createSync()
-  t.after(async () => { eng.stop(rec.id); await m.close() })
+  t.after(async () => { eng.stop(rec.id); vault.remove(rec.id); await m.close() })
   await withTimeout(eng.start(rec.id), 8000, 'start')
   await waitStatus(eng, rec.id, 'ready')
   const out = await withTimeout(eng.deleteMessages(rec.id, [{ folder: 'INBOX', uid: 1 }]), 8000, 'delete without COPYUID')
@@ -365,7 +366,7 @@ test('syncing 与 offline 时删除、恢复、彻底删除统一拒绝，不降
   PRESETS.mock.imap.port = m.imapPort
   const rec = vault.add({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' })
   const eng = createSync()
-  t.after(async () => { eng.stop(rec.id); await m.close() })
+  t.after(async () => { eng.stop(rec.id); vault.remove(rec.id); await m.close() })
   const starting = eng.start(rec.id)
   await withTimeout(entered, 8000, 'initial fetch')
   assert.equal(eng.status(rec.id), 'syncing')
@@ -442,7 +443,7 @@ test('HTTP：POST /api/messages/delete + /restore + /purge + GET /api/trash 与�
   const srv = app.listen(0, '127.0.0.1')
   let id
   t.after(async () => {
-    if (id) engine.stop(id)
+    if (id) { engine.stop(id); vault.remove(id) }
     if (srv.listening) { srv.close(); srv.closeAllConnections() }
     await m.close()
   })

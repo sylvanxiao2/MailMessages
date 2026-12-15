@@ -682,6 +682,10 @@ body.pc .view-push, body.pc .view-pop { animation: none; }
 body.pc .form-block { width: 100%; max-width: 430px; margin-left: auto; margin-right: auto; }
 body.pc .mm-btn.block { display: block; max-width: 430px; margin-left: auto; margin-right: auto; }
 body.pc .sec-label, body.pc .list-foot { max-width: 430px; margin-left: auto; margin-right: auto; }
+/* 设置页例外：整页随宽度铺开，表单与下方入口列表同宽（否则上下两半宽窄不一） */
+body.pc .settings-scroll .form-block { width: auto; max-width: none; margin-left: 12px; margin-right: 12px; }
+body.pc .settings-scroll .sec-label,
+body.pc .settings-scroll .mm-btn.block { max-width: none; }
 /* ---------- 键盘焦点与最小字号 ---------- */
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, [role="button"]:focus-visible, .adm-switch:focus-within {
   outline: 2px solid var(--primary); outline-offset: 2px;
@@ -716,6 +720,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 /* 获取授权码指引页 */
+.help-entries { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.help-entry {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 14px; border-radius: 999px; text-decoration: none;
+  background: var(--primary-soft); color: var(--primary-deep);
+  border: 1px solid #CDE8DA; font-size: 13.5px; font-weight: 600;
+}
+.help-entry:active { transform: scale(.97); }
 .help-steps { margin: 0; padding-left: 22px; line-height: 1.9; font-size: 13.5px; color: var(--ink-2); }
 .help-steps li { margin-bottom: 8px; }
 

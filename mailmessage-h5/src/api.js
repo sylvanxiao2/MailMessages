@@ -46,7 +46,7 @@ function handle(res, data, fallback) {
   throw err
 }
 
-export async function req(path, { method = 'GET', body } = {}) {
+export async function req(path, { method = 'GET', body, signal } = {}) {
   let res
   try {
     res = await fetch(baseOf() + path, {
@@ -55,6 +55,7 @@ export async function req(path, { method = 'GET', body } = {}) {
       credentials: isCross() ? 'omit' : 'same-origin',
       headers: Object.assign(body !== undefined ? { 'Content-Type': 'application/json' } : {}, authHeaders()),
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
     })
   } catch (e) {
     throw NET_ERR()
