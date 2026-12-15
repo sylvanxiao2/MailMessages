@@ -338,7 +338,7 @@ function FxDemo() {
   const cur = state.fxSel || 'USD', amt = state.fxAmt ?? 100
   return (
     <>
-      <PageNav title="汇率换算" sub="小程序 · 演示汇率 · 全邮箱通用" />
+      <PageNav title="汇率换算" sub="小程序 · 离线汇率 · 全邮箱通用" />
       <div className="scroll">
         <div className="form-block">
           <div className="form-row"><label>金额</label>
@@ -437,7 +437,7 @@ const dayLabel = date => {
 function WeatherDemo() {
   return (
     <>
-      <PageNav title="今日天气" sub="小程序 · 演示数据 · 全邮箱通用" />
+      <PageNav title="今日天气" sub="小程序 · 离线数据 · 全邮箱通用" />
       <div className="scroll">
         <div className="wx-hero">
           <div className="wcity"><Icon name="location" size={15} /> 杭州 · 西湖区</div>
@@ -576,7 +576,7 @@ const EXT_KINDS = [
   ['图片', ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'heic']],
   ['文档', ['pdf', 'doc', 'docx', 'txt', 'md', 'rtf', 'pages']],
   ['表格', ['xls', 'xlsx', 'csv', 'numbers']],
-  ['演示', ['ppt', 'pptx', 'key']],
+  ['幻灯片', ['ppt', 'pptx', 'key']],
   ['压缩包', ['zip', 'rar', '7z', 'tar', 'gz']],
 ]
 function fileKind(att) {
@@ -597,7 +597,7 @@ export function Files() {
     (kind === '全部' || fileKind(att) === kind) &&
     (!q.trim() || String(att.name || '').toLowerCase().includes(q.trim().toLowerCase())))
   const open = async (msg, att) => {
-    if (!att.part) { S.toast('演示数据没有真实字节，绑定邮箱后可在这里下载真实附件'); return }
+    if (!att.part) { S.toast('该附件不含真实文件，绑定邮箱后可在这里下载真实附件'); return }
     try {
       const url = URL.createObjectURL(await S.openAttachment(msg, att))
       if (/^image\//.test(String(att.type || '').toLowerCase())) window.open(url, '_blank') // 图片另开预览，不落地
@@ -627,7 +627,7 @@ export function Files() {
               onClick={() => open(msg, att)}>
               <span className="file-ico"><Icon name="file" size={19} /></span>
 <span className="file-meta">
-<span className="file-name">{att.name || '未命名附件'}{att.part ? '' : '（演示）'}</span>
+<span className="file-name">{att.name || '未命名附件'}{att.part ? '' : '（示例）'}</span>
 <span className="file-src">{S.threadName(thread)} · {String(msg.subject || '').slice(0, 24) || '(无主题)'} · {S.fmtFull(msg.ts)}</span>
 <span className="file-src">{att.size || ''}</span>
 </span>

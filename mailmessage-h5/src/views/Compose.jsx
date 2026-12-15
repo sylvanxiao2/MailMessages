@@ -143,7 +143,7 @@ export default function Compose() {
         ) : null}
         <div className="compose-body">
           <TextArea key={taKey} ref={bodyRef} defaultValue={draft.body} onChange={v => draft.body = v} autoSize={{ minRows: 10, maxRows: 20 }}
-            placeholder={S.mode() === 'live' ? '写下正文…（签名自动附在末尾，经本地服务真实发送）' : '写下正文…（演示：发送后对方会模拟回信，签名自动附在末尾）'} />
+            placeholder={S.mode() === 'live' ? '写下正文…（签名自动附在末尾，经本地服务真实发送）' : '写下正文…（发送后对方会模拟回信，签名自动附在末尾）'} />
         </div>
       </div>
     </>

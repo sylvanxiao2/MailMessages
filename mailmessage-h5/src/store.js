@@ -697,7 +697,7 @@ export function demoAttach(idx = ui.draft.attachments.length) {
   return { ...pool[idx % pool.length] }
 }
 export function addAttach() {
-  ui.draft.attachments.push(demoAttach()); emit(); toast('已添加演示附件')
+  ui.draft.attachments.push(demoAttach()); emit(); toast('已添加示例附件')
 }
 // 推荐订阅源：全部实测 HTTP 200 且返回 XML（RSS/Atom），按移动阅读场景挑选；死链一律不入表
 export const RSS_PRESETS = [
@@ -892,7 +892,7 @@ export function delAccount(id) {
 export function bindAccount(email, code) {
   email = email.trim()
   if (!isEmail(email)) { toast('请输入有效的邮箱地址'); return false }
-  if (code.length < 4) { toast('授权码至少 4 位（演示任意字符）'); return false }
+  if (code.length < 4) { toast('授权码至少 4 位（体验时可任意填写）'); return false }
   if (state.accounts.some(a => a.email === email)) { toast('该邮箱已绑定'); return false }
   const [provider, color] = detectProvider(email)
   state.accounts.push({ id: uid(), email, provider, color, primary: false })
@@ -934,7 +934,7 @@ export function exportData() {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000); toast('已导出 JSON 快照')
 }
 export function enterDemo(reset) {
-  if (reset) { state = seed(); toast('已重置为初始演示数据') }
+  if (reset) { state = seed(); toast('已重置为初始数据') }
   state.entered = true; save()
   ui.stack = [{ name: 'main', params: { tab: 'chats' } }]; ui.navDir = 'push'; emit()
   scheduleIncoming(true)

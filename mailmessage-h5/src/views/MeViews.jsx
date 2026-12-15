@@ -95,7 +95,7 @@ export function Accounts() {
                   <button onClick={() => S.setScope(a.id)}>查看</button>
                   <button className="del" onClick={async () => {
                     if (state.accounts.length === 1) { S.toast('至少保留一个绑定邮箱'); return }
-                    if (await confirmDialog({ title: '解绑邮箱？', content: `${a.email} 将不再接收新邮件（演示），其会话与内容归入主账号。`, okText: '解绑', danger: true })) S.delAccount(a.id)
+                    if (await confirmDialog({ title: '解绑邮箱？', content: `${a.email} 将不再接收新邮件，其会话与内容归入主账号。`, okText: '解绑', danger: true })) S.delAccount(a.id)
                   }}>解绑</button>
                 </div>
               </div>
@@ -105,7 +105,7 @@ export function Accounts() {
         <button className="mm-btn primary block" onClick={() => S.push('addAccount')}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="plus" size={15} /> 绑定新邮箱</span>
         </button>
-        <div className="list-foot" style={{ textAlign: 'left' }}>绑定的邮箱都会汇入同一个「邮件」列表；点顶部标题下拉切换邮箱后，邮件 / 通讯录 / 发现同步过滤；写信发件人跟随当前邮箱范围，全部邮箱范围时默认用主账号。演示不连接真实邮箱。</div>
+        <div className="list-foot" style={{ textAlign: 'left' }}>绑定的邮箱都会汇入同一个「邮件」列表；点顶部标题下拉切换邮箱后，邮件 / 通讯录 / 发现同步过滤；写信发件人跟随当前邮箱范围，全部邮箱范围时默认用主账号；未绑定时不会连接真实邮箱。</div>
       </div>
     </>
   )
@@ -119,7 +119,7 @@ export function AddAccount() {
       <div className="scroll">
         <div className="form-block">
           <div className="form-row"><label>邮箱地址</label><Input className="field" value={email} onChange={setEmail} placeholder="name@example.com" type="email" /></div>
-          <div className="form-row"><label>授权码</label><Input className="field" value={code} onChange={setCode} placeholder="演示：任意 4 位以上字符" type="password" /></div>
+          <div className="form-row"><label>授权码</label><Input className="field" value={code} onChange={setCode} placeholder="体验时可任意填写（4 位以上）" type="password" /></div>
         </div>
         <div className="list-foot" style={{ textAlign: 'left', paddingTop: 4 }}>支持网易 / QQ / Gmail / Outlook / 企业邮箱，将按域名自动识别服务商。</div>
         <button className="mm-btn primary block" onClick={() => S.bindAccount(email, code)}>绑定</button>
@@ -482,7 +482,7 @@ export function Settings() {
             <Cell title="连接电脑" sub={getSvc() ? `已连接 ${getSvc()}` : '连电脑上运行的邮信，同步真实邮件'} onClick={() => S.push('connectPc')} />
           ) : null}
           {typeof window === 'undefined' || !window.mailmsg ? (
-            <Cell title="数据模式" sub={S.mode() === 'live' ? '真实邮箱 · 经本地服务收发' : '演示数据 · 本地模拟，不联网'}
+            <Cell title="数据模式" sub={S.mode() === 'live' ? '真实邮箱 · 经本地服务收发' : '离线数据 · 本地模拟，不联网'}
               extra={<Switch checked={S.mode() === 'live'} aria-label="数据模式" onChange={v => {
                 if (v && !getSvc()) { S.push('connectPc'); return } // 手机壳没有配置过服务地址时先引导去连接页
                 setMode(v ? 'live' : 'demo'); location.hash = '/?entered=1&tab=chats'; location.reload()
@@ -501,7 +501,7 @@ export function Settings() {
           <Cell title="三方接入" sub="广告 / 游戏 / 小程序数据源 · 面向内容源提供方" onClick={() => S.push('adapters')} />
         </Card>
         <button className="mm-btn danger block" onClick={async () => {
-          if (await confirmDialog({ title: '退出登录？', content: '将清空本机演示数据并回到欢迎页。', okText: '退出', danger: true })) S.logout()
+          if (await confirmDialog({ title: '退出登录？', content: '将清空本机数据并回到欢迎页。', okText: '退出', danger: true })) S.logout()
         }}>退出登录</button>
         <div style={{ height: 20 }} />
       </div>
@@ -528,7 +528,7 @@ export function Signature() {
             <TextArea className="field" value={sig} onChange={setSig} rows={4} maxLength={80} />
           </div>
         </div>
-        <div className="list-foot" style={{ textAlign: 'left' }}>签名会展示在个人资料页，并发件时附在正文末尾（演示）。</div>
+        <div className="list-foot" style={{ textAlign: 'left' }}>签名会展示在个人资料页，并发件时附在正文末尾。</div>
       </div>
     </>
   )
@@ -699,7 +699,7 @@ export function About() {
 </div>
 <div className="article" style={{ paddingTop: 0 }}>
 <p>邮信是一个「以邮件为消息」的微信：每封邮件是一条聊天气泡，群发邮件自动成为群聊；发现页收纳 RSS 订阅、广告、游戏与小程序；「我」管理个人资料、绑定邮箱与设置。</p>
-<p>绑定邮箱后的收发经由本机服务完成，邮件与凭据只留在本机；未绑定时可进入演示数据体验完整功能。提供纸感浅色、深色玻璃、清新渐变三种外观风格。</p>
+<p>绑定邮箱后的收发经由本机服务完成，邮件与凭据只留在本机；未绑定时可先进入体验完整功能。提供纸感浅色、深色玻璃、清新渐变三种外观风格。</p>
 </div>
 </div>
 </>
@@ -872,7 +872,7 @@ export function ConnectPC() {
     } finally { setBusy(false) }
   }
   const disconnect = async () => {
-    if (!(await confirmDialog({ title: '断开连接？', content: `将停止同步并回到演示数据模式。`, okText: '断开', danger: true }))) return
+    if (!(await confirmDialog({ title: '断开连接？', content: `将停止同步并回到离线模式。`, okText: '断开', danger: true }))) return
     setSvc(''); setToken(''); setMode('demo')
     location.reload()
   }
