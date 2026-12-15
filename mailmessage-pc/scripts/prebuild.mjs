@@ -19,8 +19,8 @@ cpSync(distSrc, path.join(stage, 'dist'), { recursive: true })
 
 // 2) 服务端运行期文件（不含 test/ 与 data/）
 const SERVER_FILES = [
-  'index.mjs', 'api.mjs', 'attachment.mjs', 'auth.mjs', 'jd.mjs', 'mapper.mjs', 'mime.mjs',
-  'providers.mjs', 'search.mjs', 'sync.mjs', 'vault.mjs',
+  'index.mjs', 'api.mjs', 'attachment.mjs', 'auth.mjs', 'feeds.mjs', 'jd.mjs', 'mapper.mjs',
+  'mime.mjs', 'providers.mjs', 'rss.mjs', 'search.mjs', 'sync.mjs', 'tools.mjs', 'vault.mjs',
   'wechat.mjs', 'wechat-preflight.mjs',
   'package.json', 'package-lock.json',
 ]
