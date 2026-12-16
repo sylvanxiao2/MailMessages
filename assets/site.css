@@ -50,6 +50,9 @@ body {
 .nav-links { display: flex; gap: 26px; align-items: center; }
 .nav-links a { color: var(--muted); text-decoration: none; font-size: 14.5px; }
 .nav-links a:hover { color: var(--green); }
+/* 导航右侧实心 CTA 也是 a：压过上面一条的颜色，恢复白字（否则灰绿字落在绿底上看不清） */
+.nav-links a.btn { color: #fff; }
+.nav-links a.btn:hover { color: #fff; }
 .btn {
   display: inline-flex; align-items: center; gap: 8px;
   background: var(--green); color: #fff;
