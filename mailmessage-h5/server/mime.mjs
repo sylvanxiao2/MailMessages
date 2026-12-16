@@ -1,5 +1,14 @@
-const unfold = s => s.replace(/\r\n[ \t]+/g, ' ')
-const CRLF = Buffer.from('\r\n')
+const unfold = s => s.replace(/\r?\n[ \t]+/g, ' ')
+
+/* 行尾统一为 LF：QQ 网关改写投递的邮件常见 LF-only 或 CRLF/LF 混用（同一封信里
+   X-QQ-* 行走 CRLF、From/Subject 行走 LF）。旧实现从头到尾按 \r\n 切头切体，
+   遇到这类信头体分隔找不到 → 头/正文整封丢失（发件人空白、正文空白）。
+   latin1 逐字节往返等价，不改变任何高位字节语义。 */
+const normalizeEOL = buf => {
+  if (buf.indexOf(13) < 0) return buf // 无 CR：本就纯 LF
+  const s = buf.toString('latin1').replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+  return Buffer.from(s, 'latin1')
+}
 
 /* 正文解码全程保持 Buffer，直到确定 charset 才用 TextDecoder 一次性转文本。
    历史实现先把整封 raw toString('utf8')，非 UTF-8（GBK/GB18030）正文与 multipart 切割
@@ -53,15 +62,24 @@ export const attachmentsOf = node => {
 }
 
 // 头部默认按 UTF-8 读：encoded-word 是纯 ASCII 不受影响，而直接写原始 UTF-8 中文主题/发件人名的
-// 服务商（QQ/163 等）也常见，按 latin1 读会整片乱码；确实不是合法 UTF-8（GBK 原始字节）才回退 latin1
+// 服务商（QQ/163 等）也常见，按 latin1 读会整片乱码；确实不是合法 UTF-8（GBK 原始字节）才回退 latin1。
+// 回退后每个头值里的原始 8bit 字节按 GB18030 重解一次：国内服务商老信常见未套 RFC2047 的裸 GBK
+// 主题/发件人名（此时整块 head 自然不是合法 UTF-8，fix 标记才为 true，不会误伤西语 latin1）。
 const headBufToText = b => {
-  try { return unfold(new TextDecoder('utf-8', { fatal: true }).decode(b)) } catch { return unfold(b.toString('latin1')) }
+  try { return { t: unfold(new TextDecoder('utf-8', { fatal: true }).decode(b)), fix: false } }
+  catch { return { t: unfold(b.toString('latin1')), fix: true } }
 }
+// 裸 GBK 字节（以 latin1 字符形态存在）→ 中文文本；解不动就原样保留
+const fromGbkBytes = s => { try { return new TextDecoder('gb18030').decode(Buffer.from(s, 'latin1')) } catch { return s } }
 const headOf = hb => {
   const headers = new Map()
-  for (const line of headBufToText(hb).split('\r\n')) {
+  const { t, fix } = headBufToText(hb)
+  for (const line of t.split('\n')) {
     const m = line.match(/^([^:]+):(.*)$/)
-    if (m) headers.set(m[1].toLowerCase().trim(), decodeWords(m[2].trim()))
+    if (!m) continue
+    let v = decodeWords(m[2].trim())
+    if (fix && /[^\x00-\x7f]/.test(v)) v = fromGbkBytes(v)
+    headers.set(m[1].toLowerCase().trim(), v)
   }
   return headers
 }
@@ -70,13 +88,12 @@ const dispName = h => decodeWords((String(h || '').match(/filename="?([^";\r\n]+
 const idxOf = (buf, needle, from = 0) => buf.indexOf(needle, from)
 /** 段缓冲 → { headBuf, bodyBuf }；无头部分隔的序言/结语段返回 null */
 const splitHead = seg => {
-  const sep = Buffer.from('\r\n\r\n')
+  const sep = Buffer.from('\n\n')
   const i = idxOf(seg, sep)
   if (i < 0) return null
-  return { head: seg.slice(0, i), body: seg.slice(i + 4) }
+  return { head: seg.slice(0, i), body: seg.slice(i + 2) }
 }
-const trimTailCRLF = seg => {
-  if (seg.length >= 2 && seg[seg.length - 2] === 0x0d && seg[seg.length - 1] === 0x0a) return seg.slice(0, -2)
+const trimTailLF = seg => {
   if (seg.length >= 1 && seg[seg.length - 1] === 0x0a) return seg.slice(0, -1)
   return seg
 }
@@ -94,7 +111,7 @@ const splitParts = (buf, boundary) => {
     if (buf[start] === 0x0d && buf[start + 1] === 0x0a) segStart = start + 2
     else if (buf[start] === 0x0a) segStart = start + 1
     const end = i + 1 < positions.length ? positions[i + 1] : buf.length
-    parts.push(trimTailCRLF(buf.slice(segStart, end)))
+    parts.push(trimTailLF(buf.slice(segStart, end)))
   }
   return parts
 }
@@ -126,11 +143,12 @@ const collect = (body, head, out, top) => {
 
 export function parse(raw) {
   // 字符串输入一律视为已解码文本（JS 字符串无 latin1 语义，按 latin1 编码会把中文截成低字节）
-  const src = Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw), 'utf8')
-  const sep = Buffer.from('\r\n\r\n')
+  const src0 = Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw), 'utf8')
+  const src = normalizeEOL(src0)
+  const sep = Buffer.from('\n\n')
   const i = idxOf(src, sep)
   const head = i < 0 ? src : src.slice(0, i)
-  const body = i < 0 ? Buffer.alloc(0) : trimTailCRLF(src.slice(i + 4))
+  const body = i < 0 ? Buffer.alloc(0) : trimTailLF(src.slice(i + 2))
   const out = { headers: headOf(head), text: null, html: null, attachments: [] }
   collect(body, head, out, true)
   return out
