@@ -9,7 +9,7 @@ test('roundtrip + 脱敏 list + 删除', () => {
   const r = vault.add({ provider: 'qq', email: 'a@qq.com', kind: 'authcode', secret: 's3cret' })
   assert.equal(vault.getSecret(r.id), 's3cret')
   const row = vault.list().find(x => x.id === r.id)
-  assert.deepEqual(Object.keys(row).sort(), ['createdAt', 'email', 'id', 'kind', 'provider'])
+  assert.deepEqual(Object.keys(row).sort(), ['createdAt', 'email', 'id', 'kind', 'label', 'provider'])
   vault.remove(r.id)
   assert.equal(vault.list().length, 0)
 })

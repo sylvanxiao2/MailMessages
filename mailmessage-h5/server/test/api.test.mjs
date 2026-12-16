@@ -99,6 +99,16 @@ test('OAuth start 形状/坏 state、列表凭据红线、线程消息、解绑�
   // 无 oauth 能力的服务商 → VALIDATION
   r = await J('/api/oauth/start', { method: 'POST', body: JSON.stringify({ provider: 'qq', clientId: 'c' }) })
   assert.equal(r.status, 400); assert.equal(r.body.code, 'VALIDATION')
+  // custom（其他邮箱）：缺服务器配置 / 内网主机 / 非法端口一律 VALIDATION（不落库、不连网）
+  r = await J('/api/accounts', { method: 'POST', body: JSON.stringify({ provider: 'custom', email: 'me@corp.com', kind: 'authcode', secret: 's' }) })
+  assert.equal(r.status, 400); assert.equal(r.body.code, 'VALIDATION')
+  r = await J('/api/accounts', { method: 'POST', body: JSON.stringify({ provider: 'custom', email: 'me@corp.com', kind: 'authcode', secret: 's', imap: { host: '127.0.0.1', port: 993, secure: true }, smtp: { host: 'smtp.corp.com', port: 465, secure: true } }) })
+  assert.equal(r.status, 400); assert.ok((r.body.message || '').includes('内网'), '内网主机必须被拒')
+  r = await J('/api/accounts', { method: 'POST', body: JSON.stringify({ provider: 'custom', email: 'me@corp.com', kind: 'authcode', secret: 's', imap: { host: 'imap.corp.com', port: 70000, secure: true }, smtp: { host: 'smtp.corp.com', port: 465, secure: true } }) })
+  assert.equal(r.status, 400); assert.ok((r.body.message || '').includes('端口'), '非法端口必须被拒')
+  // custom 公网主机：越过校验进入试连阶段（保留域 .example 必解析失败）→ NETWORK 且未落库
+  r = await J('/api/accounts', { method: 'POST', body: JSON.stringify({ provider: 'custom', email: 'me@corp.com', kind: 'authcode', secret: 's', imap: { host: 'imap.corp.example', port: 993, secure: true }, smtp: { host: 'smtp.corp.example', port: 465, secure: true }, label: '公司邮箱' }) })
+  assert.equal(r.status, 400); assert.equal(r.body.code, 'NETWORK')
   // 未知账户 → 404 NOT_FOUND + 中文 hint
   r = await J('/api/threads?account=nope')
   assert.equal(r.status, 404); assert.equal(r.body.code, 'NOT_FOUND'); assert.ok(r.body.hint)
@@ -107,7 +117,7 @@ test('OAuth start 形状/坏 state、列表凭据红线、线程消息、解绑�
   // 绑定 mock → 201 响应仅白名单字段（凭据红线：vault.add 返回含密文的全量记录，不得直出）
   r = await J('/api/accounts', { method: 'POST', body: JSON.stringify({ provider: 'mock', email: 'me@x.com', kind: 'authcode', secret: 'any' }) })
   assert.equal(r.status, 201)
-  assert.deepEqual(Object.keys(r.body).sort(), ['createdAt', 'email', 'id', 'kind', 'provider'])
+  assert.deepEqual(Object.keys(r.body).sort(), ['createdAt', 'email', 'id', 'kind', 'label', 'provider'])
   const acc = r.body.id; accs.push(acc)
   // 列表带状态、无任何凭据字段
   r = await J('/api/accounts')

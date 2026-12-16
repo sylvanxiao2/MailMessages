@@ -4,7 +4,7 @@ import { ImapFlow } from 'imapflow'
 import nodemailer from 'nodemailer'
 import * as auth from './auth.mjs'
 import * as vault from './vault.mjs'
-import { PRESETS, assertKind, pkce, buildAuthUrl, exchangeCode, refreshToken } from './providers.mjs'
+import { PRESETS, assertKind, serversOf, pkce, buildAuthUrl, exchangeCode, refreshToken } from './providers.mjs'
 import { buildThreads } from './mapper.mjs'
 import { createWechat } from './wechat.mjs'
 import { jdQuery, DEFAULT_BIZ } from './jd.mjs'
@@ -85,8 +85,9 @@ const err = (code, message, hint) => Object.assign(new Error(message), { code, .
 const wrap = fn => (req, res) => Promise.resolve(fn(req, res)).catch(e => fail(res, e, statusFor(e)))
 
 // 绑定/OAuth 试连：IMAP login+logout 成功才通过；错误归一 AUTH_FAILED / NETWORK（10s 连接超时）
-async function trialConnect(provider, auth) {
-  const client = new ImapFlow({ ...PRESETS[provider].imap, auth, connectionTimeout: 10_000, logger: false })
+// imapCfg 由调用方解析（预置或 custom 记录），不再按 provider 反查
+async function trialConnect(imapCfg, auth) {
+  const client = new ImapFlow({ ...imapCfg, auth, connectionTimeout: 10_000, logger: false })
   client.on('error', () => {})
   try { await client.connect() }
   catch (e) {
@@ -205,12 +206,16 @@ app.get('/api/auth/status', (req, res) => {
     if (vault.list().some(r => String(r.email).toLowerCase() === String(email).toLowerCase())) {
       throw err('CONFLICT', '该邮箱已绑定，无需重复绑定；如需重绑请先在账户列表解绑')
     }
-    assertKind(provider, kind) // mock 门禁在调用时读 MAILMSG_MOCK
-    await trialConnect(provider, { user: email, pass: secret }) // 先试连成功才落库
-    const rec = vault.add({ provider, email, kind, secret })
+    assertKind(provider, kind) // mock 门禁在调用时读 MAILMSG_MOCK；custom 仅允许授权码
+    // custom（其他邮箱）需携带 IMAP/SMTP 配置并校验（拒内网，与 AI/RSS 同口径防 SSRF）
+    let servers = null
+    if (provider === 'custom') servers = normalizeServers(req.body)
+    await trialConnect(servers ? servers.imap : serversOf({ provider }).imap, { user: email, pass: secret }) // 先试连成功才落库
+    const label = String(req.body.label || '').trim().slice(0, 40)
+    const rec = vault.add({ provider, email, kind, secret, ...(servers ? { servers, label: label || null } : {}) })
     await engine.start(rec.id)
     // 凭据红线：vault.add 返回含密文的全量记录，响应只出 list 白名单形状，绝不直出 rec
-    res.status(201).json({ id: rec.id, provider: rec.provider, email: rec.email, kind: rec.kind, createdAt: rec.createdAt })
+    res.status(201).json({ id: rec.id, provider: rec.provider, email: rec.email, kind: rec.kind, createdAt: rec.createdAt, label: rec.label || null })
   }))
 
   app.delete('/api/accounts/:id', wrap(async (req, res) => {
@@ -244,14 +249,15 @@ app.get('/api/auth/status', (req, res) => {
     if (vault.list().some(r => String(r.email).toLowerCase() === String(s.email).toLowerCase())) {
       res.redirect(302, '/#/?entered=1&tab=me'); return
     }
-    await trialConnect(s.provider, { user: s.email, accessToken: tok.access }) // XOAUTH2 试连成功才落库
+    await trialConnect(serversOf({ provider: s.provider }).imap, { user: s.email, accessToken: tok.access }) // XOAUTH2 试连成功才落库
     const rec = vault.add({ provider: s.provider, email: s.email, kind: 'oauth2', clientId: s.clientId, oauth: { access: tok.access, refresh: tok.refresh, expiresAt: tok.expiresAt } })
     await engine.start(rec.id)
     res.redirect(302, '/#/?entered=1&tab=me')
   }))
 
+  // 服务端内部取全量记录（含 custom 的 servers 明文配置）；对外响应仍只走 vault.list 白名单
   const accountOr404 = id => {
-    const rec = vault.list().find(r => r.id === id)
+    const rec = vault.full(id)
     if (!rec) throw err('NOT_FOUND', '账户不存在或已解绑')
     return rec
   }
@@ -397,8 +403,8 @@ app.get('/api/auth/status', (req, res) => {
     } else {
       auth = { user: rec.email, pass: vault.getSecret(rec.id) }
     }
-    // preset smtp：qq/163 465 secure、outlook 587 STARTTLS；默认 TLS 校验，绝不 rejectUnauthorized:false
-    const transport = nodemailer.createTransport({ ...PRESETS[rec.provider].smtp, auth })
+    // smtp 参数：预置走 PRESETS，custom 用记录里的明文配置；默认 TLS 校验，绝不 rejectUnauthorized:false
+    const transport = nodemailer.createTransport({ ...serversOf(rec).smtp, auth })
     try {
       const info = await transport.sendMail({
         from: rec.email, to, cc: cc || [], subject: subject || '', text: body || '',
@@ -514,6 +520,16 @@ const isPrivateHost = host => {
   return p[0] === 10 || p[0] === 127 || p[0] === 0 || p[0] === 169 && p[1] === 254
     || p[0] === 172 && p[1] >= 16 && p[1] <= 31 || p[0] === 192 && p[1] === 168
 }
+// custom（其他邮箱）提交上来的 IMAP/SMTP 配置清洗与校验：仅公网主机、端口 1-65535、secure 布尔
+const normEndpoint = (x, what) => {
+  const host = String((x && x.host) || '').trim().toLowerCase().replace(/\.$/, '')
+  const port = Number.parseInt((x && x.port) || '', 10)
+  if (!host || host.length > 200 || !/^[a-z0-9.-]+$/.test(host)) throw err('VALIDATION', `服务器地址格式不正确（${what}）`)
+  if (isPrivateHost(host)) throw err('VALIDATION', `服务器地址不能是内网/回环地址（${what}）`)
+  if (!(port >= 1 && port <= 65535)) throw err('VALIDATION', `端口必须是 1-65535（${what}）`)
+  return { host, port, secure: !!x?.secure }
+}
+const normalizeServers = body => ({ imap: normEndpoint(body && body.imap, 'IMAP'), smtp: normEndpoint(body && body.smtp, 'SMTP') })
 app.post('/api/ai/chat', wrap(async (req, res) => {
   const b = req.body || {}
   const endpoint = String(b.endpoint || '').trim().slice(0, 300)

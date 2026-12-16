@@ -152,10 +152,10 @@ function AccountsLive() {
               const un = ts.reduce((s, t) => s + (t.muted ? 0 : t.unread), 0)
               return (
                 <div className="acct-item" key={a.id}>
-                  <div className="aicon" style={{ background: `color-mix(in srgb, ${a.color} 75%, #000)` }}>{a.provider[0]}</div>
+                  <div className="aicon" style={{ background: `color-mix(in srgb, ${a.color} 75%, #000)` }}>{(a.label || a.provider)[0]}</div>
                   <div className="abody">
                     <div className="aemail">{a.email}</div>
-                    <div className="aprov">{a.provider} · {LIVE_STATUS[st] || '未知'} · {ts.length} 个会话{un ? <span style={{ color: 'var(--red)', fontWeight: 700 }}> · {un} 未读</span> : null}</div>
+                    <div className="aprov">{a.label || a.provider} · {LIVE_STATUS[st] || '未知'} · {ts.length} 个会话{un ? <span style={{ color: 'var(--red)', fontWeight: 700 }}> · {un} 未读</span> : null}</div>
                   </div>
                   {a.primary ? <span className="primary-tag">主账号</span> : <div className="aacts"><button onClick={() => S.setPrimary(a.id)}>设为主账号</button></div>}
                   <div className="aacts">
@@ -182,12 +182,22 @@ const LIVE_PROVIDERS = [
   { key: '163', name: '网易 163', kinds: [{ key: 'authcode', name: '授权码' }] },
   { key: 'gmail', name: 'Gmail', kinds: [{ key: 'app-password', name: '应用专用密码' }, { key: 'oauth2', name: 'OAuth 授权' }] },
   { key: 'outlook', name: 'Outlook', kinds: [{ key: 'oauth2', name: 'OAuth 授权' }] },
+  { key: 'sina', name: '新浪邮箱', kinds: [{ key: 'authcode', name: '授权码' }] },
+  { key: 'sohu', name: '搜狐邮箱', kinds: [{ key: 'authcode', name: '授权码' }] },
+  { key: 'aliyun', name: '阿里云邮箱', kinds: [{ key: 'authcode', name: '授权码' }] },
+  { key: 'exmail', name: '腾讯企业邮', kinds: [{ key: 'authcode', name: '授权码' }] },
+  { key: 'custom', name: '其他邮箱（自定义）', kinds: [{ key: 'authcode', name: '授权码 / 密码' }] },
 ]
 const KIND_HINTS = {
   authcode: '先在邮箱设置中开通 IMAP/SMTP 服务，再获取授权码（不是登录密码）',
   'app-password': 'Google 账号 → 安全性 → 两步验证 → 应用专用密码；国内网络可能需代理',
   oauth2: '需先在服务商控制台创建 OAuth 应用，回调地址登记为 http://127.0.0.1:8787/api/oauth/callback',
 }
+// 「其他邮箱」的服务商参数由用户填（企业邮箱/域名邮箱通用）；安全上限公网主机，防内网探测
+const CUSTOM_DRAFT0 = { imapHost: '', imapPort: '993', imapSecure: true, smtpHost: '', smtpPort: '465', smtpSecure: true }
+// 切换加密方式时给出该方式的常用默认端口（用户仍可再改）：SSL 993/465，STARTTLS 143/587
+const applyEnc = (c0, which, enc) => ({ ...c0, [which + 'Secure']: enc === 'ssl',
+  [which + 'Port']: enc === 'ssl' ? (which === 'smtp' ? '465' : '993') : (which === 'smtp' ? '587' : '143') })
 export function BindLive() {
   const [providers, setProviders] = useState(LIVE_PROVIDERS)
   // 表单草稿只在内存暂存：跳到「获取授权码」指引页再返回时，已填内容不丢
@@ -197,8 +207,11 @@ export function BindLive() {
   const [email, setEmail] = useState(draft0.email || '')
   const [secret, setSecret] = useState(draft0.secret || '')
   const [clientId, setClientId] = useState(draft0.clientId || '')
+  // custom（其他邮箱）的草稿：服务器参数 + 备注名
+  const [custom, setCustom] = useState(draft0.custom || CUSTOM_DRAFT0)
+  const [label, setLabel] = useState(draft0.label || '')
   // patch 用于覆盖本次 setState 尚未生效的新值，避免草稿滞后一拍
-  const saveDraft = patch => { S.ui.bindDraft = { ...(S.ui.bindDraft || {}), provider, kind, email, secret, clientId, ...patch } }
+  const saveDraft = patch => { S.ui.bindDraft = { ...(S.ui.bindDraft || {}), provider, kind, email, secret, clientId, custom, label, ...patch } }
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
   useEffect(() => {
@@ -217,12 +230,19 @@ export function BindLive() {
     setErr(null)
     if (!validEmail) { setErr({ message: '请输入有效的邮箱地址' }); return }
     if (!secret.trim()) { setErr({ message: '请填写凭据（授权码 / 应用专用密码）' }); return }
+    if (provider === 'custom' && (!custom.imapHost.trim() || !custom.smtpHost.trim())) { setErr({ message: '请填写 IMAP / SMTP 服务器地址' }); return }
     setBusy(true)
     try {
-      await req('/accounts', { method: 'POST', body: { provider, email: email.trim(), kind, secret } })
+      const body = { provider, email: email.trim(), kind, secret }
+      if (provider === 'custom') {
+        body.imap = { host: custom.imapHost.trim(), port: Number(custom.imapPort), secure: custom.imapSecure }
+        body.smtp = { host: custom.smtpHost.trim(), port: Number(custom.smtpPort), secure: custom.smtpSecure }
+        if (label.trim()) body.label = label.trim()
+      }
+      await req('/accounts', { method: 'POST', body })
       await S.liveRefresh()
       S.ui.bindDraft = null
-      S.pop(); S.toast(`已绑定 ${preset.name}：${email.trim()}`)
+      S.pop(); S.toast(`已绑定 ${provider === 'custom' ? (label.trim() || email.trim()) : preset.name}：${email.trim()}`)
     } catch (e) { setErr(e) } finally { setBusy(false) }
   }
   const oauth = async () => {
@@ -253,6 +273,25 @@ export function BindLive() {
               options={preset.kinds.map(k => ({ label: k.name, value: k.key }))} />
           </div>
         </div>
+        {provider === 'custom' && (
+          <>
+            <div className="sec-label">IMAP 接收服务器</div>
+            <div className="form-block">
+              <div className="form-row"><label>主机</label><Input className="field" value={custom.imapHost} onChange={v => { const c = { ...custom, imapHost: v }; setCustom(c); setErr(null); saveDraft({ custom: c }) }} placeholder="imap.example.com" /></div>
+              <div className="form-row"><label>端口</label><Input className="field" value={custom.imapPort} onChange={v => { const c = { ...custom, imapPort: v }; setCustom(c); setErr(null); saveDraft({ custom: c }) }} placeholder="993" inputMode="numeric" /></div>
+              <div className="form-row"><label>加密</label><div className="field"><Selector value={[custom.imapSecure ? 'ssl' : 'starttls']} onChange={v => { if (!v[0]) return; const c = applyEnc(custom, 'imap', v[0]); setCustom(c); setErr(null); saveDraft({ custom: c }) }} options={[{ label: 'SSL/TLS', value: 'ssl' }, { label: 'STARTTLS', value: 'starttls' }]} /></div></div>
+            </div>
+            <div className="sec-label">SMTP 发送服务器</div>
+            <div className="form-block">
+              <div className="form-row"><label>主机</label><Input className="field" value={custom.smtpHost} onChange={v => { const c = { ...custom, smtpHost: v }; setCustom(c); setErr(null); saveDraft({ custom: c }) }} placeholder="smtp.example.com" /></div>
+              <div className="form-row"><label>端口</label><Input className="field" value={custom.smtpPort} onChange={v => { const c = { ...custom, smtpPort: v }; setCustom(c); setErr(null); saveDraft({ custom: c }) }} placeholder="465" inputMode="numeric" /></div>
+              <div className="form-row"><label>加密</label><div className="field"><Selector value={[custom.smtpSecure ? 'ssl' : 'starttls']} onChange={v => { if (!v[0]) return; const c = applyEnc(custom, 'smtp', v[0]); setCustom(c); setErr(null); saveDraft({ custom: c }) }} options={[{ label: 'SSL/TLS', value: 'ssl' }, { label: 'STARTTLS', value: 'starttls' }]} /></div></div>
+            </div>
+            <div className="form-block">
+              <div className="form-row"><label>备注名（可选）</label><Input className="field" value={label} onChange={v => { setLabel(v); setErr(null); saveDraft({ label: v }) }} placeholder="例如：公司邮箱" /></div>
+            </div>
+          </>
+        )}
         <div className="form-block">
           <div className="form-row"><label>邮箱地址</label><Input className="field" value={email} onChange={v => { setEmail(v); setErr(null); saveDraft({ email: v }) }} placeholder="name@example.com" type="email" /></div>
           {kind === 'oauth2'
@@ -260,11 +299,13 @@ export function BindLive() {
             : <div className="form-row"><label>{kind === 'app-password' ? '专用密码' : '授权码'}</label><Input className="field" value={secret} onChange={v => { setSecret(v); setErr(null); saveDraft({ secret: v }) }} placeholder="仅发送到本机服务加密保存" type="password" /></div>}
         </div>
         <div className="list-foot" style={{ textAlign: 'left', paddingTop: 4 }}>
-          {kind === 'oauth2' ? <>{KIND_HINTS[kind]}{' '}
-            <button className="textlink" onClick={() => S.push('helpAuthCode', { provider, kind })}>如何创建应用？查看步骤 ›</button></> : <>
-            {KIND_HINTS[kind]}{' '}
-            <button className="textlink" onClick={() => S.push('helpAuthCode', { provider, kind })}>如何获取{kind === 'app-password' ? '应用专用密码' : '授权码'}？查看步骤 ›</button>
-          </>}
+          {provider === 'custom'
+            ? '向邮箱服务商或管理员获取 IMAP/SMTP 主机、端口与加密方式；凭据填该邮箱的登录密码或专用授权码。自定义主机仅限公网地址。'
+            : kind === 'oauth2' ? <>{KIND_HINTS[kind]}{' '}
+              <button className="textlink" onClick={() => S.push('helpAuthCode', { provider, kind })}>如何创建应用？查看步骤 ›</button></> : <>
+              {KIND_HINTS[kind]}{' '}
+              <button className="textlink" onClick={() => S.push('helpAuthCode', { provider, kind })}>如何获取{kind === 'app-password' ? '应用专用密码' : '授权码'}？查看步骤 ›</button>
+            </>}
         </div>
         {err && <div className="bind-err" role="alert">{err.message}{err.hint && err.hint !== err.message && <span className="hint">{err.hint}</span>}</div>}
         {kind === 'oauth2'
@@ -323,6 +364,56 @@ const AUTH_HELP = {
       '回到绑定页粘贴 Client ID，点「去授权」，用该 Outlook 账号登录即完成',
     ],
     servers: [['IMAP 接收', 'outlook.office365.com · 993 · SSL'], ['SMTP 发送', 'smtp.office365.com · 587 · STARTTLS']],
+  },
+  sina: {
+    name: '新浪邮箱',
+    entry: [['打开 mail.sina.com', 'https://mail.sina.com']],
+    steps: [
+      '登录 mail.sina.com，进入「设置 → 客户端设置」（或 POP3/SMTP 设置）',
+      '开启「IMAP/SMTP 服务」并保存',
+      '本页凭据填账号登录密码；若服务商要求，改用对应生成的授权码',
+    ],
+    servers: [['IMAP 接收', 'imap.sina.com · 993 · SSL'], ['SMTP 发送', 'smtp.sina.com · 465 · SSL']],
+  },
+  sohu: {
+    name: '搜狐邮箱',
+    entry: [['打开 mail.sohu.com', 'https://mail.sohu.com']],
+    steps: [
+      '登录 mail.sohu.com，进入「设置 → POP3/SMTP 设置」',
+      '开启「POP3/SMTP 功能」并保存',
+      '本页凭据填账号登录密码（部分账号需先在设置中生成客户端授权码）',
+    ],
+    servers: [['IMAP 接收', 'imap.sohu.com · 993 · SSL'], ['SMTP 发送', 'smtp.sohu.com · 465 · SSL']],
+  },
+  aliyun: {
+    name: '阿里云邮箱',
+    entry: [['打开 mail.aliyun.com', 'https://mail.aliyun.com']],
+    steps: [
+      '登录 mail.aliyun.com，进入「设置 → POP3/SMTP/IMAP」',
+      '开启「IMAP/SMTP 服务」',
+      '本页凭据一般填账号登录密码；单位/企业管理员策略更严时按其要求填写',
+    ],
+    servers: [['IMAP 接收', 'imap.aliyun.com · 993 · SSL'], ['SMTP 发送', 'smtp.aliyun.com · 465 · SSL']],
+  },
+  exmail: {
+    name: '腾讯企业邮',
+    entry: [['打开 exmail.qq.com', 'https://exmail.qq.com']],
+    steps: [
+      '登录 exmail.qq.com，进入「设置 → 客户端设置」',
+      '开启「IMAP/SMTP 服务」（按提示微信验证）',
+      '本页凭据填企业邮箱账号的登录密码；域名企业邮箱同样适用，服务器地址可保持一致',
+    ],
+    servers: [['IMAP 接收', 'imap.exmail.qq.com · 993 · SSL'], ['SMTP 发送', 'smtp.exmail.qq.com · 465 · SSL']],
+  },
+  custom: {
+    name: '其他邮箱',
+    entry: [],
+    steps: [
+      '向邮箱服务商或管理员确认：IMAP/SMTP 主机名、端口与加密方式（SSL 或 STARTTLS）',
+      '在服务商后台开启 IMAP/SMTP 访问（多数需在「设置/客户端设置」中手动开启）',
+      '凭据通常为该邮箱的登录密码或专用授权码；自定义主机仅限公网地址',
+    ],
+    servers: [],
   },
 }
 export function HelpAuthCode({ params }) {

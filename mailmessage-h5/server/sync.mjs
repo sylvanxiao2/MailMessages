@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { ImapFlow } from 'imapflow'
 import * as vault from './vault.mjs'
-import { PRESETS, refreshToken } from './providers.mjs'
+import { serversOf, refreshToken } from './providers.mjs'
 import { parse, attachmentsOf } from './mime.mjs'
 import { buildThreads } from './mapper.mjs'
 import { cacheSearch, hitOf, terms } from './search.mjs'
@@ -156,7 +156,7 @@ export function createSync() {
   // 缺陷修正：失败路径主动处置连接（logout 优先，异常时强关），避免泄漏 socket 滞留
   const dispose = async client => { try { await client.logout() } catch { try { client.close() } catch { /* 已断开 */ } } }
   const connect = async (rec, run) => {
-    const client = run.client = new ImapFlow({ ...PRESETS[rec.provider].imap, auth: await authFor(rec), logger: false })
+    const client = run.client = new ImapFlow({ ...serversOf(rec).imap, auth: await authFor(rec), logger: false })
     client.on('error', () => {})
     // 缺陷修正：close 校验 client 身份——泄漏/过期连接的迟到 close 不得为当前健康 run 触发重连（churn）
     client.on('close', () => { if (!run.stopped && run.client === client) scheduleReconnect(rec, run) })
@@ -191,7 +191,7 @@ export function createSync() {
     eng.emit('changed', rec.id)
   }
   const start = async accountId => {
-    const rec = { ...vault.list().find(r => r.id === accountId), ...vault.getMeta(accountId) }
+    const rec = vault.full(accountId) // full 含 custom 的 servers 明文配置；clientId 等字段一并带出
     const run = { raw: [], deleted: [], status: 'syncing', stopped: false, delay: 1000, error: '', rec, sent: null, trash: null }
     runs.set(accountId, run)
     try { await connect(rec, run) }
