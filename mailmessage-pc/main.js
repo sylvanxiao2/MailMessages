@@ -2,7 +2,7 @@
 // 职责：挑空闲端口 → 启动内嵌本机邮件服务（127.0.0.1）→ 开 Electron 窗口加载页面 → 退出时收服务。
 // 凭据与邮件数据只写系统 userData\maildata，安装目录保持只读干净。
 const { app, BrowserWindow, shell, ipcMain } = require('electron')
-const { fork } = require('node:child_process')
+const { fork, execSync } = require('node:child_process')
 const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
@@ -54,6 +54,32 @@ function pickPort() {
   })
 }
 
+// 系统代理探测：Windows 注册表 / macOS scutil。RSS 等公网抓取常被本服务的 Node fetch 绕过系统代理，
+// 导致 HN/Ars 这类国内直连不稳的源必失败。这里把系统代理注入内嵌服务（仅注入环境变量，不改用户任何设置）。
+// Node ≥24 的 fetch 支持 NODE_USE_ENV_PROXY=1 读取 HTTP(S)_PROXY；用户显式设过代理变量时优先沿用其值。
+function detectProxyEnv() {
+  const env = {}
+  try {
+    if (process.platform === 'win32') {
+      const q = k => { try { return execSync(`reg query "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings" /v ${k}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8') } catch { return '' } }
+      const on = /ProxyEnable\s+REG_DWORD\s+0x1/.test(q('ProxyEnable'))
+      const m = q('ProxyServer').match(/ProxyServer\s+REG_SZ\s+(\S+)/)
+      if (on && m) env.HTTP_PROXY = env.HTTPS_PROXY = /^[a-z]+:\/\//i.test(m[1]) ? m[1] : `http://${m[1]}`
+    } else if (process.platform === 'darwin') {
+      const out = execSync('scutil --proxy', { stdio: ['ignore', 'pipe', 'ignore'] }).toString('utf8')
+      const get = k => (out.match(new RegExp(k + '\\s*:\\s*(\\S+)')) || [])[1]
+      const num = k => Number.parseInt(get(k), 10) || 0
+      let host = '', port = 0
+      if (num('HTTPSEnable')) { host = get('HTTPSProxy'); port = num('HTTPSPort') }
+      if (!host && num('HTTPEnable')) { host = get('HTTPProxy'); port = num('HTTPPort') }
+      if (host && port) env.HTTP_PROXY = env.HTTPS_PROXY = `http://${host}:${port}`
+    }
+  } catch { /* 探测失败＝没代理，保持直连 */ }
+  if (env.HTTPS_PROXY) env.NODE_USE_ENV_PROXY = '1'
+  else if (process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy || process.env.ALL_PROXY) env.NODE_USE_ENV_PROXY = '1'
+  return env
+}
+
 function startServer(port) {
   const dataDir = path.join(ensureUserData(), 'maildata')
   fs.mkdirSync(dataDir, { recursive: true })
@@ -63,6 +89,7 @@ function startServer(port) {
   child = fork(serverEntry(), [], {
     env: {
       ...process.env,
+      ...detectProxyEnv(),
       ELECTRON_RUN_AS_NODE: '1', // 用 Electron 自带 Node 跑服务，免单独分发 node.exe
       PORT: String(port),
       // 默认只绑回环；用户在「我 → 设置」打开「允许手机连接」后改绑 0.0.0.0（局域网明文，绑定类接口仍限本机）

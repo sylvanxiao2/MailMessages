@@ -707,7 +707,8 @@ export const RSS_PRESETS = [
   { name: '小众软件', url: 'https://www.appinn.com/feed/', desc: '免费/开源小工具 · 中文' },
   { name: '机核', url: 'https://www.gcores.com/rss', desc: '游戏文化与电台 · 中文' },
   { name: '阮一峰的网络日志', url: 'https://www.ruanyifeng.com/blog/atom.xml', desc: '周刊·技术科普 · 中文' },
-  { name: 'Hacker News', url: 'https://news.ycombinator.com/rss', desc: '技术与创业热帖 · 英文' },
+  // HN 官方域名在国内多数网络直连不可达；这里用第三方镜像 hnrss.org（同为 RSS、内容一致）
+  { name: 'Hacker News', url: 'https://hnrss.org/frontpage', desc: '技术与创业热帖 · 英文（镜像源）' },
   { name: 'Ars Technica', url: 'https://feeds.arstechnica.com/arstechnica/index', desc: '深度科技新闻 · 英文' },
   { name: 'IEEE Spectrum', url: 'https://spectrum.ieee.org/feeds', desc: '工程与前沿科技 · 英文' },
   { name: 'The Verge', url: 'https://www.theverge.com/rss/index.xml', desc: '科技·文化·评测 · 英文' },

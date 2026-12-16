@@ -592,7 +592,7 @@ export function Trash() {
 }
 
 /* ---------- 关于 ---------- */
-const APP_VERSION = '0.2.1'
+const APP_VERSION = '0.2.2'
 
 // 是否运行在 Capacitor App 壳内（移动端），用于显示移动端「检查更新」入口
 function isCap() {

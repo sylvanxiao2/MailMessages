@@ -1,12 +1,12 @@
 // 升级检测与更新安装
 // manifest（JSON，随发布附件 mailmessage-latest.json）约定：
 // {
-//   "version": "0.2.1",
+//   "version": "0.2.2",
 //   "minVersion": "0.1.0",          // 低于此版本强制更新
 //   "releasedAt": "2026-12-06",
 //   "notes": "更新说明",
 //   "downloads": {
-//     "win": { "url": "https://…/MailMessage-0.2.1-setup.exe", "sha256": "可选" },
+//     "win": { "url": "https://…/MailMessage-0.2.2-setup.exe", "sha256": "可选" },
 //     "mac": { "url": "…", "sha256": "可选" }
 //   }
 // }

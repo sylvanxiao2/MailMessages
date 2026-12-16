@@ -39,7 +39,7 @@ export function Rss() {
         ) : <EmptyBox title={S.scopeLabel() + '暂无订阅源'} desc="从下方推荐源挑一个，或点右上角「订阅」输入地址" />}
         {recs.length ? (
           <>
-            <div className="sec-label">推荐源（实测可用 · 点开即订阅）</div>
+            <div className="sec-label">推荐源（点开即订阅）</div>
             <Card>
               {recs.map(p => (
                 <Cell key={p.url} onClick={() => S.rssAdd(p.url, p.name)}
@@ -51,7 +51,7 @@ export function Rss() {
           </>
         ) : null}
         <Hint line={`订阅以摘要邮件投递 · 新订阅归入当前邮箱（${S.scopeLabel()}）`} title="RSS 订阅说明"
-          full="订阅源以「摘要邮件」的形式投递到对应邮箱，阅读文章会自动标记对应邮件为已读；新订阅归入当前邮箱。推荐源地址均已实测可访问。" />
+          full="订阅源以「摘要邮件」的形式投递到对应邮箱，阅读文章会自动标记对应邮件为已读；新订阅归入当前邮箱。抓取经本机服务完成：客户端会自动使用系统代理，部分境外源仍需本机网络可直连。" />
       </div>
     </>
   )
