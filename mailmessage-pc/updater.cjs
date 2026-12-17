@@ -16,11 +16,22 @@ const path = require('node:path')
 const { spawn } = require('node:child_process')
 
 const DEFAULT_FEED = 'https://github.com/sylvanxiao2/MailMessages/releases/latest/download/mailmessage-latest.json'
-const FEED_TIMEOUT = 8000
+const FEED_TIMEOUT = 15000
 const DL_TIMEOUT = 10 * 60 * 1000
 const CHECK_INTERVAL = 24 * 3600 * 1000
 const DRYRUN = process.env.MAILMSG_UPDATE_DRYRUN === '1'
 const FORCE = process.env.MAILMSG_UPDATE_FORCE === '1'
+
+// 主进程取网统一走 Electron net.fetch：Chromium 网络栈会自动遵循系统代理
+// （Windows 注册表 / macOS scutil），而 Node 全局 fetch 直连 github.com 在本机实测 6~8s+，
+// 8 秒超时必翻车（表现为「检查失败」）。拿不到 electron（纯 Node 单测）时回退全局 fetch。
+const httpFetch = (url, opts) => {
+  try {
+    const { net } = require('electron')
+    if (net && typeof net.fetch === 'function') return net.fetch(url, opts)
+  } catch { /* 非 Electron 环境 */ }
+  return fetch(url, opts)
+}
 
 let _app = null
 let _win = null
@@ -56,7 +67,7 @@ function saveState() {
 
 async function readManifest() {
   const url = process.env.MAILMSG_UPDATE_FEED || DEFAULT_FEED
-  const res = await fetch(url, { headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(FEED_TIMEOUT) })
+  const res = await httpFetch(url, { headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(FEED_TIMEOUT) })
   if (!res.ok) throw new Error(`升级源响应 ${res.status}`)
   return res.json()
 }
@@ -130,13 +141,64 @@ async function notify(info) {
   }
 }
 
+// 响应体在 net.fetch（web ReadableStream）与 Node fetch 下形态不同，统一先取读者再兜底 arrayBuffer
+async function readBodyBuf(res) {
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader()
+    const chunks = []
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      chunks.push(Buffer.from(value))
+    }
+    return Buffer.concat(chunks)
+  }
+  return Buffer.from(await res.arrayBuffer())
+}
+
+// 分片下载：经系统代理拉 124MB 安装包时，单条连接常在几十秒后被 ERR_CONNECTION_CLOSED 切断。
+// 改为 8MB 一片逐段 Range 拉取（每片独立短连接、失败重试 3 次），片与片之间天然可续。
+const DL_CHUNK = 8 * 1024 * 1024
+async function fetchChunk(url, start, end, tries = 3) {
+  let lastErr
+  for (let i = 1; i <= tries; i++) {
+    try {
+      const res = await httpFetch(url, { headers: { Range: `bytes=${start}-${end}` }, signal: AbortSignal.timeout(DL_TIMEOUT) })
+      if (res.status !== 206 && res.status !== 200) throw new Error(`下载失败 HTTP ${res.status}`)
+      return res
+    } catch (e) {
+      lastErr = e
+      await new Promise(r => setTimeout(r, 800 * i))
+    }
+  }
+  throw lastErr
+}
+
 async function downloadTo(url, dest) {
-  const res = await fetch(url, { signal: AbortSignal.timeout(DL_TIMEOUT) })
-  if (!res.ok || !res.body) throw new Error(`下载失败 HTTP ${res.status}`)
   const tmp = dest + '.part'
-  const ws = fs.createWriteStream(tmp)
-  for await (const chunk of res.body) ws.write(chunk)
-  await new Promise((resolve, reject) => ws.end(err => (err ? reject(err) : resolve())))
+  const first = await fetchChunk(url, 0, DL_CHUNK - 1)
+  const total = Number((first.headers.get('content-range') || '').split('/')[1]) || 0
+  if (first.status !== 206 || !total) {
+    // 服务端无视 Range：整包一次拉（小文件可行；大文件听天由命，至少错误可感知）
+    fs.writeFileSync(tmp, await readBodyBuf(first))
+    fs.renameSync(tmp, dest)
+    return dest
+  }
+  const fd = fs.openSync(tmp, 'w')
+  let offset = 0
+  try {
+    while (offset < total) {
+      const end = Math.min(offset + DL_CHUNK, total) - 1
+      const res = offset === 0 ? first : await fetchChunk(url, offset, end)
+      const buf = await readBodyBuf(res)
+      if (buf.length !== end - offset + 1) throw new Error(`分片不完整：期望 ${end - offset + 1} 实收 ${buf.length}`)
+      fs.writeSync(fd, buf)
+      offset += buf.length
+      log(`下载进度 ${Math.round(offset / total * 100)}%`)
+    }
+  } finally {
+    fs.closeSync(fd)
+  }
   fs.renameSync(tmp, dest)
   return dest
 }
@@ -178,4 +240,4 @@ function scheduleStartupCheck(app, win) {
   setTimeout(() => check({ fromUser: false }), 8000)
 }
 
-module.exports = { parseSemver, isNewer, check, init, scheduleStartupCheck, DRYRUN }
+module.exports = { parseSemver, isNewer, check, init, scheduleStartupCheck, downloadTo, DRYRUN }
